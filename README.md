@@ -38,7 +38,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。
 - `src/gov/`：政府网站搜索的可替换接口（`search.ts`）和 DeepSeek 搜索实现，接口细节和真实调用的结果见 `docs/接口/DeepSeek搜索.md`。
-- `src/screen/`：副屏网页和本机服务，只负责把事件画出来。网页的内嵌脚本不经 tsc 和 eslint，`test/screen.test.ts` 只查它有没有语法错误。
+- `src/screen/`：副屏网页和本机服务，只负责把事件画出来，并把律师的两个动作（切到下一位、重新查）交给核心管线。网页的内嵌脚本不经 tsc 和 eslint，`test/screen.test.ts` 查它有没有语法错误、除这两个按钮外有没有别的可操作项，以及本机服务只收副屏网页自己发来的动作。
 - `src/script/`：剧本解析。
-- `src/cli/replay.ts`：回放命令。
+- `src/record/`：文字记录，把每一次连麦写成本机的一份 Markdown，一场直播一个文件夹。
+- `src/cli/replay.ts`：回放命令。副屏上的「切到下一位」「重新查」在回放时照样生效，文字记录写进配置的 `records.dir`（默认仓库根目录的 `records/`，不进仓库）。
 - `tools/smoke.ts`：冒烟检查，假法睿和假 DeepSeek 搜索回放 `tools/fixtures/` 里录的真实返回。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。`tools/probe-gov-search.ts`：政府网站搜索的真实接口探测。`tools/config-check.ts`：本机配置检查。

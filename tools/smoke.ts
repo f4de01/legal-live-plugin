@@ -2,12 +2,12 @@
  * 冒烟检查：用本机假冒的 DeepSeek 和通义法睿接口跑一遍真实的回放命令，
  * 等副屏事件流里出现问题总结、法规原文、政府网站搜索结果和写完的结论就算通过。不联网、不花钱，npm run check 里也跑。
  * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、DeepSeek 搜索的请求和返回解析、
- * 配置读取、副屏服务、回放命令本身。
+ * 配置读取、副屏服务、回放命令本身，以及回放结束后写进本机的文字记录。
  *
  *   npm run smoke
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,6 +99,7 @@ const fakePort = typeof fakeAddress === "object" && fakeAddress ? fakeAddress.po
 
 const dir = mkdtempSync(join(tmpdir(), 'legal-live-smoke-'));
 const configFile = join(dir, 'config.json');
+const recordsDir = join(dir, 'records');
 writeFileSync(
   configFile,
   JSON.stringify({
@@ -110,6 +111,7 @@ writeFileSync(
       farui: { apiKey: LAW_API_KEY, endpoint: `http://127.0.0.1:${fakePort}` },
     },
     screen: { port: 0 },
+    records: { dir: recordsDir },
   }),
 );
 
@@ -125,6 +127,7 @@ function stopAll() {
 
 /** 通过和失败分成两个函数：失败必须写原因，漏写是类型错误，不会被当成通过。 */
 function pass(): never {
+  checkRecords();
   stopAll();
   console.log('冒烟检查通过');
   process.exit(0);
@@ -268,4 +271,20 @@ function checkConclusion(event: object) {
   const request = requests.find((r) => r.response_format === undefined);
   if (!JSON.stringify(request?.messages).includes('对单项裁决数额不超过当地月最低工资标准十二个月')) fail('结论请求里没有带法规原文');
   sawConclusion = true;
+}
+
+/** 回放结束时这一位连麦者的文字记录已经写下：一场直播一个文件夹，一位一份 Markdown，只有文字。 */
+function checkRecords() {
+  const files = readdirSync(recordsDir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+  if (files.length !== 1) fail(`文字记录应当是一位连麦者一份，实际 ${files.length} 份：${files.map((f) => f.name).join('、')}`);
+  const file = files[0];
+  if (!file?.name.endsWith('.md') || !file.name.startsWith('第1位') || !file.name.includes('冒烟检查的问题总结')) {
+    fail(`文字记录的文件名不对，应当是「第1位 时间 问题总结.md」：${String(file?.name)}`);
+  }
+  const text = readFileSync(join(file.parentPath, file.name), 'utf8');
+  const script = readFileSync(SCRIPT, 'utf8');
+  const firstLine = /连麦者[：:]\s*(.+)/.exec(script)?.[1]?.trim() ?? '';
+  const expected = [firstLine, '最重要的追问', '劳动人事争议仲裁办案规则 第五十条', CONCLUSION, '未核实'];
+  const missing = expected.filter((part) => !part || !text.includes(part));
+  if (missing.length) fail(`文字记录里缺了转写、追问、法规或结论：${missing.join('、')}`);
 }

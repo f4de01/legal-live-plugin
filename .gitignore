@@ -3,3 +3,5 @@ node_modules/
 config.local.json
 # scripts/setup-farui.sh 写配置前的备份，同样含密钥
 config.local.json.bak
+# 每场直播的文字记录（连麦者的案情），只留在本机，不进仓库
+records/
