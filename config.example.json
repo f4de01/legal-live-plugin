@@ -18,7 +18,7 @@
     "farui": {
       "accessKeyId": "在这里填阿里云的 AccessKey ID",
       "accessKeySecret": "在这里填阿里云的 AccessKey Secret",
-      "workspaceId": "在这里填阿里云百炼的工作空间 ID，形如 llm-xxxx",
+      "workspaceId": "在这里填阿里云百炼的工作空间 ID，形如 ws-xxxx（旧的是 llm-xxxx）",
       "endpoint": "https://farui.cn-beijing.aliyuncs.com"
     }
   },

@@ -7,7 +7,7 @@ import type { LawSearch, LawSearchRequest, Statute } from './search.ts';
 export interface FaRuiOptions {
   accessKeyId: string;
   accessKeySecret: string;
-  /** 阿里云百炼的工作空间 ID，如 llm-xxxx。 */
+  /** 阿里云百炼的工作空间（业务空间）ID，如 ws-xxxx；法睿文档的旧示例是 llm-xxxx。 */
   workspaceId: string;
   endpoint?: string;
 }

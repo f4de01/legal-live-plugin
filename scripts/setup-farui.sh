@@ -279,12 +279,13 @@ say "法睿的请求路径里要带阿里云百炼的工作空间 ID。"
 open_url "https://bailian.console.aliyun.com/"
 step "首次进入百炼时，阅读并同意协议，会自动开通百炼。"
 step "在控制台首页把地域选成「华北2（北京）」，要和法睿的服务地址一致。"
-step "点页面右上角的图标，在弹出的对话框里复制业务空间 ID（形如 llm-xxxx）。"
+step "点页面右上角的图标，在弹出的对话框里复制业务空间 ID；或在「业务空间管理」页的「业务空间ID」一列复制。"
+note "现在的业务空间 ID 形如 ws-xxxx；法睿文档里的旧示例是 llm-xxxx，两种都认。"
 note "找不到时看官方说明：https://help.aliyun.com/document_detail/611472.htm"
 while :; do
   ask FARUI_WORKSPACE_ID "粘贴工作空间 ID："
-  [[ "$FARUI_WORKSPACE_ID" == llm-* ]] && break
-  warn "工作空间 ID 应以 llm- 开头，刚才粘贴的是「$FARUI_WORKSPACE_ID」，请重新复制。"
+  [[ "$FARUI_WORKSPACE_ID" == ws-* || "$FARUI_WORKSPACE_ID" == llm-* ]] && break
+  warn "工作空间 ID 应以 ws- 或 llm- 开头，刚才粘贴的是「$FARUI_WORKSPACE_ID」，请重新复制。"
 done
 
 stage "主账号 AccessKey"
