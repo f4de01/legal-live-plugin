@@ -2,6 +2,8 @@
  * 回放一段文字剧本：按剧本里的时间把转写片段喂进核心管线，在浏览器副屏上看结果。
  *
  *   npm run replay -- scenarios/劳动-口头辞退.txt [--speed 2] [--no-open] [--port 0]
+ *
+ * 带 --no-open 时跑完就退出；不带时副屏保持打开，等 Ctrl+C。
  */
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -89,6 +91,12 @@ for (const segment of segments) {
   pipeline.ingest(segment);
 }
 await pipeline.idle();
+if (values['no-open']) {
+  // 没开浏览器就是没人看副屏（智能体、冒烟检查）：发完事件就关掉退出，不留进程占着端口
+  await screen.close();
+  console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。`);
+  process.exit(0);
+}
 console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。副屏保持打开，按 Ctrl+C 退出。`);
 
 function openBrowser(url: string) {
