@@ -227,9 +227,10 @@ function checkStatutes(event: object) {
   const date = String(request.headers['x-acs-date']);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(date)) fail(`法睿的请求 x-acs-date 不是精确到秒的 UTC 时间：${date}`);
   const query = String(request.body.query);
-  if (!['冒烟检查的检索词 赔偿金', '江苏省苏州市', '劳动争议'].every((part) => query.includes(part))) {
-    fail(`法睿的检索问题没带上检索词、地域和案由：${query}`);
+  if (!['冒烟检查的检索词 赔偿金', '江苏省苏州市'].every((part) => query.includes(part))) {
+    fail(`法睿的检索问题没带上检索词和地域：${query}`);
   }
+  if (query.includes('劳动争议')) fail(`法睿的检索问题不该拼上案由（会把劳动案带偏到仲裁程序）：${query}`);
   if (query.includes('冒烟检查的问题总结')) fail(`模型给了检索词，法睿的检索问题却还带着问题总结那句话：${query}`);
   if (request.body.queryKeywords !== undefined) fail(`法睿的请求不该带 queryKeywords（会把结果筛得几乎不剩）：${JSON.stringify(request.body.queryKeywords)}`);
   const filter = JSON.stringify(request.body.lawFilterAndStatisticTree);

@@ -33,9 +33,9 @@ export function createFaRuiLawSearch(options: FaRuiOptions): LawSearch {
 
 /** 检索请求体。不含 API Key，探测工具录真实返回时连同它一起存下来。 */
 export function lawSearchBody(request: LawSearchRequest): Record<string, unknown> {
-  // 地名和案由都写进检索问题，不用 queryKeywords：实测它像必须命中的条件，带上「劳动争议」只剩 1 条，
+  // 地名写进检索问题，不用 queryKeywords：实测它像必须命中的条件，带上「劳动争议」只剩 1 条，
   // 带上地名会把全国性法律筛掉。不属于当地的地方规定由核心管线筛掉
-  const query = [request.region ? regionName(request.region) : '', ...request.keywords, request.query].filter(Boolean).join(' ');
+  const query = [request.region ? regionName(request.region) : '', request.query].filter(Boolean).join(' ');
   return {
     query,
     // 重试时服务端靠它认出是同一次检索；我们不重试，每次新编一个
