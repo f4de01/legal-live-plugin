@@ -16,9 +16,7 @@
       "baseUrl": "https://api.deepseek.com"
     },
     "farui": {
-      "accessKeyId": "在这里填阿里云的 AccessKey ID",
-      "accessKeySecret": "在这里填阿里云的 AccessKey Secret",
-      "workspaceId": "在这里填阿里云百炼的工作空间 ID，形如 ws-xxxx（旧的是 llm-xxxx）",
+      "apiKey": "在这里填法睿开放平台的 API Key（法睿站点左侧「API Key」页创建，或跑 bash scripts/setup-farui.sh）",
       "endpoint": "https://farui.cn-beijing.aliyuncs.com"
     }
   },

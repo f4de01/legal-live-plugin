@@ -210,43 +210,33 @@ if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
   }
 fi
 
-# 通义法睿的三个值写进 JSON 配置（config.local.json），不是 .env。
-# 模板的 ask 只会从 ENV_FILE 读默认值，所以 run_wizard 开头先把配置里已有的值抄进一个临时 .env，
+# 法睿的 API Key 写进 JSON 配置（config.local.json），不是 .env。
+# 模板的 ask 只会从 ENV_FILE 读默认值，所以 run_wizard 开头先把配置里已有的 Key 抄进一个临时 .env，
 # 再跑一次时按回车就能保留；临时文件退出时删掉。
 
-# 配置里已有的法睿设置抄进临时 .env；值经环境变量和文件进出，不出现在命令行参数里
+# 配置里已有的 API Key 抄进临时 .env；值经环境变量和文件进出，不出现在命令行参数里
 prefill_from_config() {
   [[ -f "$CONFIG_FILE" ]] || return 0
   CONFIG_FILE="$CONFIG_FILE" OUT="$ENV_FILE" node - <<'EOF' || true
 const fs = require('fs');
 const farui = (JSON.parse(fs.readFileSync(process.env.CONFIG_FILE, 'utf8')).backends || {}).farui || {};
-const lines = [];
-const keep = (key, value) => {
-  // 示例配置里的占位文字不算已有值
-  if (typeof value === 'string' && value && !value.startsWith('在这里填')) lines.push(`${key}='${value.replace(/'/g, "'\\''")}'`);
-};
-keep('FARUI_WORKSPACE_ID', farui.workspaceId);
-keep('FARUI_ACCESS_KEY_ID', farui.accessKeyId);
-keep('FARUI_ACCESS_KEY_SECRET', farui.accessKeySecret);
-fs.writeFileSync(process.env.OUT, lines.join('\n') + (lines.length ? '\n' : ''));
+const key = farui.apiKey;
+// 示例配置里的占位文字不算已有值
+const ok = typeof key === 'string' && key && !key.startsWith('在这里填');
+fs.writeFileSync(process.env.OUT, ok ? `FARUI_API_KEY='${key.replace(/'/g, "'\\''")}'\n` : '');
 EOF
 }
 
-# 把三个值写进配置的 backends.farui，并补上 lawSearch；其余字段原样保留
+# 把 API Key 写进配置的 backends.farui，补上 lawSearch，删掉旧接口的 AccessKey 三项；其余字段原样保留
 write_farui_config() {
-  FARUI_WORKSPACE_ID="$FARUI_WORKSPACE_ID" FARUI_ACCESS_KEY_ID="$FARUI_ACCESS_KEY_ID" \
-  FARUI_ACCESS_KEY_SECRET="$FARUI_ACCESS_KEY_SECRET" CONFIG_FILE="$CONFIG_FILE" node - <<'EOF'
+  FARUI_API_KEY="$FARUI_API_KEY" CONFIG_FILE="$CONFIG_FILE" node - <<'EOF'
 const fs = require('fs');
 const path = process.env.CONFIG_FILE;
 const config = JSON.parse(fs.readFileSync(path, 'utf8'));
 config.lawSearch = config.lawSearch || { backend: 'farui' };
 config.backends = config.backends || {};
-config.backends.farui = {
-  ...(config.backends.farui || {}),
-  accessKeyId: process.env.FARUI_ACCESS_KEY_ID,
-  accessKeySecret: process.env.FARUI_ACCESS_KEY_SECRET,
-  workspaceId: process.env.FARUI_WORKSPACE_ID,
-};
+const { accessKeyId, accessKeySecret, workspaceId, ...rest } = config.backends.farui || {};
+config.backends.farui = { ...rest, apiKey: process.env.FARUI_API_KEY };
 fs.writeFileSync(path, JSON.stringify(config, null, 2) + '\n');
 EOF
 }
@@ -260,64 +250,45 @@ ENV_FILE=$(mktemp)
 chmod 600 "$ENV_FILE"
 trap 'rm -f "$ENV_FILE"' EXIT
 
-TOTAL_STAGES=5
+TOTAL_STAGES=3
 
-banner "通义法睿接入：开通服务、取工作空间 ID 和 AccessKey，写进本机配置"
+banner "法睿开放平台接入：创建 API Key，写进本机配置"
 
 prefill_from_config
 
-stage "开通阿里云百炼"
-say "法睿要绑定到百炼的一个业务空间上，所以先开通百炼。"
-open_url "https://bailian.console.aliyun.com/"
-step "用阿里云主账号登录；首次进入时阅读并同意协议，会自动开通百炼，并建好「默认业务空间」。"
-step "在控制台首页把地域选成「华北2（北京）」，要和法睿的服务地址一致。"
-note "已经开通过的直接继续。刚开通的，等一两分钟再做下一步，法睿开通页才列得出这个业务空间。"
-pause "百炼开通好了按回车继续"
+stage "登录法睿站点"
+say "法规检索走法睿开放平台，只要一个 API Key，不用阿里云 AccessKey 和百炼工作空间。"
+open_url "https://farui.aliyun.com/farui/v1"
+step "用阿里云账号登录，进到法睿首页（左侧有「助理」「法律检索」「API Key」等菜单）。"
+note "调用扣订阅积分，不单独按次收费。套餐见 https://farui.aliyun.com/openplatform"
+pause "登录好了按回车继续"
 
-stage "开通通义法睿（按量后付费），绑定业务空间"
-say "法规检索接口要先开通法睿的按量后付费服务，开通时要选一个百炼业务空间。只开通不调用不收费，法规检索每次 0.3 元。"
-open_url "https://common-buy.aliyun.com/?commodityCode=sfm_farui_public_cn"
-step "在「业务空间」下拉框里选刚才的业务空间（如「默认业务空间」），再点右下角「立即创建」。"
-warn "下拉框是空的、页面底部报「something fail」时：刷新页面再试；还不行就点「复制 requestId」，到右上角「工单」找阿里云。"
-note "没选业务空间之前「立即创建」是灰的；没开通成功的话，后面调用会报 403 Auth.AccessDenied.WorkSpace。"
-pause "开通好了按回车继续"
-
-stage "百炼工作空间 ID"
-say "法睿的请求路径里要带开通时选的那个业务空间的 ID。"
-open_url "https://bailian.console.aliyun.com/"
-step "点页面右上角的图标，在弹出的对话框里复制业务空间 ID；或在「业务空间管理」页的「业务空间ID」一列复制。"
-note "现在的业务空间 ID 形如 ws-xxxx；法睿文档里的旧示例是 llm-xxxx，两种都认。"
-note "找不到时看官方说明：https://help.aliyun.com/document_detail/611472.htm"
+stage "创建 API Key"
+step "在法睿左侧菜单点「API Key」，再点「创建 API Key」。"
+step "名称随意（如 livetest），过期时间按需要选。"
+warn "API Key 只在创建结果里显示这一次：点它旁边的「复制」，粘贴到下面，不要贴进聊天或截图。"
 while :; do
-  ask FARUI_WORKSPACE_ID "粘贴工作空间 ID："
-  [[ "$FARUI_WORKSPACE_ID" == ws-* || "$FARUI_WORKSPACE_ID" == llm-* ]] && break
-  warn "工作空间 ID 应以 ws- 或 llm- 开头，刚才粘贴的是「$FARUI_WORKSPACE_ID」，请重新复制。"
+  ask_secret FARUI_API_KEY "粘贴 API Key（输入不显示）："
+  [[ -n "$FARUI_API_KEY" ]] && break
+  warn "没有收到 API Key，请重新复制粘贴。"
 done
-
-stage "主账号 AccessKey"
-say "法睿接口用阿里云 AccessKey 签名。这里用主账号的 AccessKey：权限很大，只放在本机配置里，不进仓库。"
-open_url "https://ram.console.aliyun.com/manage/ak"
-step "在 AccessKey 管理页点「创建 AccessKey」。"
-step "页面若建议改用 RAM 用户，选继续使用主账号的 AccessKey（按钮文字以页面为准）。"
-step "完成安全验证后，页面会显示 AccessKey ID 和 AccessKey Secret。"
-warn "Secret 只在这一次显示，关掉弹窗前先复制到下面。"
-ask FARUI_ACCESS_KEY_ID "粘贴 AccessKey ID："
-ask_secret FARUI_ACCESS_KEY_SECRET "粘贴 AccessKey Secret（输入不显示）："
 
 stage "写进本机配置并检查"
 if [[ ! -f "$CONFIG_FILE" ]]; then
   warn "没有 $CONFIG_FILE，先照 config.example.json 抄一份；里面 DeepSeek 的密钥要另外填。"
   cp config.example.json "$CONFIG_FILE"
 fi
-say "将写入 $CONFIG_FILE 的 backends.farui：workspaceId、accessKeyId、accessKeySecret；缺 lawSearch 时一并补上。其余字段不动。"
+say "将写入 $CONFIG_FILE 的 backends.farui.apiKey；缺 lawSearch 时一并补上；旧接口的 accessKeyId、accessKeySecret、workspaceId 会删掉。其余字段不动。"
 if confirm "写入吗？原文件会先备份成 $CONFIG_FILE.bak"; then
   cp "$CONFIG_FILE" "$CONFIG_FILE.bak"
   write_farui_config
-  printf '  %s✓ wrote%s backends.farui → %s（备份：%s.bak）\n' "$GREEN" "$RESET" "$CONFIG_FILE" "$CONFIG_FILE"
+  printf '  %s✓ wrote%s backends.farui.apiKey → %s（备份：%s.bak）\n' "$GREEN" "$RESET" "$CONFIG_FILE" "$CONFIG_FILE"
   LEGAL_LIVE_CONFIG="$CONFIG_FILE" npm run --silent config:check || true
-  note "配置检查只看字段齐不齐。能不能真调通，用 npm run replay 回放一段剧本看副屏有没有法规原文。"
+  if confirm "现在真调一次法规检索验证吗？会扣一次检索的积分"; then
+    LEGAL_LIVE_CONFIG="$CONFIG_FILE" npm run --silent probe:law-search || true
+  fi
 else
-  SKIPPED+=("把三个值写进 $CONFIG_FILE 的 backends.farui（照 config.example.json）")
+  SKIPPED+=("把 API Key 写进 $CONFIG_FILE 的 backends.farui.apiKey（照 config.example.json）")
 fi
 pause "按回车结束"
 
