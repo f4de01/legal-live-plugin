@@ -62,7 +62,8 @@ const pipeline = createPipeline({
       console.log(`[${elapsed()}s] 副屏更新问题总结：${event.summary.gist}（地域：${event.regionLabel}）`);
     }
     if (event.type === 'gov') {
-      const lines = event.pages.map((page) => `${page.title} ${page.url}`);
+      // 标题截短：实测有的「标题」是整部司法解释的全文，一行就几千字
+      const lines = event.pages.map((page) => `${short(page.title, 40)} ${page.url}`);
       console.log(`[${elapsed()}s] 副屏更新政府网站：${lines.length ? lines.join('；') : '没搜到'}`);
     }
     if (event.type === 'statutes') {
@@ -98,6 +99,12 @@ if (values['no-open']) {
   process.exit(0);
 }
 console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。副屏保持打开，按 Ctrl+C 退出。`);
+
+/** 按字（不按 UTF-16 码元）截到 max 个，超出的加省略号。 */
+function short(text: string, max: number): string {
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+}
 
 function openBrowser(url: string) {
   const [command, args] =
