@@ -5,3 +5,5 @@ config.local.json
 config.local.json.bak
 # 每场直播的文字记录（连麦者的案情），只留在本机，不进仓库
 records/
+# 律师在配置页改的快捷键绑定，本机的事
+keybindings.local.json

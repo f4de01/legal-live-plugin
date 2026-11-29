@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>副屏快捷键</title>
+<style>
+  :root { color-scheme: dark; font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+  body { margin: 0; background: #111; color: #eee; display: flex; justify-content: center; }
+  main { width: min(640px, 100%); padding: 40px 28px; }
+  h1 { font-size: 24px; font-weight: normal; margin: 0 0 8px; }
+  .hint { color: #888; font-size: 15px; line-height: 1.7; margin: 0 0 28px; }
+  table { width: 100%; border-collapse: collapse; font-size: 18px; }
+  td { padding: 14px 8px; border-bottom: 1px solid #2a2a2a; }
+  td.key { width: 180px; }
+  kbd { font: inherit; display: inline-block; min-width: 40px; text-align: center; padding: 4px 12px; border: 1px solid #555; border-radius: 6px; background: #222; }
+  kbd.changed { border-color: #ffd76a; color: #ffd76a; }
+  kbd.waiting { border-style: dashed; color: #888; }
+  td.change { width: 110px; text-align: right; }
+  button { font: inherit; font-size: 15px; color: #eee; background: #2b2b2b; border: 1px solid #555; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  button:hover { background: #3a3a3a; }
+  button.primary { background: #2a4d7a; border-color: #2a4d7a; }
+  .bar { display: flex; gap: 12px; margin: 28px 0 0; }
+  #message { margin: 18px 0 0; font-size: 16px; min-height: 1.5em; }
+  #message.error { color: #ff8a80; }
+  #message.ok { color: #9fd3a8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>副屏快捷键</h1>
+  <p class="hint">律师在副屏上能做的两个动作，各有一个按钮和一个快捷键。点「改绑定」后按下想用的键（翻页笔的按键也行），再点「保存」，副屏不用刷新就按新键生效。按 Esc 取消正在改的那一个。</p>
+  <table>
+    <tbody>
+      <tr data-action="nextCaller">
+        <td>切到下一位</td>
+        <td class="key"><kbd></kbd></td>
+        <td class="change"><button type="button">改绑定</button></td>
+      </tr>
+      <tr data-action="recheck">
+        <td>重新查</td>
+        <td class="key"><kbd></kbd></td>
+        <td class="change"><button type="button">改绑定</button></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="bar">
+    <button type="button" class="primary" id="save">保存</button>
+    <button type="button" id="reset">恢复默认（N、R）</button>
+  </div>
+  <p id="message"></p>
+</main>
+<script>
+  // 这里只记下律师按的键；校验和保存归本机服务（src/screen/keys.ts），保存后以服务给回的写法为准
+  const rows = [...document.querySelectorAll('tr[data-action]')];
+  const messageEl = document.getElementById('message');
+  let saved = {};
+  let pending = {};
+  let waitingFor = null;
+
+  /** 还没保存的键先照 keys.ts 的 keyLabel、normalizeKey 同样的规则显示：字母大写，空格写成「空格」。 */
+  const label = (key) => (key === ' ' ? '空格' : [...key].length === 1 ? key.toUpperCase() : key);
+  const normalize = (key) => ([...key].length === 1 ? key.toLowerCase() : key);
+
+  function render() {
+    for (const row of rows) {
+      const action = row.dataset.action;
+      const kbd = row.querySelector('kbd');
+      const waiting = waitingFor === action;
+      kbd.textContent = waiting ? '请按键…' : label(pending[action] || '');
+      kbd.className = waiting ? 'waiting' : pending[action] !== saved[action] ? 'changed' : '';
+    }
+  }
+
+  function say(text, kind) {
+    messageEl.textContent = text;
+    messageEl.className = kind || '';
+  }
+
+  async function load() {
+    const keys = await (await fetch('/keys')).json();
+    saved = { nextCaller: keys.nextCaller.key, recheck: keys.recheck.key };
+    pending = { ...saved };
+    render();
+  }
+
+  for (const row of rows) {
+    row.querySelector('button').addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      waitingFor = row.dataset.action;
+      say('');
+      render();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!waitingFor) return;
+    e.preventDefault();
+    if (e.key !== 'Escape') pending[waitingFor] = normalize(e.key);
+    waitingFor = null;
+    render();
+  });
+
+  document.getElementById('reset').addEventListener('click', () => {
+    waitingFor = null;
+    pending = { nextCaller: 'n', recheck: 'r' };
+    say('已恢复默认，点「保存」后生效。');
+    render();
+  });
+
+  document.getElementById('save').addEventListener('click', async () => {
+    waitingFor = null;
+    try {
+      const response = await fetch('/keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(pending),
+      });
+      if (!response.ok) {
+        say(`没保存：${await response.text()}`, 'error');
+        render();
+        return;
+      }
+      const keys = await response.json();
+      saved = { nextCaller: keys.nextCaller.key, recheck: keys.recheck.key };
+      pending = { ...saved };
+      say(`已保存。切到下一位：${keys.nextCaller.label}，重新查：${keys.recheck.label}。`, 'ok');
+    } catch {
+      say('没保存：连不上本机服务，回放或直播程序还开着吗？', 'error');
+    }
+    render();
+  });
+
+  load().catch(() => say('读不到当前的绑定：连不上本机服务。', 'error'));
+</script>
+</body>
+</html>

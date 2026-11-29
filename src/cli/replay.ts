@@ -9,7 +9,8 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { loadConfig } from '../config.ts';
+import { dirname, join } from 'node:path';
+import { configPath, loadConfig } from '../config.ts';
 import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
@@ -60,7 +61,7 @@ const screen = await startScreenServer(values.port === undefined ? config.screen
     console.log(`[${elapsed()}s] 律师要求重新查`);
     pipeline.recheck();
   },
-});
+}, { keysFile: join(dirname(configPath()), 'keybindings.local.json') });
 
 const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
 const pipeline = createPipeline({
@@ -106,6 +107,7 @@ process.once('SIGINT', () => {
 });
 
 console.log(`副屏：${screen.url}`);
+console.log(`快捷键配置页：${screen.url}settings`);
 if (!values['no-open']) openBrowser(screen.url);
 await screen.firstViewer(10_000);
 
