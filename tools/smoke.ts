@@ -133,8 +133,22 @@ function fail(reason: string): never {
   console.error(`冒烟检查失败：${reason || '（没写原因）'}`);
   process.exit(1);
 }
-setTimeout(() => fail(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文、政府网站搜索结果和结论`), TIMEOUT_MS).unref();
-replay.on('exit', (code) => fail(`回放命令提前退出，退出码 ${code}`));
+setTimeout(
+  () =>
+    fail(
+      sawAll()
+        ? `${TIMEOUT_MS / 1000} 秒内回放命令没有退出：带 --no-open 时跑完应当自己退出，不留进程占着副屏端口`
+        : `${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文、政府网站搜索结果和结论`,
+    ),
+  TIMEOUT_MS,
+).unref();
+// 回放命令跑完会关掉副屏、退出；退出前发出的事件都已写进事件流，收齐了才算通过
+let replayExited = false;
+replay.on('exit', (code) => {
+  if (code !== 0) fail(`回放命令退出码 ${code}`);
+  replayExited = true;
+  if (sawAll()) pass();
+});
 
 // 回放命令先打印副屏地址；连上事件流，等问题总结、法规原文和写完的结论
 let stdout = '';
@@ -164,10 +178,15 @@ async function watchScreen(url: URL) {
         if (event.type === 'gov') checkGov(event);
         if (event.type === 'conclusion' && 'done' in event && event.done === true) checkConclusion(event);
       }
-      if (sawSummary && sawStatutes && sawGov && sawConclusion) pass();
+      if (sawAll() && replayExited) pass();
     }
     buffer = buffer.slice(buffer.lastIndexOf('\n') + 1);
   }
+  if (!sawAll()) fail('副屏事件流结束了，还没收齐问题总结、法规原文、政府网站搜索结果和结论');
+}
+
+function sawAll() {
+  return sawSummary && sawStatutes && sawGov && sawConclusion;
 }
 
 let sawSummary = false;
