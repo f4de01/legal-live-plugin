@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from '../json.ts';
 import type { LlmBackend, LlmRequest } from './backend.ts';
 
 export interface DeepSeekOptions {
@@ -55,6 +56,8 @@ function readSseLine(rawLine: string): string | 'done' | null {
   if (!line.startsWith('data:')) return null;
   const data = line.slice('data:'.length).trim();
   if (data === '[DONE]') return 'done';
-  const chunk = JSON.parse(data) as { choices?: { delta?: { content?: string | null } }[] };
-  return chunk.choices?.[0]?.delta?.content || null;
+  const chunk = parseJsonObject(data, 'DeepSeek 流式返回的一行');
+  const choice: unknown = Array.isArray(chunk.choices) ? chunk.choices[0] : undefined;
+  const delta = isRecord(choice) && isRecord(choice.delta) ? choice.delta : undefined;
+  return typeof delta?.content === 'string' && delta.content ? delta.content : null;
 }

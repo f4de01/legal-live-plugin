@@ -1,3 +1,4 @@
+import { isRecord, parseJsonObject } from '../json.ts';
 import type { LlmBackend } from '../llm/backend.ts';
 import type { CaseSummary, TranscriptSegment } from './types.ts';
 
@@ -34,8 +35,8 @@ const MAX_FOLLOW_UPS = 3;
 /** 模型的追问可能是 {question, priority}，也可能只是一句字符串；认不出的丢掉。 */
 function readFollowUp(item: unknown, index: number) {
   if (typeof item === 'string') return { question: item.trim(), rank: Number.POSITIVE_INFINITY, index };
-  if (item === null || typeof item !== 'object') return { question: '', rank: 0, index };
-  const { question, priority } = item as { question?: unknown; priority?: unknown };
+  if (!isRecord(item)) return { question: '', rank: 0, index };
+  const { question, priority } = item;
   const rank = Number(priority);
   return {
     question: typeof question === 'string' ? question.trim() : '',
@@ -46,7 +47,7 @@ function readFollowUp(item: unknown, index: number) {
 }
 
 function parseSummary(answer: string): SummaryResult {
-  const raw = JSON.parse(answer) as Record<string, unknown>;
+  const raw = parseJsonObject(answer, '模型的回答');
   const followUps: unknown[] = Array.isArray(raw.followUps) ? raw.followUps : [];
   return {
     summary: {

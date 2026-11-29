@@ -18,8 +18,9 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | 命令 | 做什么 |
 | --- | --- |
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
+| `npm run check` | 提交前跑这一条：类型检查、lint、测试、冒烟检查，CI 跑的也是它 |
 | `npm test` | 核心管线的测试，用替身后端，不联网 |
-| `npm run typecheck` | 类型检查 |
+| `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 跑一遍回放命令，不联网 |
 
 剧本格式见 `scenarios/README.md`。
 
@@ -30,3 +31,4 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 - `src/screen/`：副屏网页和本机服务，只负责把事件画出来。
 - `src/script/`：剧本解析。
 - `src/cli/replay.ts`：回放命令。
+- `tools/smoke.ts`：冒烟检查。

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRecord, parseJsonObject } from './json.ts';
 
 /**
  * 本机配置文件：密钥、默认后端和模型。由工程师填写，不进仓库。
@@ -36,9 +37,31 @@ export function loadConfig(path = configPath()): Config {
   } catch {
     throw new Error(`找不到配置文件 ${path}。请复制 config.example.json 为 config.local.json 并填好密钥。`);
   }
-  const config = JSON.parse(text) as Config;
-  if (!config.llm?.backend || !config.llm.model) {
-    throw new Error(`配置文件 ${path} 缺少 llm.backend 或 llm.model。`);
-  }
-  return config;
+  return readConfig(parseJsonObject(text, `配置文件 ${path} `), path);
+}
+
+const BACKENDS = ['deepseek'] as const;
+
+function readConfig(raw: Record<string, unknown>, path: string): Config {
+  const fail = (what: string): never => {
+    throw new Error(`配置文件 ${path}：${what}`);
+  };
+  const llm = isRecord(raw.llm) ? raw.llm : fail('缺少 llm');
+  const backend = BACKENDS.find((name) => name === llm.backend) ?? fail(`llm.backend 只能是 ${BACKENDS.join('、')}`);
+  const model = typeof llm.model === 'string' && llm.model ? llm.model : fail('缺少 llm.model');
+
+  const backends = isRecord(raw.backends) ? raw.backends : {};
+  const deepseek = isRecord(backends.deepseek) ? backends.deepseek : undefined;
+  const screen = isRecord(raw.screen) ? raw.screen : undefined;
+
+  return {
+    llm: { backend, model },
+    backends: {
+      deepseek: deepseek && {
+        apiKey: typeof deepseek.apiKey === 'string' ? deepseek.apiKey : '',
+        baseUrl: typeof deepseek.baseUrl === 'string' ? deepseek.baseUrl : undefined,
+      },
+    },
+    screen: { port: typeof screen?.port === 'number' ? screen.port : undefined },
+  };
 }

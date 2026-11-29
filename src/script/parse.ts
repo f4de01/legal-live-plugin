@@ -7,13 +7,13 @@ import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
  */
 export function parseScript(text: string, source = '剧本'): TranscriptSegment[] {
   const segments: TranscriptSegment[] = [];
-  const lines = text.replace(/^﻿/, '').split(/\r?\n/);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   lines.forEach((rawLine, index) => {
     const line = rawLine.trim();
     if (line === '' || line.startsWith('#')) return;
-    const match = /^\[?(\d{1,2}(?::\d{1,2}){1,2})\]?\s+(连麦者|律师)\s*[：:]\s*(.+)$/.exec(line);
-    if (!match) throw new Error(`${source} 第 ${index + 1} 行格式不对：${line}`);
-    const [, time, speaker, content] = match as unknown as [string, string, Speaker, string];
+    const match = /^\[?(?<time>\d{1,2}(?::\d{1,2}){1,2})\]?\s+(?<speaker>连麦者|律师)\s*[：:]\s*(?<content>.+)$/.exec(line);
+    const { time, speaker, content } = match?.groups ?? {};
+    if (!time || !isSpeaker(speaker) || !content) throw new Error(`${source} 第 ${index + 1} 行格式不对：${line}`);
     const seconds = parseTime(time);
     if (seconds === null) throw new Error(`${source} 第 ${index + 1} 行的时间不对：${line}`);
     const atMs = seconds * 1000;
@@ -24,6 +24,10 @@ export function parseScript(text: string, source = '剧本'): TranscriptSegment[
     segments.push({ speaker, atMs, text: content.trim(), final: true });
   });
   return segments;
+}
+
+function isSpeaker(value: string | undefined): value is Speaker {
+  return value === "连麦者" || value === "律师";
 }
 
 /** `分:秒` 或 `时:分:秒` 转成秒；分、秒超过 59 返回 null。 */

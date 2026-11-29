@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import type { ScreenEvent } from '../pipeline/types.ts';
 
 /** 副屏：本机网页，用 Server-Sent Events 接收事件流。后连上的浏览器会先收到已发过的事件。 */
@@ -51,7 +50,8 @@ export async function startScreenServer(port = 4173): Promise<ScreenServer> {
     });
   });
   server.on('error', (error) => console.error('副屏服务出错：', error));
-  const { port: actualPort } = server.address() as AddressInfo;
+  const address = server.address();
+  const actualPort = typeof address === 'object' && address ? address.port : port;
 
   return {
     url: `http://127.0.0.1:${actualPort}/`,
