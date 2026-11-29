@@ -2,7 +2,7 @@
 
 ### Branches
 
-Each ticket gets its own branch off the latest `main`, named `issue-<number>-<slug>`, and lands back on `main` through a PR whose body says `Closes #<number>`. Run `npm run check` before pushing.
+Each ticket gets its own branch off the latest `main`, named `issue-<number>-<slug>`. When it's done: `npm run check` passes, merge it into `main` locally, push `main`, then close the ticket with `gh issue close <number>`. There is no CI and no PR step; `npm run check` is the gate.
 
 ### Issue tracker
 
