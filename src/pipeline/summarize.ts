@@ -1,0 +1,65 @@
+import { isRecord, parseJsonObject } from '../json.ts';
+import type { LlmBackend } from '../llm/backend.ts';
+import type { CaseSummary, TranscriptSegment } from './types.ts';
+
+export interface SummaryResult {
+  summary: CaseSummary;
+  followUps: string[];
+}
+
+const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和连麦者的对话转写，可能有错字和口语。
+请根据对话，输出一个 JSON 对象，字段如下：
+- gist：一句话概括连麦者在问什么。
+- facts：连麦者已经说出的关键事实（金额、时间、当事人关系、已有证据等），字符串数组，只写对话里出现过的，不要推测。
+- caseType：案由分类，如"劳动争议""婚姻家事""民间借贷""交通事故""房屋租赁""房屋买卖""消费维权"，都不合适时写最接近的案由。
+- followUps：律师接下来该追问的问题，最多三条。只问在该案由下会影响结论的关键事实，不要问律师已经问过的、或连麦者已经回答过的。每条是 {"question": 问题, "priority": 重要性名次}，priority 为 1 表示最重要。
+只输出 JSON，不要其他文字。`;
+
+function renderTranscript(segments: readonly TranscriptSegment[]): string {
+  return segments.map((s) => `${s.speaker}：${s.text}`).join('\n');
+}
+
+export async function summarize(
+  llm: LlmBackend,
+  segments: readonly TranscriptSegment[],
+): Promise<SummaryResult> {
+  let answer = '';
+  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user: renderTranscript(segments), json: true })) {
+    answer += chunk;
+  }
+  return parseSummary(answer);
+}
+
+const MAX_FOLLOW_UPS = 3;
+
+/** 模型的追问可能是 {question, priority}，也可能只是一句字符串；认不出的丢掉。 */
+function readFollowUp(item: unknown, index: number) {
+  if (typeof item === 'string') return { question: item.trim(), rank: Number.POSITIVE_INFINITY, index };
+  if (!isRecord(item)) return { question: '', rank: 0, index };
+  const { question, priority } = item;
+  const rank = Number(priority);
+  return {
+    question: typeof question === 'string' ? question.trim() : '',
+    // 没给名次的排在给了名次的后面，彼此保持原顺序
+    rank: priority !== undefined && priority !== null && Number.isFinite(rank) ? rank : Number.POSITIVE_INFINITY,
+    index,
+  };
+}
+
+function parseSummary(answer: string): SummaryResult {
+  const raw = parseJsonObject(answer, '模型的回答');
+  const followUps: unknown[] = Array.isArray(raw.followUps) ? raw.followUps : [];
+  return {
+    summary: {
+      gist: String(raw.gist ?? ''),
+      facts: Array.isArray(raw.facts) ? raw.facts.map(String) : [],
+      caseType: String(raw.caseType ?? ''),
+    },
+    followUps: followUps
+      .map(readFollowUp)
+      .filter((f) => f.question !== '')
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .slice(0, MAX_FOLLOW_UPS)
+      .map((f) => f.question),
+  };
+}

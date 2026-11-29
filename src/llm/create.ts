@@ -1,0 +1,17 @@
+import type { Config } from '../config.ts';
+import type { LlmBackend } from './backend.ts';
+import { createDeepSeekBackend } from './deepseek.ts';
+
+/** 按配置文件选出大模型后端。以后接入新后端，在这里加一个分支。 */
+export function createLlmBackend(config: Config): LlmBackend {
+  const { backend, model } = config.llm;
+  switch (backend) {
+    case 'deepseek': {
+      const settings = config.backends.deepseek;
+      if (!settings?.apiKey) throw new Error('配置文件里缺少 backends.deepseek.apiKey。');
+      return createDeepSeekBackend({ apiKey: settings.apiKey, model, baseUrl: settings.baseUrl });
+    }
+    default:
+      throw new Error(`不认识的大模型后端：${String(backend)}`);
+  }
+}
