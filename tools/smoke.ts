@@ -3,6 +3,7 @@
  * 等副屏事件流里出现问题总结、法规原文、政府网站搜索结果和写完的结论就算通过。不联网、不花钱，npm run check 里也跑。
  * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、DeepSeek 搜索的请求和返回解析、
  * 配置读取、副屏服务、回放命令本身，以及回放结束后写进本机的文字记录。
+ * 假法睿第一次返回 500：整条真实链路在外部接口出错时不退出，检索指示先报错、下一轮成功后恢复。
  *
  *   npm run smoke
  */
@@ -32,6 +33,11 @@ const CASE_TYPE = '劳动争议';
 const lawRequests: { path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
 function answerLawSearch(path: string, headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
   lawRequests.push({ path, headers, body: parseJsonObject(body, '回放命令发给法睿的请求') });
+  // 第一次故意出错：回放命令不能退出，检索指示先报法律检索出错，下一轮检索成功后恢复正常
+  if (lawRequests.length === 1) {
+    res.writeHead(500, { 'Content-Type': 'text/plain' }).end('冒烟检查故意出错');
+    return;
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(LAW_FIXTURE.response));
 }
@@ -182,6 +188,7 @@ async function watchScreen(url: URL) {
         if (event.type === 'statutes') checkStatutes(event);
         if (event.type === 'gov') checkGov(event);
         if (event.type === 'conclusion' && 'done' in event && event.done === true) checkConclusion(event);
+        if (event.type === 'status') checkStatus(event);
       }
       if (sawAll() && replayExited) pass();
     }
@@ -191,7 +198,20 @@ async function watchScreen(url: URL) {
 }
 
 function sawAll() {
-  return sawSummary && sawStatutes && sawGov && sawConclusion;
+  return sawSummary && sawStatutes && sawGov && sawConclusion && sawRecovery;
+}
+
+/** 检索指示：先是法律检索出错（假法睿第一次返回 500），再恢复正常，之间没有别的变化。 */
+const statusSeen: string[] = [];
+let sawRecovery = false;
+function checkStatus(event: object) {
+  if (!('stage' in event) || event.stage !== 'search') fail(`核心管线只该报检索指示：${JSON.stringify(event)}`);
+  statusSeen.push('reason' in event ? String(event.reason) : '正常');
+  const [failed, recovered, ...rest] = statusSeen;
+  if (!failed?.startsWith('法律检索出错')) fail(`检索指示应当先报法律检索出错：${JSON.stringify(statusSeen)}`);
+  if (recovered !== undefined && recovered !== '正常') fail(`法律检索恢复后检索指示应当回到正常：${JSON.stringify(statusSeen)}`);
+  if (rest.length) fail(`检索指示多变了几次：${JSON.stringify(statusSeen)}`);
+  sawRecovery = recovered === '正常';
 }
 
 let sawSummary = false;
