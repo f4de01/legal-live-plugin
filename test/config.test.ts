@@ -46,6 +46,12 @@ describe('配置：语音识别', () => {
     expect(config.asr?.hotwordsScore).toBeGreaterThan(0);
   });
 
+  it('热词加分写 0 就是不加分（拿来和挂热词对比），不被换成默认值', () => {
+    const config = loadConfig(write({ streamingModel: 's', offlineModel: 'o', hotwords: 'h.txt', hotwordsScore: 0 }));
+
+    expect(config.asr?.hotwordsScore).toBe(0);
+  });
+
   it('缺模型目录或热词表时说清楚缺哪一项', () => {
     expect(() => loadConfig(write({ streamingModel: 's', hotwords: 'h.txt' }))).toThrow(/asr\.offlineModel/);
     expect(() => loadConfig(write({ streamingModel: 's', offlineModel: 'o' }))).toThrow(/asr\.hotwords/);

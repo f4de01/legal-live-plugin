@@ -13,6 +13,7 @@ import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import sherpa, { type Waveform } from 'sherpa-onnx-node';
 import { createRecognizer } from '../asr/recognizer.ts';
+import { loadConfig } from '../config.ts';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { formatScript } from '../script/parse.ts';
 import { endSession, startSession } from './session.ts';
@@ -36,14 +37,16 @@ if (!files.length) {
 }
 const waves = files.map(([speaker, path]) => ({ speaker, wave: readMono(path) }));
 
-const open = !values['no-open'];
-const session = await startSession({ port: values.port, open });
-const { config, pipeline, screen, elapsed } = session;
-if (!config.asr) {
+// 先查配置、加载模型，再起副屏：缺了 asr 或模型时不白开一次副屏
+const { asr } = loadConfig();
+if (!asr) {
   console.error('配置文件里没有 asr，照 config.example.json 补上，模型用 npm run asr:models 下载。');
   process.exit(1);
 }
-const recognizer = createRecognizer(config.asr);
+const recognizer = createRecognizer(asr);
+const open = !values['no-open'];
+const session = await startSession({ port: values.port, open });
+const { pipeline, screen, elapsed } = session;
 for (const [model, skipped] of [['流式模型', recognizer.skippedHotwords.streaming], ['定稿模型', recognizer.skippedHotwords.offline]] as const) {
   // 没挂上的术语照样认得出来，只是没有热词加分
   if (skipped.length) console.warn(`热词表里 ${skipped.length} 个术语${model}的词表拼不出来，没挂上：${skipped.join('、')}`);

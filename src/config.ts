@@ -49,7 +49,7 @@ export interface Config {
     offlineModel: string;
     /** 法律术语热词表，一行一个术语。 */
     hotwords: string;
-    /** 热词加分，越大越容易认成热词，也越容易把不是热词的话硬认成热词。 */
+    /** 热词加分，越大越容易认成热词，也越容易把不是热词的话硬认成热词；0 是不加分，和挂热词对比时用。 */
     hotwordsScore: number;
   };
 }
@@ -134,7 +134,7 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
       streamingModel: asrPath('streamingModel'),
       offlineModel: asrPath('offlineModel'),
       hotwords: asrPath('hotwords'),
-      hotwordsScore: typeof asr.hotwordsScore === 'number' && asr.hotwordsScore > 0 ? asr.hotwordsScore : DEFAULT_HOTWORDS_SCORE,
+      hotwordsScore: typeof asr.hotwordsScore === 'number' && asr.hotwordsScore >= 0 ?asr.hotwordsScore : DEFAULT_HOTWORDS_SCORE,
     },
   };
 }

@@ -84,7 +84,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
     hotwordsFile: hotwordsFor('streaming', streaming.tokens),
     hotwordsScore: options.hotwordsScore,
   });
-  const final = new sherpa.OfflineRecognizer({
+  const offlineRecognizer = new sherpa.OfflineRecognizer({
     featConfig,
     modelConfig: modelConfig(offline),
     decodingMethod: 'modified_beam_search',
@@ -97,9 +97,9 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
   let decoding: Promise<unknown> = Promise.resolve();
   const decodeFinal = (samples: Float32Array, sampleRate: number) => {
     const run = decoding.then(async () => {
-      const stream = final.createStream();
+      const stream = offlineRecognizer.createStream();
       stream.acceptWaveform({ samples, sampleRate });
-      return (await final.decodeAsync(stream)).text;
+      return (await offlineRecognizer.decodeAsync(stream)).text;
     });
     decoding = run.catch(() => {});
     return run;
@@ -114,13 +114,18 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
       let audio = new Float32Array(0);
       let kept = 0;
       let received = 0;
-      let lastText = '';
+      /**
+       * 这一句上过屏的最后一版流式结果（有字的）。断句时只要它不为空就定稿：
+       * 流式结果偶尔回退成空串，已上屏的临时片段也得有定稿替换它。
+       */
+      let heard: { text: string; result: OnlineRecognizerResult } | null = null;
       /** 排着队等定稿的句子数；不为 0 时新一句的临时片段先压着，只留最新的。 */
       let queued = 0;
       let heldTemp: TranscriptSegment | null = null;
       let finals: Promise<void> = Promise.resolve();
 
-      const atMsOf = (result: OnlineRecognizerResult) => Math.round((result.start_time + (result.timestamps.at(-1) ?? 0)) * 1000);
+      /** 最后一个字在这一路音频里的秒数。 */
+      const lastWordAt = (result: OnlineRecognizerResult) => result.start_time + (result.timestamps.at(-1) ?? 0);
 
       function showTemp(segment: TranscriptSegment) {
         if (queued > 0) heldTemp = segment;
@@ -128,14 +133,13 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
       }
 
       /** 这一句说完了：切出它的音频交给定稿模型，定稿给出前不给下一句的临时片段。 */
-      function finalize(result: OnlineRecognizerResult) {
-        const streamingText = tidy(result.text);
+      function finalize({ text: streamingText, result }: { text: string; result: OnlineRecognizerResult }) {
         const from = Math.max(kept, Math.round((result.start_time - LEAD_IN) * sampleRate));
-        const to = Math.min(received, Math.round((result.start_time + (result.timestamps.at(-1) ?? 0) + TAIL) * sampleRate));
+        const to = Math.min(received, Math.round((lastWordAt(result) + TAIL) * sampleRate));
         const samples = audio.slice(from - kept, Math.max(from, to) - kept);
         audio = audio.slice(Math.max(0, to - kept));
         kept = Math.max(kept, to);
-        const atMs = atMsOf(result);
+        const atMs = Math.round(lastWordAt(result) * 1000);
         queued += 1;
         heldTemp = null;
         finals = finals.then(async () => {
@@ -144,14 +148,18 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
           try {
             text = tidy(await decodeFinal(samples, sampleRate)) || streamingText;
           } catch (error) {
-            problem = `定稿模型出错，这一句用的是流式识别的字：${error instanceof Error ? error.message : String(error)}`;
+            problem = `定稿模型出错，这段转写用的是流式识别的字：${error instanceof Error ? error.message : String(error)}`;
           }
+          // 下游（核心管线、副屏）出错也不能卡住这一路后面的定稿：先记账，再交出去
           queued -= 1;
-          onSegment({ speaker, atMs, text, final: true });
-          onFinalized(problem);
-          if (queued === 0 && heldTemp) {
-            onSegment(heldTemp);
-            heldTemp = null;
+          const held = queued === 0 ? heldTemp : null;
+          if (held) heldTemp = null;
+          try {
+            onSegment({ speaker, atMs, text, final: true });
+            onFinalized(problem);
+            if (held) onSegment(held);
+          } catch (error) {
+            console.error(`${speaker}一路的转写片段交给核心管线时出错：`, error);
           }
         });
       }
@@ -160,9 +168,10 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         while (online.isReady(stream)) online.decode(stream);
         const result = online.getResult(stream);
         const text = tidy(result.text);
-        if (text && text !== lastText) showTemp({ speaker, atMs: atMsOf(result), text, final: false });
-        lastText = text;
-        return result;
+        if (text && text !== heard?.text) {
+          heard = { text, result };
+          showTemp({ speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
+        }
       }
 
       return {
@@ -174,23 +183,24 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
           grown.set(samples, audio.length);
           audio = grown;
           stream.acceptWaveform({ samples, sampleRate: rate });
-          const result = decodeAvailable();
+          decodeAvailable();
           if (!online.isEndpoint(stream)) return;
-          if (lastText) finalize(result);
+          if (heard) finalize(heard);
           else {
             // 一直没认出字（静音、杂音）：音频不留着
             audio = new Float32Array(0);
             kept = received;
           }
           online.reset(stream);
-          lastText = '';
+          heard = null;
         },
         async finish() {
           // 补一段静音，让最后几个字从流式模型里出来
           stream.acceptWaveform({ samples: new Float32Array(Math.round(sampleRate * TAIL * 2)), sampleRate });
           stream.inputFinished();
-          const result = decodeAvailable();
-          if (lastText) finalize(result);
+          decodeAvailable();
+          if (heard) finalize(heard);
+          heard = null;
           await finals;
         },
       };
