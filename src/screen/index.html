@@ -62,11 +62,11 @@
 <main>
   <div class="top-bar">
     <div class="region-bar">地域<span id="region" class="region">全国</span></div>
-    <button type="button" class="action" id="next-caller" data-action="next-caller" data-key="n" data-sent="已切到下一位">切到下一位<kbd>N</kbd></button>
+    <button type="button" class="action" id="next-caller" data-action="next-caller" data-binding="nextCaller" data-key="n" data-sent="已切到下一位"><span class="name">切到下一位</span><kbd>N</kbd></button>
   </div>
   <div id="summary"><p class="empty">等待连麦者说话…</p></div>
   <div class="analysis-bar">
-    <button type="button" class="action" id="recheck" data-action="recheck" data-key="r" data-sent="正在重新查法规和结论">重新查<kbd>R</kbd></button>
+    <button type="button" class="action" id="recheck" data-action="recheck" data-binding="recheck" data-key="r" data-sent="正在重新查法规和结论"><span class="name">重新查</span><kbd>R</kbd></button>
   </div>
   <section id="statutes"></section>
   <section id="gov"></section>
@@ -189,31 +189,50 @@
     transcriptEl.replaceChildren();
   }
 
-  /** 律师的两个动作：点按钮或按快捷键，交给本机服务处理；按钮上短暂写明已经发出。 */
+  /**
+   * 律师的两个动作：点按钮或按快捷键，交给本机服务处理；按钮上短暂写明已经发出。
+   * 快捷键在配置页（/settings）里改，本机服务用 keys 事件发过来，按钮上的键跟着变。
+   */
   const buttons = [...document.querySelectorAll('button[data-action]')];
   async function act(button) {
     button.blur();
-    const label = button.innerHTML;
+    const name = button.querySelector('.name');
+    const original = name.textContent;
     try {
       const response = await fetch('/actions/' + button.dataset.action, { method: 'POST' });
-      button.textContent = response.ok ? button.dataset.sent : '没发出去，再按一次';
+      name.textContent = response.ok ? button.dataset.sent : '没发出去，再按一次';
     } catch {
-      button.textContent = '没发出去，再按一次';
+      name.textContent = '没发出去，再按一次';
     }
     button.classList.add('sent');
     setTimeout(() => {
-      button.innerHTML = label;
+      name.textContent = original;
       button.classList.remove('sent');
     }, 1500);
   }
   for (const button of buttons) button.addEventListener('click', () => act(button));
+  // 单个字符不分大小写，和 src/screen/keys.ts 的 normalizeKey 一样
+  const normalizeKey = (key) => ([...key].length === 1 ? key.toLowerCase() : key);
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    const button = buttons.find((b) => b.dataset.key === e.key.toLowerCase());
-    if (button) act(button);
+    const button = buttons.find((b) => b.dataset.key === normalizeKey(e.key));
+    if (!button) return;
+    // 绑成空格、方向键时不让页面跟着滚
+    e.preventDefault();
+    act(button);
   });
 
+  function applyKeys(keys) {
+    for (const button of buttons) {
+      const binding = keys[button.dataset.binding];
+      if (!binding) continue;
+      button.dataset.key = binding.key;
+      button.querySelector('kbd').textContent = binding.label;
+    }
+  }
+
   const events = new EventSource('/events');
+  events.addEventListener('keys', (message) => applyKeys(JSON.parse(message.data)));
   events.onmessage = (message) => {
     const event = JSON.parse(message.data);
     if (event.type === 'summary') renderSummary(event);

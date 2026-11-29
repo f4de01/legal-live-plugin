@@ -37,7 +37,15 @@ try {
   if (!existsSync(report)) throw new Error('vitest 没有写出结果');
 
   const results = testResults(JSON.parse(readFileSync(report, 'utf8')));
-  const fresh = results.filter((r) => !baseNames.has(r.name));
+  // 新测试的名单从当前代码上跑的结果来：测试文件在旧代码上加载就失败时（如读不到新加的文件），
+  // vitest 不报这个文件里的任何测试名，只看旧代码上的结果会把这些新测试漏数成 0 条。没跑起来的算变红
+  const currentReport = join(dir, 'current-report.json');
+  spawnSync(process.execPath, [join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=json', `--outputFile=${currentReport}`], { cwd: root, encoding: 'utf8' });
+  if (!existsSync(currentReport)) throw new Error('vitest 没有写出当前代码上的结果');
+  const statusOnBase = new Map(results.map((r) => [r.name, r.status]));
+  const fresh = testResults(JSON.parse(readFileSync(currentReport, 'utf8')))
+    .filter((r) => !baseNames.has(r.name))
+    .map((r) => ({ name: r.name, status: statusOnBase.get(r.name) ?? 'not-run' }));
   const passing = fresh.filter((r) => r.status === 'passed');
   console.log(`基准：${base}（${mergeBase.slice(0, 7)}）。这次新加的测试 ${fresh.length} 条，在旧代码上变红 ${fresh.length - passing.length} 条。`);
   if (passing.length) {

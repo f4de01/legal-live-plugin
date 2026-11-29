@@ -93,6 +93,6 @@ await pipeline.idle();
 const page = readFileSync(new URL('../src/screen/index.html', import.meta.url), 'utf8');
 const live = "const events = new EventSource('/events');";
 if (!page.includes(live)) throw new Error('副屏网页里找不到 EventSource 那一行，预览脚本要跟着改');
-const replayed = `const events = {}; setTimeout(() => ${JSON.stringify(events)}.forEach((e) => events.onmessage({ data: JSON.stringify(e) })));`;
+const replayed = `const events = { addEventListener() {} }; setTimeout(() => ${JSON.stringify(events)}.forEach((e) => events.onmessage({ data: JSON.stringify(e) })));`;
 writeFileSync(output, page.replace(live, replayed));
 console.log(`副屏预览：${resolve(output)}`);
