@@ -9,14 +9,15 @@ import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
 import { createSearchStatus, type SearchStatus } from './status.ts';
 import { DEFAULT_TIMEOUTS_MS, timedGov, timedLaw, timedLlm, type Dependency } from './timeout.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
-import type { CallRecord, CaseSummary, Clock, RecordEntry, ScreenEvent, TranscriptSegment } from './types.ts';
+import type { CallRecord, CaseSummary, Clock, RecordEntry, RoundInfo, ScreenEvent, TranscriptSegment } from './types.ts';
 
 export interface PipelineDeps {
   llm: LlmBackend;
   law: LawSearch;
   gov: GovSearch;
   clock: Clock;
-  emit: (event: ScreenEvent) => void;
+  /** 发给副屏。属于某一轮三段式输出的事件（问题总结、法规原文、政府网站搜索结果、结论）另带这一轮的编号和触发时刻，评测用。 */
+  emit: (event: ScreenEvent, round?: RoundInfo) => void;
   /** 外部依赖出错或超时时调用；副屏上已有的内容保持不动，只有检索指示变色。 */
   onError?: (error: unknown) => void;
   /** 各外部依赖的超时（毫秒），没给的用 DEFAULT_TIMEOUTS_MS。 */
@@ -44,8 +45,7 @@ interface Call extends Pick<Pipeline, 'ingest' | 'recheck'> {
 }
 
 /** 一轮三段式输出所依据的案情：总结时的对话、问题总结和检索词，编号越大越新。 */
-interface Round {
-  id: number;
+interface Round extends RoundInfo {
   transcript: readonly TranscriptSegment[];
   summary: CaseSummary;
   searchTerms: string;
@@ -116,9 +116,9 @@ function startCall(
   const startedAt = clock.now();
   const entries: RecordEntry[] = [];
   /** 上屏，同时记进这一位的记录；临时片段和写到一半的结论只上屏。 */
-  const put = (event: ScreenEvent) => {
+  const put = (event: ScreenEvent, round?: RoundInfo) => {
     if (ended) return;
-    emit(event);
+    emit(event, round && { id: round.id, triggeredAt: round.triggeredAt });
     const entry = recordEntryOf(event);
     if (entry) entries.push(entry);
   };
@@ -134,11 +134,13 @@ function startCall(
   /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里，检索词跟着每一轮走。 */
   const asked: string[] = [];
   let region: Region | null = null;
-  let shown: Omit<SummaryResult, 'searchTerms'> | null = null;
+  let shown: (Omit<SummaryResult, 'searchTerms'> & { round: RoundInfo }) | null = null;
+  /** 最近一句实质更新进管线的时刻，下一轮总结的触发时刻。 */
+  let lastTriggerAt = 0;
 
-  function show(summary: CaseSummary, followUps: string[]) {
-    shown = { summary, followUps };
-    put({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps });
+  function show(summary: CaseSummary, followUps: string[], round: RoundInfo) {
+    shown = { summary, followUps, round };
+    put({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps }, round);
   }
 
   /** 律师问了副屏上的追问，这条就地撤下，不必等下一次总结。 */
@@ -146,18 +148,20 @@ function startCall(
     asked.push(...questions);
     if (!shown) return;
     const remaining = withoutAsked(shown.followUps, asked);
-    if (remaining.length < shown.followUps.length) show(shown.summary, remaining);
+    if (remaining.length < shown.followUps.length) show(shown.summary, remaining, shown.round);
   }
 
   /** 一次只跑一个总结；在途期间来的新话合并成一次重做，用的是重做时的最新对话。 */
   function requestSummary() {
     stale = true;
+    lastTriggerAt = clock.now();
     if (running) return;
     running = (async () => {
       while (stale && !ended) {
         stale = false;
         try {
           const heard = [...transcript];
+          const triggeredAt = lastTriggerAt;
           let result: SummaryResult;
           try {
             result = await summarize(llm, { transcript: heard, asked: [...asked] });
@@ -173,8 +177,8 @@ function startCall(
           const { followUps } = result;
           // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉；问所在地不受此限，见 withRegionQuestion。
           // 加了这一条可能超过上限，再截一次
-          show(summary, withRegionQuestion(withoutAsked(followUps, asked), summary.region).slice(0, MAX_FOLLOW_UPS));
-          const round = { id: (summaryCount += 1), transcript: heard, summary, searchTerms: result.searchTerms };
+          const round = { id: (summaryCount += 1), triggeredAt, transcript: heard, summary, searchTerms: result.searchTerms };
+          show(summary, withRegionQuestion(withoutAsked(followUps, asked), summary.region).slice(0, MAX_FOLLOW_UPS), round);
           latest = round;
           trackInFlight(searchThenConclude(round));
           trackInFlight(searchGov(round));
@@ -205,7 +209,7 @@ function startCall(
     }
     if (ended || round.id <= shownStatutesFor) return;
     shownStatutesFor = round.id;
-    put({ type: 'statutes', at: clock.now(), statutes });
+    put({ type: 'statutes', at: clock.now(), statutes }, round);
     await writeConclusion(round, statutes);
   }
 
@@ -222,7 +226,7 @@ function startCall(
     }
     if (round.id <= shownGovFor) return;
     shownGovFor = round.id;
-    put({ type: 'gov', at: clock.now(), pages });
+    put({ type: 'gov', at: clock.now(), pages }, round);
   }
 
   /** 结论边生成边上屏；更新一轮的法规上屏之后，这一轮的结论不再上屏。 */
@@ -232,7 +236,7 @@ function startCall(
     try {
       for await (text of conclude(llm, { ...round, statutes })) {
         if (outdated()) return;
-        put({ type: 'conclusion', at: clock.now(), text, done: false });
+        put({ type: 'conclusion', at: clock.now(), text, done: false }, round);
       }
       status.ok('大模型后端');
     } catch (error) {
@@ -240,12 +244,12 @@ function startCall(
       onError(error);
       // 已写出的部分留在副屏上，但标明没写完、引用照样核对，不让它看着像还在写、引用没人核过
       if (text && !outdated()) {
-        put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes), interrupted: true });
+        put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes), interrupted: true }, round);
       }
       return;
     }
     if (outdated()) return;
-    put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) });
+    put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) }, round);
   }
 
   return {
@@ -262,7 +266,7 @@ function startCall(
       if (ended || !latest || running) return;
       entries.push({ type: 'recheck', at: clock.now() });
       // 编一个新号：重新查的结果比原来那版新，原来那版还在写的结论就此不再上屏
-      trackInFlight(searchThenConclude({ ...latest, id: (summaryCount += 1) }));
+      trackInFlight(searchThenConclude({ ...latest, id: (summaryCount += 1), triggeredAt: clock.now() }));
     },
     end() {
       if (ended) return null;

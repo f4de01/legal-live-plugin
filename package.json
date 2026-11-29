@@ -22,6 +22,8 @@
     "probe:expectations": "tsx tools/probe-expectations.ts",
     "config:check": "tsx tools/config-check.ts",
     "trigger:report": "tsx tools/trigger-report.ts",
+    "eval": "tsx tools/eval.ts",
+    "eval:compare": "tsx tools/eval-compare.ts",
     "tests:on-base": "tsx tools/tests-on-base.ts",
     "probe:gov-search": "tsx tools/probe-gov-search.ts",
     "probe:law-search": "tsx tools/probe-law-search.ts"
