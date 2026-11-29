@@ -836,6 +836,29 @@ describe('核心管线：结论与引用核对', () => {
     ]);
   });
 
+  it('检索结果的法规名称带版本后缀（如「（2012年修正）」）时，结论里不带后缀的引用仍能核对通过', async () => {
+    const 带版本的第四十八条: Statute = {
+      lawName: '中华人民共和国劳动合同法（2012年修正）',
+      article: '第四十八条',
+      text: '用人单位违反本法规定解除或者终止劳动合同，劳动者要求继续履行劳动合同的，用人单位应当继续履行。',
+      validity: '现行有效',
+      inForce: true,
+      level: '法律',
+    };
+    const 结论 = '可以要求继续履行，依照《中华人民共和国劳动合同法》第四十八条；也可以依照劳动合同法第四十八条要赔偿金。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([带版本的第四十八条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.done && final.citations.map(({ cited, check }) => ({ cited, check }))).toEqual([
+      { cited: '《中华人民共和国劳动合同法》第四十八条', check: 'verified' },
+      { cited: '劳动合同法第四十八条', check: 'verified' },
+    ]);
+  });
+
   it('引用的法规名称省掉「中华人民共和国」、条号写成阿拉伯数字，仍能核对通过', async () => {
     const 结论 = '能要赔偿，依照《劳动合同法》第 87 条。';
     const llm = scriptedLlm(辞退回答).concluding(结论);

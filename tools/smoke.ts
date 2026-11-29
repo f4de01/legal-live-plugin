@@ -23,8 +23,10 @@ const LAW_TEXT = '第四十七条　经济补偿按劳动者在本单位工作�
 const CONCLUSION = '能要赔偿。依照《中华人民共和国劳动合同法》第四十七条计算经济补偿；《中华人民共和国劳动法》第二十八条另有规定。';
 
 /**
- * 假冒的法睿开放平台法规检索：一条已失效的排在前（条号只写在 lawTitle 里），一条缺条文的（应当被丢掉），
- * 一条现行有效的排在后（时效写成文档示例里的「有效」）。
+ * 假冒的法睿开放平台法规检索，照真实返回的样子（见 docs/接口/通义法睿.md）：
+ * 条文在 lawSourceContent，segmentContent 是字符串 "[]"，效力级别是 JSON 字符串，条号可能带冒号，
+ * 正文里的换行有时是字面的 \r\n。一条已失效的排在前；一篇没有条号的整篇文件、一条缺条文的，都应当被丢掉；
+ * 一条现行有效的排在后，名称带版本后缀。
  */
 const LAW_API_KEY = 'smoke-farui-key';
 const lawRequests: { path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
@@ -41,25 +43,38 @@ function answerLawSearch(path: string, headers: Record<string, string | string[]
             lawDomain: {
               lawId: 'smoke-1',
               lawName: '国营企业辞退违纪职工暂行规定',
-              lawTitle: '第二条',
-              segmentContent: '第二条　企业对有下列行为之一的职工，可以辞退。',
+              lawOrder: '第二条：',
+              lawTitle: '国营企业辞退违纪职工暂行规定第二条：',
+              lawSourceContent: '第二条　企业对有下列行为之一的职工，\\r\\n可以辞退。',
+              segmentContent: '[]',
               timeliness: '已废止/失效',
-              potencyLevel: '行政法规',
+              potencyLevel: '{"level3Name":"","level2Name":"","level1Name":"行政法规","level1Id":"002"}',
             },
             similarity: '0.5',
+          },
+          {
+            lawDomain: {
+              lawName: '某市劳动争议典型案例汇编',
+              lawOrder: '',
+              lawTitle: '某市劳动争议典型案例汇编',
+              lawSourceContent: '整篇文件，没有条号，应当被丢掉。',
+              timeliness: '现行有效',
+              potencyLevel: '{"level1Name":"地方规范性文件"}',
+            },
+            similarity: '0.4',
           },
           { lawDomain: { lawName: '缺条文的一条，应当被丢掉', lawOrder: '第一条' } },
           {
             lawDomain: {
               lawId: 'smoke-2',
-              lawName: '中华人民共和国劳动合同法',
-              lawTitle: '第四十七条',
+              lawName: '中华人民共和国劳动合同法（2012年修正）',
               lawOrder: '第四十七条',
-              segmentContent: LAW_TEXT,
-              timeliness: '有效',
-              potencyLevel: '法律',
+              lawTitle: '中华人民共和国劳动合同法（2012年修正）第四十七条',
+              lawSourceContent: LAW_TEXT,
+              timeliness: '现行有效',
+              potencyLevel: '{"level3Name":"社会法","level2Name":"宪法和法律","level1Name":"法律","level1Id":"001"}',
             },
-            similarity: '0.9',
+            similarity: '0.48',
           },
         ],
         total: 3,
@@ -220,12 +235,13 @@ function checkSummary(event: object) {
 
 function checkStatutes(event: object) {
   const expected = [
-    // 时效原样上屏；「有效」也算现行有效
-    { lawName: '中华人民共和国劳动合同法', article: '第四十七条', text: LAW_TEXT, validity: '有效', inForce: true, level: '法律' },
+    // 名称原样上屏（带版本后缀），结论里不带后缀的引用照样核对通过
+    { lawName: '中华人民共和国劳动合同法（2012年修正）', article: '第四十七条', text: LAW_TEXT, validity: '现行有效', inForce: true, level: '法律' },
     {
       lawName: '国营企业辞退违纪职工暂行规定',
+      // 条号去掉冒号，字面的 \r\n 还原成换行
       article: '第二条',
-      text: '第二条　企业对有下列行为之一的职工，可以辞退。',
+      text: '第二条　企业对有下列行为之一的职工，\n可以辞退。',
       validity: '已废止/失效',
       inForce: false,
       level: '行政法规',
@@ -240,8 +256,12 @@ function checkStatutes(event: object) {
   const date = String(request.headers['x-acs-date']);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(date)) fail(`法睿的请求 x-acs-date 不是精确到秒的 UTC 时间：${date}`);
   const query = String(request.body.query);
-  if (!query.includes('冒烟检查的问题总结') || !query.includes('江苏省苏州市')) fail(`法睿的检索问题没带上问题总结和地域：${query}`);
-  if (!JSON.stringify(request.body.queryKeywords).includes('苏州市')) fail(`法睿的关键词没带上地名：${JSON.stringify(request.body.queryKeywords)}`);
+  if (!['冒烟检查的问题总结', '江苏省苏州市', '劳动争议'].every((part) => query.includes(part))) {
+    fail(`法睿的检索问题没带上问题总结、地域和案由：${query}`);
+  }
+  if (request.body.queryKeywords !== undefined) fail(`法睿的请求不该带 queryKeywords（会把结果筛得几乎不剩）：${JSON.stringify(request.body.queryKeywords)}`);
+  const filter = JSON.stringify(request.body.lawFilterAndStatisticTree);
+  if (!filter.includes('"法律"') || filter.includes('地方规范性文件')) fail(`法睿的请求没有按效力级别筛选：${filter}`);
   sawStatutes = true;
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isRecord, parseJsonObject } from '../json.ts';
-import { regionName, regionPlaces } from '../region.ts';
+import { regionName } from '../region.ts';
 import type { LawSearch, LawSearchRequest, Statute } from './search.ts';
 
 export interface FaRuiOptions {
@@ -13,6 +13,11 @@ const PATH = '/open/v1/law/search';
 const VERSION = '2026-10-19';
 /** 一次取几条，接口默认 10、最多 50。 */
 const PAGE_SIZE = 10;
+/**
+ * 只要这些效力级别。实测不筛时，口语问题查回来的几乎全是培训通知、地方规范性文件、案例汇编。
+ * 时效不筛：已失效的法规照样上屏、醒目标注。
+ */
+const POTENCY_LEVELS = ['宪法', '法律', '司法解释', '行政法规', '地方性法规', '部门规章', '地方政府规章'];
 
 /**
  * 法睿开放平台的法规检索（POST /open/v1/law/search），用 API Key 鉴权，请求和返回都是 JSON。
@@ -21,15 +26,15 @@ const PAGE_SIZE = 10;
 export function createFaRuiLawSearch({ apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: FaRuiOptions): LawSearch {
   return {
     async search(request: LawSearchRequest) {
-      // 接口没有按地域筛选的参数，地名放进检索问题和关键词里；不属于当地的地方规定由核心管线筛掉
-      const places = request.region ? regionPlaces(request.region) : [];
-      const keywords = [...request.keywords, ...places];
+      // 地名和案由都写进检索问题，不用 queryKeywords：实测它像必须命中的条件，带上「劳动争议」只剩 1 条，
+      // 带上地名会把全国性法律筛掉。不属于当地的地方规定由核心管线筛掉
+      const query = [request.region ? regionName(request.region) : '', ...request.keywords, request.query].filter(Boolean).join(' ');
       const body = JSON.stringify({
-        query: request.region ? `${regionName(request.region)} ${request.query}` : request.query,
+        query,
         // 重试时服务端靠它认出是同一次检索；我们不重试，每次新编一个
         searchId: `live-${randomUUID()}`,
-        ...(keywords.length ? { queryKeywords: keywords } : {}),
         pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
+        lawFilterAndStatisticTree: { potencyLevel: POTENCY_LEVELS },
       });
       const response = await fetch(new URL(PATH, endpoint), {
         method: 'POST',
@@ -48,10 +53,15 @@ export function createFaRuiLawSearch({ apiKey, endpoint = 'https://farui.cn-beij
   };
 }
 
-/** 文档的示例写「有效」，筛选条件里写「现行有效」，两种都算。 */
+/** 实测写「现行有效」；文档的返回示例写「有效」，两种都算。 */
 const IN_FORCE = new Set(['现行有效', '有效']);
 
-/** 认得出的法规照常用，缺名称或条文的那一条丢掉。 */
+/**
+ * 认得出的法条照常用。真实返回和文档有出入（见 docs/接口/通义法睿.md）：
+ * - 条文在 lawSourceContent，segmentContent 没有或是字符串 "[]"；
+ * - 没有 lawOrder 的是整篇文件（案例、通知、汇编），不是一条法条，丢掉；缺名称或条文的也丢掉；
+ * - lawOrder 可能带冒号，如「第五条：」；lawTitle 是名称加条号，不用它。
+ */
 function parseLawResult(raw: Record<string, unknown>): Statute[] {
   if (raw.success !== true) throw new Error(`法睿检索失败：${String(raw.code)} ${String(raw.message)}`);
   const data = isRecord(raw.data) ? raw.data : {};
@@ -59,21 +69,18 @@ function parseLawResult(raw: Record<string, unknown>): Statute[] {
   return records.flatMap((item): Statute[] => {
     const law = isRecord(item) && isRecord(item.lawDomain) ? item.lawDomain : undefined;
     const lawName = trimmed(law?.lawName);
-    const content = typeof law?.segmentContent === 'string' ? law.segmentContent : '';
-    if (!lawName || !content.trim()) return [];
+    const article = trimmed(law?.lawOrder).replace(/[：:]$/, '');
+    const content = articleText(law?.segmentContent) || articleText(law?.lawSourceContent);
+    if (!lawName || !article || !content.trim()) return [];
     const validity = trimmed(law?.timeliness) || '效力未知';
-    return [
-      {
-        lawName,
-        // 文档没说条号在哪个字段，示例里 lawOrder 和 lawTitle 都是「第五百八十五条」
-        article: trimmed(law?.lawOrder) || trimmed(law?.lawTitle),
-        text: content,
-        validity,
-        inForce: IN_FORCE.has(validity),
-        level: levelName(law?.potencyLevel),
-      },
-    ];
+    return [{ lawName, article, text: content, validity, inForce: IN_FORCE.has(validity), level: levelName(law?.potencyLevel) }];
   });
+}
+
+/** 条文原样，只把字面的 \r\n、\n（有的正文多转义了一层）还原成换行；"[]" 这类空占位算没有。 */
+function articleText(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '' || value.trim() === '[]') return '';
+  return value.replace(/\\r\\n|\\n/g, '\n');
 }
 
 function trimmed(value: unknown): string {

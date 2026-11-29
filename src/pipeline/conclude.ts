@@ -56,7 +56,14 @@ interface LawMention {
 
 function lawMentions(text: string, statutes: readonly Statute[]): LawMention[] {
   const quoted = [...text.matchAll(/《([^《》]+)》/g)].map((m) => ({ name: m[1] ?? '', start: m.index, end: m.index + m[0].length }));
-  const known = [...new Set(statutes.flatMap((s) => [s.lawName, s.lawName.replace(/^中华人民共和国/, '')]))].filter(Boolean);
+  const known = [
+    ...new Set(
+      statutes.flatMap((s) => {
+        const name = withoutVersion(s.lawName);
+        return [s.lawName, name, name.replace(/^中华人民共和国/, '')];
+      }),
+    ),
+  ].filter(Boolean);
   const bare = known.flatMap((name) =>
     [...text.matchAll(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((m) => ({
       name,
@@ -118,7 +125,14 @@ function check(cited: string, start: number, lawName: string, article: string, s
 }
 
 function lawKey(name: string): string {
-  return name.replace(/[\s《》]/g, '').replace(/^中华人民共和国/, '');
+  return withoutVersion(name.replace(/[\s《》]/g, '')).replace(/^中华人民共和国/, '');
+}
+
+/** 检索结果的法规名称可能带版本后缀，如「中华人民共和国劳动合同法（2012年修正）」；结论里引用时不写。 */
+const VERSION_SUFFIX = /[（(][^（）()]*(?:修正|修订|修改|年)[^（）()]*[）)]$/;
+
+function withoutVersion(name: string): string {
+  return name.replace(VERSION_SUFFIX, '');
 }
 
 function articleKey(article: string): string {
