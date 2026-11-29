@@ -7,10 +7,10 @@ export interface SummaryResult {
   followUps: string[];
 }
 
-const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和连麦者的对话转写，可能有错字和口语。
+const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和连麦者的对话转写，可能有错字和口语，以及律师已经问过的问题。
 请根据对话，输出一个 JSON 对象，字段如下：
-- gist：一句话概括连麦者在问什么。
-- facts：连麦者已经说出的关键事实（金额、时间、当事人关系、已有证据等），字符串数组，只写对话里出现过的，不要推测。
+- gist：一句话概括连麦者在问什么。连麦者换了一个问题时，概括最新的那个问题。
+- facts：连麦者已经说出的关键事实（金额、时间、当事人关系、已有证据等），字符串数组，只写对话里出现过的，不要推测。连麦者改口的，以改口后的说法为准，不要保留作废的说法；连麦者回答律师提问时说的「对」「没有」等，结合律师的问题写成完整的事实。换了问题时，只写和最新问题有关的事实。
 - caseType：案由分类，如"劳动争议""婚姻家事""民间借贷""交通事故""房屋租赁""房屋买卖""消费维权"，都不合适时写最接近的案由。
 - followUps：律师接下来该追问的问题，最多三条。只问在该案由下会影响结论的关键事实，不要问律师已经问过的、或连麦者已经回答过的。每条是 {"question": 问题, "priority": 重要性名次}，priority 为 1 表示最重要。
 只输出 JSON，不要其他文字。`;
@@ -19,12 +19,19 @@ export function renderTranscript(segments: readonly TranscriptSegment[]): string
   return segments.map((s) => `${s.speaker}：${s.text}`).join('\n');
 }
 
-export async function summarize(
-  llm: LlmBackend,
-  segments: readonly TranscriptSegment[],
-): Promise<SummaryResult> {
+export interface SummaryInput {
+  transcript: readonly TranscriptSegment[];
+  /** 律师在这次连麦里已经问过的问题。 */
+  asked: readonly string[];
+}
+
+export async function summarize(llm: LlmBackend, { transcript, asked }: SummaryInput): Promise<SummaryResult> {
+  const user = [
+    `【对话转写】\n${renderTranscript(transcript)}`,
+    `【律师已经问过的问题】\n${asked.length ? asked.join('\n') : '（还没有）'}`,
+  ].join('\n\n');
   let answer = '';
-  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user: renderTranscript(segments), json: true })) {
+  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user, json: true })) {
     answer += chunk;
   }
   return parseSummary(answer);

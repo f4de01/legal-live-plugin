@@ -2,7 +2,8 @@ import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
 import { checkCitations, conclude } from './conclude.ts';
 import { searchStatutes } from './statutes.ts';
-import { summarize } from './summarize.ts';
+import { summarize, type SummaryResult } from './summarize.ts';
+import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
 import type { CaseSummary, Clock, ScreenEvent, TranscriptSegment } from './types.ts';
 
 export interface PipelineDeps {
@@ -37,6 +38,22 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
   /** 每次总结编一个号；法规只在比副屏上那版新时才上屏，晚到的旧结果丢掉。 */
   let summaryCount = 0;
   let shownStatutesFor = 0;
+  /** 案情状态：律师已经问过的问题，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里。 */
+  const asked: string[] = [];
+  let shown: SummaryResult | null = null;
+
+  function show(summary: CaseSummary, followUps: string[]) {
+    shown = { summary, followUps };
+    emit({ type: 'summary', at: clock.now(), summary, followUps });
+  }
+
+  /** 律师问了副屏上的追问，这条就地撤下，不必等下一次总结。 */
+  function noteAsked(questions: string[]) {
+    asked.push(...questions);
+    if (!shown) return;
+    const remaining = withoutAsked(shown.followUps, asked);
+    if (remaining.length < shown.followUps.length) show(shown.summary, remaining);
+  }
 
   /** 一次只跑一个总结；在途期间来的新话合并成一次重做，用的是重做时的最新对话。 */
   function requestSummary() {
@@ -47,8 +64,9 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
         stale = false;
         try {
           const heard = [...transcript];
-          const { summary, followUps } = await summarize(llm, heard);
-          emit({ type: 'summary', at: clock.now(), summary, followUps });
+          const { summary, followUps } = await summarize(llm, { transcript: heard, asked: [...asked] });
+          // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉
+          show(summary, withoutAsked(followUps, asked));
           trackInFlight(searchThenConclude({ id: (summaryCount += 1), transcript: heard, summary }));
         } catch (error) {
           onError(error);
@@ -99,7 +117,8 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
       emit({ type: 'transcript', at: clock.now(), segment });
       if (!segment.final) return;
       transcript.push(segment);
-      if (segment.speaker === '连麦者') requestSummary();
+      if (segment.speaker === '律师') noteAsked(questionsIn(segment.text));
+      else if (isSubstantive(transcript)) requestSummary();
     },
     idle: async () => {
       while (running || inFlight.size > 0) {
