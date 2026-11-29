@@ -4,27 +4,18 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isRecord, parseJsonObject } from '../json.ts';
+import { DEFAULT_KEYS, keyLabel, normalizeKey } from './key-rules.js';
 
 const LAWYER_ACTIONS = ['nextCaller', 'recheck'] as const;
 export type LawyerAction = (typeof LAWYER_ACTIONS)[number];
 export type KeyBindings = Record<LawyerAction, string>;
 
 export const ACTION_NAMES: Record<LawyerAction, string> = { nextCaller: '切到下一位', recheck: '重新查' };
-export const DEFAULT_KEYS: KeyBindings = { nextCaller: 'n', recheck: 'r' };
+export { DEFAULT_KEYS };
 
 /** 单独按下不算一个键的修饰键，不能绑。 */
 const MODIFIERS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'Dead', 'Unidentified']);
 
-/** 统一写法：单个字符转小写，其余原样。 */
-export function normalizeKey(key: string): string {
-  return [...key].length === 1 ? key.toLowerCase() : key;
-}
-
-/** 按钮和配置页上显示的写法：字母大写，空格写成「空格」，其余原样。 */
-export function keyLabel(key: string): string {
-  if (key === ' ') return '空格';
-  return [...key].length === 1 ? key.toUpperCase() : key;
-}
 
 /** 校验配置页提交的绑定；不合格时返回给律师看的原因。 */
 export function parseKeyBindings(value: unknown): KeyBindings | { error: string } {
@@ -55,7 +46,9 @@ export function writeKeyBindings(file: string, bindings: KeyBindings): void {
 }
 
 /** 发给副屏和配置页的样子：每个动作的键和显示的写法。 */
-export function describeKeyBindings(bindings: KeyBindings): Record<LawyerAction, { key: string; label: string }> {
+export type KeyBindingsView = Record<LawyerAction, { key: string; label: string }>;
+
+export function describeKeyBindings(bindings: KeyBindings): KeyBindingsView {
   return {
     nextCaller: { key: bindings.nextCaller, label: keyLabel(bindings.nextCaller) },
     recheck: { key: bindings.recheck, label: keyLabel(bindings.recheck) },

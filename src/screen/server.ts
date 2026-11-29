@@ -25,6 +25,10 @@ export interface ScreenServer {
 const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 /** 配置页：改两个动作的快捷键。不从副屏上链过去，副屏上只有两个动作。 */
 const settingsPage = readFileSync(new URL('./settings.html', import.meta.url), 'utf8');
+/** 两个网页的脚本（浏览器里的 ES 模块），和网页一样启动时读进内存。 */
+const scripts = new Map(
+  ['screen.js', 'settings.js', 'key-rules.js'].map((name) => [`/${name}`, readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')]),
+);
 
 const ACTIONS: Record<string, keyof LawyerActions> = {
   '/actions/next-caller': 'nextCaller',
@@ -83,6 +87,12 @@ export async function startScreenServer(port = 4173, actions?: LawyerActions, op
     if (req.url === '/keys' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(describeKeyBindings(keys)));
+      return;
+    }
+    const script = req.url ? scripts.get(req.url) : undefined;
+    if (script !== undefined) {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      res.end(script);
       return;
     }
     if (req.url === '/settings') {
