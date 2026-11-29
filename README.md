@@ -25,8 +25,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 | `npm run trigger:report -- scenarios/*.txt` | 逐句列出剧本里连麦者的每句话会不会触发重新总结和检索，只跑本机的触发规则，不调大模型 |
 | `npm run config:check` | 读一遍本机配置，跟不上当前代码时打印警告、不报错 |
-| `npm run probe:law-search [-- "检索问题"]` | 用本机配置真调一次法规检索，列出每条法规的名称、条号、时效、效力级别。会联网扣积分，结果记在 `docs/接口/通义法睿.md` |
-| `npm run probe:gov-search` | 用真实的 DeepSeek 搜索查几条带地名的实务问题，列出命中的主机名。会联网计费，结果记在 `docs/接口/DeepSeek搜索.md` |
+| `npm run probe:law-search [-- "检索问题"] [--raw] [--save]` | 用本机配置真调一次法规检索，列出每条法规的名称、条号、时效、效力级别。`--raw` 另外打印原始返回，`--save` 把原始返回录进 `tools/fixtures/`（冒烟检查回放它）。会联网扣积分，结果记在 `docs/接口/通义法睿.md` |
+| `npm run probe:gov-search [-- --save]` | 用真实的 DeepSeek 搜索查几条带地名的实务问题，列出命中的主机名；`--save` 只查第一条，把原始返回录进 `tools/fixtures/`。会联网计费，结果记在 `docs/接口/DeepSeek搜索.md` |
 | `npm run tests:on-base [-- <基准>]` | 把当前的测试放到基准版本（默认 `main`）的代码上跑，列出新加却在旧代码上也通过的测试。审查用，见 `CODING_STANDARDS.md` |
 
 剧本格式见 `scenarios/README.md`。
@@ -41,4 +41,4 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 - `src/screen/`：副屏网页和本机服务，只负责把事件画出来。网页的内嵌脚本不经 tsc 和 eslint，`test/screen.test.ts` 只查它有没有语法错误。
 - `src/script/`：剧本解析。
 - `src/cli/replay.ts`：回放命令。
-- `tools/smoke.ts`：冒烟检查。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。`tools/probe-gov-search.ts`：政府网站搜索的真实接口探测。`tools/config-check.ts`：本机配置检查。
+- `tools/smoke.ts`：冒烟检查，假法睿和假 DeepSeek 搜索回放 `tools/fixtures/` 里录的真实返回。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。`tools/probe-gov-search.ts`：政府网站搜索的真实接口探测。`tools/config-check.ts`：本机配置检查。

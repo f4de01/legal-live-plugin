@@ -12,6 +12,10 @@ Issues and specs live in this repo's GitHub Issues (via the `gh` CLI). See `docs
 
 Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 
+### External APIs
+
+Before writing or changing code against an external API, record one real response first: `npm run probe:law-search -- --save` and `npm run probe:gov-search -- --save` write `tools/fixtures/`, and the smoke check replays those recordings. Vendor docs and examples have been wrong (see `docs/接口/通义法睿.md`), so a hand-written fake only repeats the docs' mistakes. Record what a real call confirms in `docs/接口/`.
+
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./config.local.json)",
+      "Read(./config.local.json.bak)"
+    ]
+  }
+}
