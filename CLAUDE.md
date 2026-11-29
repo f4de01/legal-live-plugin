@@ -1,5 +1,9 @@
 ## Agent skills
 
+### Branches
+
+Each ticket gets its own branch off the latest `main`, named `issue-<number>-<slug>`, and lands back on `main` through a PR whose body says `Closes #<number>`. Run `npm run check` before pushing.
+
 ### Issue tracker
 
 Issues and specs live in this repo's GitHub Issues (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
