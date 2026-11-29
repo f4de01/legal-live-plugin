@@ -1,14 +1,17 @@
+import type { GovSearch } from '../gov/search.ts';
 import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
 import { checkCitations, conclude } from './conclude.ts';
 import { searchStatutes } from './statutes.ts';
-import { summarize, type SummaryResult } from './summarize.ts';
+import { regionName, withRegionQuestion } from './region.ts';
+import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
-import type { CaseSummary, Clock, ScreenEvent, TranscriptSegment } from './types.ts';
+import type { CaseSummary, Clock, Region, ScreenEvent, TranscriptSegment } from './types.ts';
 
 export interface PipelineDeps {
   llm: LlmBackend;
   law: LawSearch;
+  gov: GovSearch;
   clock: Clock;
   emit: (event: ScreenEvent) => void;
   /** 外部依赖出错时调用；副屏上已有的内容保持不动。 */
@@ -29,7 +32,7 @@ interface Round {
   summary: CaseSummary;
 }
 
-export function createPipeline({ llm, law, clock, emit, onError = console.error }: PipelineDeps): Pipeline {
+export function createPipeline({ llm, law, gov, clock, emit, onError = console.error }: PipelineDeps): Pipeline {
   const transcript: TranscriptSegment[] = [];
   let running: Promise<void> | null = null;
   let stale = false;
@@ -38,13 +41,15 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
   /** 每次总结编一个号；法规只在比副屏上那版新时才上屏，晚到的旧结果丢掉。 */
   let summaryCount = 0;
   let shownStatutesFor = 0;
-  /** 案情状态：律师已经问过的问题，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里。 */
+  let shownGovFor = 0;
+  /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里。 */
   const asked: string[] = [];
+  let region: Region | null = null;
   let shown: SummaryResult | null = null;
 
   function show(summary: CaseSummary, followUps: string[]) {
     shown = { summary, followUps };
-    emit({ type: 'summary', at: clock.now(), summary, followUps });
+    emit({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps });
   }
 
   /** 律师问了副屏上的追问，这条就地撤下，不必等下一次总结。 */
@@ -64,10 +69,16 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
         stale = false;
         try {
           const heard = [...transcript];
-          const { summary, followUps } = await summarize(llm, { transcript: heard, asked: [...asked] });
+          const result = await summarize(llm, { transcript: heard, asked: [...asked] });
+          // 所在地说过一次就算数：模型这次没写地域时沿用上次的，改口才换
+          region = result.summary.region ?? region;
+          const summary = { ...result.summary, region };
+          const { followUps } = result;
           // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉
-          show(summary, withoutAsked(followUps, asked));
-          trackInFlight(searchThenConclude({ id: (summaryCount += 1), transcript: heard, summary }));
+          show(summary, withoutAsked(withRegionQuestion(followUps, summary.region), asked).slice(0, MAX_FOLLOW_UPS));
+          const round = { id: (summaryCount += 1), transcript: heard, summary };
+          trackInFlight(searchThenConclude(round));
+          trackInFlight(searchGov(round));
         } catch (error) {
           onError(error);
         }
@@ -94,6 +105,18 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
     shownStatutesFor = round.id;
     emit({ type: 'statutes', at: clock.now(), statutes });
     await writeConclusion(round, statutes);
+  }
+
+  /** 政府网站搜索和法规检索同时发起，互不等待；结果原样上屏，晚到的旧结果丢掉。 */
+  async function searchGov(round: Round) {
+    try {
+      const pages = await gov.search({ query: round.summary.gist, region: round.summary.region });
+      if (round.id <= shownGovFor) return;
+      shownGovFor = round.id;
+      emit({ type: 'gov', at: clock.now(), pages });
+    } catch (error) {
+      onError(error);
+    }
   }
 
   /** 结论边生成边上屏；更新一轮的法规上屏之后，这一轮的结论不再上屏。 */

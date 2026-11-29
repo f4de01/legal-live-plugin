@@ -17,6 +17,11 @@ export interface Config {
   lawSearch: {
     backend: 'farui';
   };
+  /** 政府网站搜索：搜索源和限定的域名范围。DeepSeek 搜索用 backends.deepseek 的密钥。 */
+  govSearch: {
+    backend: 'deepseek';
+    domains: string[];
+  };
   backends: {
     deepseek?: {
       apiKey: string;
@@ -51,6 +56,7 @@ export function loadConfig(path = configPath()): Config {
 
 const BACKENDS = ['deepseek'] as const;
 const LAW_SEARCH_BACKENDS = ['farui'] as const;
+const GOV_SEARCH_BACKENDS = ['deepseek'] as const;
 
 function readConfig(raw: Record<string, unknown>, path: string): Config {
   const fail = (what: string): never => {
@@ -65,6 +71,14 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
     LAW_SEARCH_BACKENDS.find((name) => name === lawSearch.backend) ??
     fail(`lawSearch.backend 只能是 ${LAW_SEARCH_BACKENDS.join('、')}`);
 
+  const govSearch = isRecord(raw.govSearch) ? raw.govSearch : fail('缺少 govSearch，示例见 config.example.json');
+  const govSearchBackend =
+    GOV_SEARCH_BACKENDS.find((name) => name === govSearch.backend) ??
+    fail(`govSearch.backend 只能是 ${GOV_SEARCH_BACKENDS.join('、')}`);
+  const rawDomains: unknown[] = Array.isArray(govSearch.domains) ? govSearch.domains : [];
+  const domains = rawDomains.flatMap((d) => (typeof d === 'string' && d.trim() ? [d.trim()] : []));
+  if (!domains.length) fail('govSearch.domains 要列出至少一个政府网站域名，如 ["gov.cn"]');
+
   const backends = isRecord(raw.backends) ? raw.backends : {};
   const deepseek = isRecord(backends.deepseek) ? backends.deepseek : undefined;
   const farui = isRecord(backends.farui) ? backends.farui : undefined;
@@ -75,6 +89,7 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
   return {
     llm: { backend, model },
     lawSearch: { backend: lawSearchBackend },
+    govSearch: { backend: govSearchBackend, domains },
     backends: {
       deepseek: deepseek && {
         apiKey: str(deepseek.apiKey),

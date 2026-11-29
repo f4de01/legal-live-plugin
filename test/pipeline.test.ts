@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { LlmBackend, LlmRequest } from '../src/llm/backend.ts';
-import type { LawSearch, Statute } from '../src/law/search.ts';
+import type { LawSearch, LawSearchRequest, Statute } from '../src/law/search.ts';
+import type { GovPage, GovSearch, GovSearchRequest } from '../src/gov/search.ts';
 import type { ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 
 const 默认结论 = '可以主张赔偿，具体看工作年限和工资。';
@@ -37,12 +38,14 @@ function said(speaker: TranscriptSegment['speaker'], atMs: number, text: string)
   return { speaker, atMs, text, final: true };
 }
 
-/** 替身检索：不管问什么，都按顺序给出预先写好的结果。 */
-function scriptedLaw(...results: Statute[][]): LawSearch & { calls: number } {
+/** 替身检索：不管问什么，都按顺序给出预先写好的结果，并记下收到的请求。 */
+function scriptedLaw(...results: Statute[][]): LawSearch & { calls: number; requests: LawSearchRequest[] } {
   return {
     calls: 0,
-    search() {
+    requests: [],
+    search(request) {
       this.calls += 1;
+      this.requests.push(request);
       const result = results.shift();
       if (result === undefined) return Promise.reject(new Error('替身检索没有更多结果'));
       return Promise.resolve(result);
@@ -50,12 +53,29 @@ function scriptedLaw(...results: Statute[][]): LawSearch & { calls: number } {
   };
 }
 
-function setup(llm: LlmBackend, at = 1_000, law: LawSearch = scriptedLaw(...Array.from({ length: 10 }, () => []))) {
+/** 替身政府网站搜索：按顺序给出预先写好的结果，给完了就一直给空结果；记下收到的请求。 */
+function scriptedGov(...results: GovPage[][]): GovSearch & { requests: GovSearchRequest[] } {
+  return {
+    requests: [],
+    search(request) {
+      this.requests.push(request);
+      return Promise.resolve(results.shift() ?? []);
+    },
+  };
+}
+
+function setup(
+  llm: LlmBackend,
+  at = 1_000,
+  law: LawSearch = scriptedLaw(...Array.from({ length: 10 }, () => [])),
+  gov: GovSearch = scriptedGov(),
+) {
   const events: ScreenEvent[] = [];
   const errors: unknown[] = [];
   const pipeline = createPipeline({
     llm,
     law,
+    gov,
     clock: fixedClock(at),
     emit: (e) => events.push(e),
     onError: (error) => errors.push(error),
@@ -63,7 +83,8 @@ function setup(llm: LlmBackend, at = 1_000, law: LawSearch = scriptedLaw(...Arra
   const summaries = () => events.filter((e) => e.type === 'summary');
   const statutes = () => events.filter((e) => e.type === 'statutes');
   const conclusions = () => events.filter((e) => e.type === 'conclusion');
-  return { pipeline, events, summaries, statutes, conclusions, errors };
+  const govPages = () => events.filter((e) => e.type === 'gov');
+  return { pipeline, events, summaries, statutes, conclusions, govPages, errors };
 }
 
 const 劳动合同法第四十七条: Statute = {
@@ -93,15 +114,47 @@ const 已失效的条例: Statute = {
   level: '行政法规',
 };
 
-const 辞退回答 = JSON.stringify({
+const 上海市劳动合同条例: Statute = {
+  lawName: '上海市劳动合同条例',
+  article: '第四十二条',
+  text: '用人单位解除劳动合同，应当依照国家和本市有关规定给予劳动者经济补偿。',
+  validity: '现行有效',
+  inForce: true,
+  level: '地方性法规',
+};
+
+const 苏州市工伤规定: Statute = {
+  lawName: '苏州市职工工伤保险实施办法',
+  article: '第十条',
+  text: '职工因工作遭受事故伤害，按照本办法享受工伤保险待遇。',
+  validity: '现行有效',
+  inForce: true,
+  level: '地方政府规章',
+};
+
+const 江苏省工伤条例: Statute = {
+  lawName: '江苏省实施《工伤保险条例》办法',
+  article: '第五条',
+  text: '本省行政区域内的用人单位应当依法参加工伤保险。',
+  validity: '现行有效',
+  inForce: true,
+  level: '地方政府规章',
+};
+
+const 苏州 = { province: '江苏省', city: '苏州市' };
+const 无锡 = { province: '江苏省', city: '无锡市' };
+
+const 辞退 = {
   gist: '连麦者被公司口头辞退，想知道能否要赔偿',
   facts: ['在公司工作三年', '月薪八千元', '公司未出书面通知'],
   caseType: '劳动争议',
+  region: 苏州,
   followUps: [
     { question: '有没有签书面劳动合同？', priority: 1 },
     { question: '公司给出的辞退理由是什么？', priority: 2 },
   ],
-});
+};
+const 辞退回答 = JSON.stringify(辞退);
 
 describe('核心管线：问题总结和追问', () => {
   it('连麦者说完一段话后，副屏收到问题总结和追问', async () => {
@@ -118,7 +171,9 @@ describe('核心管线：问题总结和追问', () => {
           gist: '连麦者被公司口头辞退，想知道能否要赔偿',
           facts: ['在公司工作三年', '月薪八千元', '公司未出书面通知'],
           caseType: '劳动争议',
+          region: 苏州,
         },
+        regionLabel: '江苏省苏州市',
         followUps: ['有没有签书面劳动合同？', '公司给出的辞退理由是什么？'],
       },
     ]);
@@ -129,6 +184,7 @@ describe('核心管线：问题总结和追问', () => {
       gist: '朋友借钱不还',
       facts: ['借出五万元'],
       caseType: '民间借贷',
+      region: 苏州,
       followUps: [
         { question: '对方现在还有联系吗？', priority: 4 },
         { question: '有没有借条？', priority: 1 },
@@ -151,6 +207,7 @@ describe('核心管线：问题总结和追问', () => {
       gist: '朋友借钱不还',
       facts: [],
       caseType: '民间借贷',
+      region: 苏州,
       followUps: [null, '对方现在还有联系吗？', { question: '有没有借条？', priority: '1' }],
     });
     const { pipeline, summaries } = setup(scriptedLlm(answer));
@@ -286,6 +343,7 @@ describe('核心管线：触发规则与案情状态', () => {
       gist: '连麦者被公司口头辞退，想知道能否要赔偿',
       facts: ['在公司工作三年', '没有签书面劳动合同'],
       caseType: '劳动争议',
+      region: 苏州,
       followUps: [
         { question: '月薪是多少？', priority: 1 },
         { question: '公司给出的辞退理由是什么？', priority: 2 },
@@ -319,6 +377,7 @@ describe('核心管线：触发规则与案情状态', () => {
       gist: '连麦者被公司口头辞退，想知道能否要赔偿',
       facts: ['在公司工作三年', '月薪八千元', '没有签书面劳动合同'],
       caseType: '劳动争议',
+      region: 苏州,
       followUps: [
         { question: '有没有签书面劳动合同？', priority: 1 },
         { question: '公司给出的辞退理由是什么？', priority: 2 },
@@ -400,6 +459,104 @@ describe('核心管线：触发规则与案情状态', () => {
   });
 });
 
+/** 和辞退回答一样，只是地域换成给定的；null 表示模型没识别出地域。 */
+function 辞退回答在(region: { province: string; city: string } | null) {
+  return JSON.stringify({ ...辞退, region });
+}
+
+describe('核心管线：地域', () => {
+  it('没识别出地域时，地域显示为全国，追问第一条是问所在地', async () => {
+    const { pipeline, summaries } = setup(scriptedLlm(辞退回答在(null)));
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(summaries().at(-1)).toMatchObject({
+      summary: { region: null },
+      regionLabel: '全国',
+      followUps: ['您在哪个城市？', '有没有签书面劳动合同？', '公司给出的辞退理由是什么？'],
+    });
+  });
+
+  it('没识别出地域时，只检索全国性规定，检索到的地方规定不上屏', async () => {
+    const law = scriptedLaw([上海市劳动合同条例, 劳动合同法第四十七条, 苏州市工伤规定]);
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答在(null)), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(law.requests.at(-1)?.region).toBeNull();
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第四十七条]);
+  });
+
+  it('连麦者说出所在地后，地域更新，检索按该地域进行，只留当地和全国的规定', async () => {
+    const law = scriptedLaw([上海市劳动合同条例, 苏州市工伤规定, 劳动合同法第四十七条, 江苏省工伤条例]);
+    const { pipeline, summaries, statutes } = setup(scriptedLlm(辞退回答在(苏州)), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州一家公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(summaries().at(-1)).toMatchObject({ summary: { region: 苏州 }, regionLabel: '江苏省苏州市' });
+    expect(summaries().at(-1)?.followUps).not.toContain('您在哪个城市？');
+    expect(law.requests.at(-1)?.region).toEqual(苏州);
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第四十七条, 苏州市工伤规定, 江苏省工伤条例]);
+  });
+
+  it('律师口头问所在地、连麦者回答后，地域自动更新，之后的检索按该地域进行', async () => {
+    const llm = scriptedLlm(辞退回答在(null), 辞退回答在(苏州));
+    const law = scriptedLaw([劳动合同法第四十七条, 苏州市工伤规定], [劳动合同法第四十七条, 苏州市工伤规定]);
+    const { pipeline, summaries, statutes } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '你在哪个城市？'));
+    await pipeline.idle();
+    // 律师一问，问所在地这条追问就撤下，不等连麦者回答
+    expect(summaries().at(-1)?.followUps).toEqual(['有没有签书面劳动合同？', '公司给出的辞退理由是什么？']);
+
+    pipeline.ingest(said('连麦者', 7_000, '苏州。'));
+    await pipeline.idle();
+
+    expect(llm.requests.filter((r) => r.json).at(-1)?.user).toContain('苏州。');
+    expect(summaries().map((e) => e.regionLabel)).toEqual(['全国', '全国', '江苏省苏州市']);
+    expect(summaries().at(-1)?.summary.region).toEqual(苏州);
+    expect(law.requests.map((r) => r.region)).toEqual([null, 苏州]);
+    expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第四十七条], [劳动合同法第四十七条, 苏州市工伤规定]]);
+  });
+
+  it('连麦者中途更正所在地后，地域改过来，原先所在地的地方规定不再上屏', async () => {
+    const llm = scriptedLlm(辞退回答在(苏州), 辞退回答在(无锡));
+    const law = scriptedLaw([苏州市工伤规定, 江苏省工伤条例], [苏州市工伤规定, 江苏省工伤条例]);
+    const { pipeline, summaries, statutes } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州一家公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 6_000, '不对，我说错了，公司在无锡，我是在无锡上班。'));
+    await pipeline.idle();
+
+    expect(summaries().map((e) => e.summary.region)).toEqual([苏州, 无锡]);
+    expect(summaries().map((e) => e.regionLabel)).toEqual(['江苏省苏州市', '江苏省无锡市']);
+    expect(law.requests.at(-1)?.region).toEqual(无锡);
+    expect(statutes().at(-1)?.statutes).toEqual([江苏省工伤条例]);
+  });
+
+  it('识别出地域后，模型某次总结没写地域时，地域保持不变，不退回全国', async () => {
+    const llm = scriptedLlm(辞退回答在(苏州), 辞退回答在(null));
+    const law = scriptedLaw([苏州市工伤规定], [苏州市工伤规定]);
+    const { pipeline, summaries, statutes } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州一家公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 6_000, '老板也没给任何理由。'));
+    await pipeline.idle();
+
+    expect(summaries().map((e) => e.regionLabel)).toEqual(['江苏省苏州市', '江苏省苏州市']);
+    expect(summaries().at(-1)?.followUps).not.toContain('您在哪个城市？');
+    expect(law.requests.map((r) => r.region)).toEqual([苏州, 苏州]);
+    expect(statutes().at(-1)?.statutes).toEqual([苏州市工伤规定]);
+  });
+});
+
 describe('核心管线：法规原文', () => {
   it('问题总结之后，副屏收到检索返回的法规原文，条文一字不改', async () => {
     const law = scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]);
@@ -435,7 +592,7 @@ describe('核心管线：法规原文', () => {
   it('现行有效的法规里，法律、司法解释、地方性法规排在其他来源前面', async () => {
     const 行业规定: Statute = { ...劳动合同法第四十七条, lawName: '某行业协会劳动用工指引', level: '行业规定' };
     const 司法解释: Statute = { ...劳动合同法第四十七条, lawName: '最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', level: '司法解释' };
-    const 地方性法规: Statute = { ...劳动合同法第四十七条, lawName: '上海市劳动合同条例', level: '地方性法规' };
+    const 地方性法规: Statute = { ...劳动合同法第四十七条, lawName: '江苏省劳动合同条例', level: '地方性法规' };
     const law = scriptedLaw([行业规定, 地方性法规, 司法解释, 劳动合同法第八十七条]);
     const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 1_000, law);
 
@@ -492,6 +649,7 @@ describe('核心管线：法规原文', () => {
     const pipeline = createPipeline({
       llm,
       law: scriptedLaw([劳动合同法第八十七条]),
+      gov: scriptedGov(),
       clock: fixedClock(1_000),
       emit: (e) => {
         if (e.type === 'statutes') llmCallsWhenShown = llm.requests.length;
@@ -505,6 +663,74 @@ describe('核心管线：法规原文', () => {
     expect(llmCallsWhenShown).toBe(1);
     const shown = events.find((e) => e.type === 'statutes');
     expect(shown?.statutes[0]?.text).toBe(劳动合同法第八十七条.text);
+  });
+});
+
+const 苏州工伤认定指南: GovPage = {
+  title: '苏州市工伤认定办事指南',
+  url: 'https://hrss.suzhou.gov.cn/jsszhrss/bszn/202401/gsrd.shtml',
+  snippet: '申请工伤认定应当提交工伤认定申请表、劳动关系证明……',
+};
+
+describe('核心管线：政府网站搜索', () => {
+  it('问题总结之后，副屏收到政府网站搜索的结果，带标题和来源链接，搜索按地域进行', async () => {
+    const gov = scriptedGov([苏州工伤认定指南]);
+    const { pipeline, govPages } = setup(scriptedLlm(辞退回答在(苏州)), 42_000, undefined, gov);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州一家公司上班，干活时把手弄伤了。'));
+    await pipeline.idle();
+
+    expect(gov.requests).toEqual([{ query: 辞退.gist, region: 苏州 }]);
+    expect(govPages()).toEqual([{ type: 'gov', at: 42_000, pages: [苏州工伤认定指南] }]);
+  });
+
+  it('政府网站搜索出错时，法规原文和结论照常上屏，副屏上已有的搜索结果保持不动', async () => {
+    let calls = 0;
+    const gov: GovSearch = {
+      search() {
+        calls += 1;
+        return calls === 1 ? Promise.resolve([苏州工伤认定指南]) : Promise.reject(new Error('搜索接口超时'));
+      },
+    };
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第四十七条]);
+    const { pipeline, govPages, statutes, conclusions, errors } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law, gov);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(govPages().map((e) => e.pages)).toEqual([[苏州工伤认定指南]]);
+    expect(statutes()).toHaveLength(2);
+    expect(conclusions().filter((e) => e.done)).toHaveLength(2);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('前一次搜索还没回来、案情已经更新时，晚到的旧搜索结果不覆盖新的', async () => {
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const 旧结果: GovPage = { title: '旧的', url: 'https://www.gov.cn/old', snippet: '' };
+    let calls = 0;
+    const gov: GovSearch = {
+      async search() {
+        calls += 1;
+        if (calls === 1) {
+          await firstHeld;
+          return [旧结果];
+        }
+        return [苏州工伤认定指南];
+      },
+    };
+    const { pipeline, govPages } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, undefined, gov);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseFirst();
+    await pipeline.idle();
+
+    expect(govPages().map((e) => e.pages)).toEqual([[苏州工伤认定指南]]);
   });
 });
 
@@ -543,7 +769,8 @@ describe('核心管线：结论与引用核对', () => {
         },
       ],
     });
-    expect(events.map((e) => e.type).filter((t) => t !== 'transcript').filter((t, i, all) => t !== all[i - 1])).toEqual([
+    // 政府网站搜索和法规检索同时发起，先后不定，不算在三段里
+    expect(events.map((e) => e.type).filter((t) => t !== 'transcript' && t !== 'gov').filter((t, i, all) => t !== all[i - 1])).toEqual([
       'summary',
       'statutes',
       'conclusion',

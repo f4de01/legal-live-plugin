@@ -1,5 +1,6 @@
 import type { Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
+import { regionName } from './region.ts';
 import { renderTranscript } from './summarize.ts';
 import type { CaseSummary, Citation, TranscriptSegment } from './types.ts';
 
@@ -29,7 +30,7 @@ export interface ConclusionInput {
 export async function* conclude(llm: LlmBackend, { transcript, summary, statutes }: ConclusionInput): AsyncGenerator<string> {
   const user = [
     `【对话转写】\n${renderTranscript(transcript)}`,
-    `【问题总结】\n${summary.gist}\n案由：${summary.caseType}\n已知事实：${summary.facts.join('；')}`,
+    `【问题总结】\n${summary.gist}\n案由：${summary.caseType}\n所在地：${summary.region ? regionName(summary.region) : '未识别，只适用全国性规定'}\n已知事实：${summary.facts.join('；')}`,
     `【法规原文】\n${renderStatutes(statutes)}`,
   ].join('\n\n');
   let text = '';

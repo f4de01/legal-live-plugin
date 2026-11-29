@@ -1,7 +1,7 @@
 /**
  * 冒烟检查：用本机假冒的 DeepSeek 和通义法睿接口跑一遍真实的回放命令，
- * 等副屏事件流里依次出现问题总结、法规原文和写完的结论就算通过。不联网、不花钱，npm run check 里也跑。
- * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、
+ * 等副屏事件流里出现问题总结、法规原文、政府网站搜索结果和写完的结论就算通过。不联网、不花钱，npm run check 里也跑。
+ * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、DeepSeek 搜索的请求和返回解析、
  * 配置读取、副屏服务、回放命令本身。
  *
  *   npm run smoke
@@ -64,7 +64,24 @@ function answerLawSearch(path: string, headers: Record<string, string | string[]
   );
 }
 
-/** 假冒的 DeepSeek 和通义法睿（路径带 /farui/ 的归通义法睿）。DeepSeek 记下收到的请求，回一段切成小块的流，最后一块不带换行也不发 [DONE]。 */
+/** 假冒的 DeepSeek 搜索：一条在政府网站域名下，一条不在（应当被丢掉），一条缺链接（应当被丢掉）。 */
+const GOV_PAGE = { title: '苏州市工伤认定办事指南', url: 'https://hrss.suzhou.gov.cn/bszn/gsrd.shtml', snippet: '申请工伤认定应当提交……' };
+const searchRequests: { headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
+function answerSearch(headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
+  searchRequests.push({ headers, body: parseJsonObject(body, '回放命令发给 DeepSeek 搜索的请求') });
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(
+    JSON.stringify({
+      results: [
+        { rerank_score: 2.1, ...GOV_PAGE, summary: '', content: '', site_name: null, site_icon: null, date: null, authority: 3 },
+        { rerank_score: 1.9, title: '某律所：工伤赔偿标准', url: 'https://www.example.com/gs', snippet: '不在政府网站域名下' },
+        { rerank_score: 1.5, title: '缺链接的一条' },
+      ],
+    }),
+  );
+}
+
+/** 假冒的 DeepSeek 和通义法睿（路径带 /farui/ 的归通义法睿，/v1/tools/search 归 DeepSeek 搜索）。DeepSeek 记下收到的请求，回一段切成小块的流，最后一块不带换行也不发 [DONE]。 */
 const requests: Record<string, unknown>[] = [];
 const fakeApis = createServer((req, res) => {
   let body = '';
@@ -74,6 +91,10 @@ const fakeApis = createServer((req, res) => {
       answerLawSearch(req.url, req.headers, body, res);
       return;
     }
+    if (req.url === '/v1/tools/search') {
+      answerSearch(req.headers, body, res);
+      return;
+    }
     const request = parseJsonObject(body, '回放命令发来的请求');
     requests.push(request);
     // 不要 JSON 的是结论请求
@@ -81,6 +102,7 @@ const fakeApis = createServer((req, res) => {
       gist: '冒烟检查的问题总结',
       facts: ['干了三年'],
       caseType: '劳动争议',
+      region: { province: '江苏省', city: '苏州市' },
       followUps: [
         { question: '第二重要的追问', priority: 2 },
         { question: '最重要的追问', priority: 1 },
@@ -105,6 +127,7 @@ writeFileSync(
   JSON.stringify({
     llm: { backend: 'deepseek', model: 'deepseek-flash' },
     lawSearch: { backend: 'farui' },
+    govSearch: { backend: 'deepseek', domains: ['gov.cn'] },
     backends: {
       deepseek: { apiKey: 'smoke', baseUrl: `http://127.0.0.1:${fakePort}` },
       farui: {
@@ -140,7 +163,7 @@ function fail(reason: string): never {
   console.error(`冒烟检查失败：${reason || '（没写原因）'}`);
   process.exit(1);
 }
-setTimeout(() => fail(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文和结论`), TIMEOUT_MS).unref();
+setTimeout(() => fail(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文、政府网站搜索结果和结论`), TIMEOUT_MS).unref();
 replay.on('exit', (code) => fail(`回放命令提前退出，退出码 ${code}`));
 
 // 回放命令先打印副屏地址；连上事件流，等问题总结、法规原文和写完的结论
@@ -168,9 +191,10 @@ async function watchScreen(url: URL) {
       if (typeof event === 'object' && event !== null && 'type' in event) {
         if (event.type === 'summary') checkSummary(event);
         if (event.type === 'statutes') checkStatutes(event);
+        if (event.type === 'gov') checkGov(event);
         if (event.type === 'conclusion' && 'done' in event && event.done === true) checkConclusion(event);
       }
-      if (sawSummary && sawStatutes && sawConclusion) pass();
+      if (sawSummary && sawStatutes && sawGov && sawConclusion) pass();
     }
     buffer = buffer.slice(buffer.lastIndexOf('\n') + 1);
   }
@@ -179,6 +203,7 @@ async function watchScreen(url: URL) {
 let sawSummary = false;
 let sawStatutes = false;
 let sawConclusion = false;
+let sawGov = false;
 
 function checkSummary(event: object) {
   const text = JSON.stringify(event);
@@ -212,6 +237,18 @@ function checkStatutes(event: object) {
   if (!auth.startsWith('ACS3-HMAC-SHA256 Credential=smoke-id,')) fail(`通义法睿的请求没有签名：${auth}`);
   if (typeof request.body.query !== 'string' || !request.body.query) fail('通义法睿的请求没有带检索问题');
   sawStatutes = true;
+}
+
+function checkGov(event: object) {
+  const text = JSON.stringify(event);
+  if (!text.includes(`"pages":${JSON.stringify([GOV_PAGE])}`)) fail(`政府网站搜索结果不对：${text}`);
+  const request = searchRequests[0];
+  if (request?.headers.authorization !== 'Bearer smoke') fail('DeepSeek 搜索的请求没有带密钥');
+  const query = String(request.body.query);
+  if (!query.endsWith('site:gov.cn')) fail(`DeepSeek 搜索没有限定政府网站域名：${query}`);
+  if (!query.includes('江苏省苏州市')) fail(`DeepSeek 搜索没有带上地域：${query}`);
+  if ([...query].length > 128) fail(`DeepSeek 搜索的 query 超过 128 字：${query}`);
+  sawGov = true;
 }
 
 function checkConclusion(event: object) {

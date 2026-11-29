@@ -1,5 +1,6 @@
 /** 核心管线对外的类型：输入是转写片段，输出是发给副屏的事件。 */
 
+import type { GovPage } from '../gov/search.ts';
 import type { Statute } from '../law/search.ts';
 
 export type Speaker = '连麦者' | '律师';
@@ -12,19 +13,29 @@ export interface TranscriptSegment {
   final: boolean;
 }
 
-/** 问题总结：一句话概括、已知关键事实、案由分类。 */
+/** 地域：连麦者所在的省和市，如 { province: '江苏省', city: '苏州市' }；直辖市两项同名。只说了一级时另一项为空字符串。 */
+export interface Region {
+  province: string;
+  city: string;
+}
+
+/** 问题总结：一句话概括、已知关键事实、案由分类、地域（没识别出时为 null）。 */
 export interface CaseSummary {
   gist: string;
   facts: string[];
   caseType: string;
+  region: Region | null;
 }
 
 /** 发给副屏的事件。at 是时钟给出的发出时刻（毫秒），和片段里从连麦开始算的 atMs 不是一回事。 */
 export type ScreenEvent =
   | { type: 'transcript'; at: number; segment: TranscriptSegment }
-  | { type: 'summary'; at: number; summary: CaseSummary; followUps: string[] }
+  /** regionLabel 是副屏只读地域标签上的字，如「江苏省苏州市」，没识别出地域时为「全国」。 */
+  | { type: 'summary'; at: number; summary: CaseSummary; regionLabel: string; followUps: string[] }
   /** 法规原文：检索接口返回的原样，现行有效的在前。statutes 为空表示未查到权威依据。 */
   | { type: 'statutes'; at: number; statutes: Statute[] }
+  /** 政府网站搜索的结果，副屏排在法规原文之后。pages 为空表示没搜到。 */
+  | { type: 'gov'; at: number; pages: GovPage[] }
   /** 结论：生成中每来一块就发一次，text 是到目前为止的全文；生成完再发一次 done 为 true 的，带引用核对。 */
   | { type: 'conclusion'; at: number; text: string; done: false }
   | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[] };
