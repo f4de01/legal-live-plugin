@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "smoke": "tsx tools/smoke.ts",
+    "preview:screen": "tsx tools/preview-screen.ts",
     "check": "npm run typecheck && npm run lint && npm test && npm run smoke"
   },
   "devDependencies": {

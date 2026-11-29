@@ -1,0 +1,82 @@
+/**
+ * 副屏预览：用替身后端和替身检索跑一遍核心管线，把副屏事件内嵌进一份静态网页。
+ * 三段式输出和三种引用核对结果（核对通过、已失效、未核实）都在里面，改副屏样式后打开或截图看效果。
+ * 静态网页不连事件流，无头浏览器截图不会卡住。
+ *
+ *   npm run preview:screen -- <输出的 html 路径>
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Statute } from '../src/law/search.ts';
+import { createPipeline } from '../src/pipeline/pipeline.ts';
+import type { ScreenEvent } from '../src/pipeline/types.ts';
+
+const output = process.argv[2];
+if (!output) {
+  console.error('用法：npm run preview:screen -- <输出的 html 路径>');
+  process.exit(1);
+}
+
+const statutes: Statute[] = [
+  {
+    lawName: '中华人民共和国劳动合同法',
+    article: '第四十七条',
+    text: '经济补偿按劳动者在本单位工作的年限，每满一年支付一个月工资的标准向劳动者支付。',
+    validity: '现行有效',
+    inForce: true,
+    level: '法律',
+  },
+  {
+    lawName: '中华人民共和国劳动合同法',
+    article: '第八十七条',
+    text: '用人单位违反本法规定解除或者终止劳动合同的，应当依照本法第四十七条规定的经济补偿标准的二倍向劳动者支付赔偿金。',
+    validity: '现行有效',
+    inForce: true,
+    level: '法律',
+  },
+  {
+    lawName: '国营企业辞退违纪职工暂行规定',
+    article: '第二条',
+    text: '企业对有下列行为之一，经过教育或行政处分仍然无效的职工，可以辞退。',
+    validity: '已废止/失效',
+    inForce: false,
+    level: '行政法规',
+  },
+];
+
+const summary = JSON.stringify({
+  gist: '连麦者被公司口头辞退，想知道能否要赔偿',
+  facts: ['在装修公司干了三年', '月薪到手八千', '老板口头辞退，没给理由'],
+  caseType: '劳动争议',
+  followUps: [
+    { question: '有没有签书面劳动合同？', priority: 1 },
+    { question: '有没有辞退当天的录音或聊天记录？', priority: 2 },
+  ],
+});
+
+const conclusion =
+  '能要赔偿，大约四万八千元。你干了三年、月薪八千，老板口头辞退且没给理由，属于违法解除。' +
+  '依照《中华人民共和国劳动合同法》第八十七条，按该法第四十七条标准的二倍支付；' +
+  '《国营企业辞退违纪职工暂行规定》第二条已失效，不适用；《中华人民共和国劳动法》第二十八条另有规定。';
+
+const events: ScreenEvent[] = [];
+const pipeline = createPipeline({
+  llm: {
+    async *stream(request) {
+      yield request.json ? summary : conclusion;
+    },
+  },
+  law: { search: () => Promise.resolve(statutes) },
+  clock: { now: () => 0 },
+  emit: (event) => events.push(event),
+});
+pipeline.ingest({ speaker: '律师', atMs: 0, text: '你好，请说。', final: true });
+pipeline.ingest({ speaker: '连麦者', atMs: 3_000, text: '我在装修公司干了三年，月薪八千，老板口头让我明天别来了。', final: true });
+await pipeline.idle();
+
+const page = readFileSync(new URL('../src/screen/index.html', import.meta.url), 'utf8');
+const live = "const events = new EventSource('/events');";
+if (!page.includes(live)) throw new Error('副屏网页里找不到 EventSource 那一行，预览脚本要跟着改');
+const replayed = `const events = {}; setTimeout(() => ${JSON.stringify(events)}.forEach((e) => events.onmessage({ data: JSON.stringify(e) })));`;
+writeFileSync(output, page.replace(live, replayed));
+console.log(`副屏预览：${resolve(output)}`);

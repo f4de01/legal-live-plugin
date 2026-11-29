@@ -123,18 +123,25 @@ const replay = spawn(process.execPath, ['--import', 'tsx', 'src/cli/replay.ts', 
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 
-function finish(error?: string): never {
+function stopAll() {
   replay.kill();
   fakeApis.close();
-  if (error) {
-    console.error(`冒烟检查失败：${error}`);
-    process.exit(1);
-  }
+}
+
+/** 通过和失败分成两个函数：失败必须写原因，漏写是类型错误，不会被当成通过。 */
+function pass(): never {
+  stopAll();
   console.log('冒烟检查通过');
   process.exit(0);
 }
-setTimeout(() => finish(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文和结论`), TIMEOUT_MS).unref();
-replay.on('exit', (code) => finish(`回放命令提前退出，退出码 ${code}`));
+
+function fail(reason: string): never {
+  stopAll();
+  console.error(`冒烟检查失败：${reason || '（没写原因）'}`);
+  process.exit(1);
+}
+setTimeout(() => fail(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文和结论`), TIMEOUT_MS).unref();
+replay.on('exit', (code) => fail(`回放命令提前退出，退出码 ${code}`));
 
 // 回放命令先打印副屏地址；连上事件流，等问题总结、法规原文和写完的结论
 let stdout = '';
@@ -150,7 +157,7 @@ let watching = false;
 
 async function watchScreen(url: URL) {
   const response = await fetch(url);
-  if (!response.body) finish('副屏事件流没有内容');
+  if (!response.body) fail('副屏事件流没有内容');
   const decoder = new TextDecoder();
   let buffer = '';
   for await (const bytes of response.body) {
@@ -163,7 +170,7 @@ async function watchScreen(url: URL) {
         if (event.type === 'statutes') checkStatutes(event);
         if (event.type === 'conclusion' && 'done' in event && event.done === true) checkConclusion(event);
       }
-      if (sawSummary && sawStatutes && sawConclusion) finish();
+      if (sawSummary && sawStatutes && sawConclusion) pass();
     }
     buffer = buffer.slice(buffer.lastIndexOf('\n') + 1);
   }
@@ -175,12 +182,12 @@ let sawConclusion = false;
 
 function checkSummary(event: object) {
   const text = JSON.stringify(event);
-  if (!text.includes('冒烟检查的问题总结')) finish(`问题总结内容不对：${text}`);
-  if (!text.includes('"followUps":["最重要的追问","第二重要的追问"]')) finish(`追问没有按重要性排序：${text}`);
+  if (!text.includes('冒烟检查的问题总结')) fail(`问题总结内容不对：${text}`);
+  if (!text.includes('"followUps":["最重要的追问","第二重要的追问"]')) fail(`追问没有按重要性排序：${text}`);
   const request = requests[0];
-  if (request?.model !== 'deepseek-flash') finish(`请求里的模型不对：${String(request?.model)}`);
-  if (JSON.stringify(request.thinking) !== '{"type":"disabled"}') finish('请求没有关闭思考');
-  if (request.stream !== true) finish('请求没有开流式输出');
+  if (request?.model !== 'deepseek-flash') fail(`请求里的模型不对：${String(request?.model)}`);
+  if (JSON.stringify(request.thinking) !== '{"type":"disabled"}') fail('请求没有关闭思考');
+  if (request.stream !== true) fail('请求没有开流式输出');
   sawSummary = true;
 }
 
@@ -197,23 +204,23 @@ function checkStatutes(event: object) {
     },
   ];
   const text = JSON.stringify(event);
-  if (!text.includes(`"statutes":${JSON.stringify(expected)}`)) finish(`法规原文不对：${text}`);
+  if (!text.includes(`"statutes":${JSON.stringify(expected)}`)) fail(`法规原文不对：${text}`);
   const request = lawRequests[0];
-  if (request?.path !== `/${WORKSPACE}/farui/search/law/query`) finish(`通义法睿的请求路径不对：${String(request?.path)}`);
-  if (request.headers['x-acs-action'] !== 'RunSearchLawQuery') finish('通义法睿的请求没有带 x-acs-action');
+  if (request?.path !== `/${WORKSPACE}/farui/search/law/query`) fail(`通义法睿的请求路径不对：${String(request?.path)}`);
+  if (request.headers['x-acs-action'] !== 'RunSearchLawQuery') fail('通义法睿的请求没有带 x-acs-action');
   const auth = String(request.headers.authorization);
-  if (!auth.startsWith('ACS3-HMAC-SHA256 Credential=smoke-id,')) finish(`通义法睿的请求没有签名：${auth}`);
-  if (typeof request.body.query !== 'string' || !request.body.query) finish('通义法睿的请求没有带检索问题');
+  if (!auth.startsWith('ACS3-HMAC-SHA256 Credential=smoke-id,')) fail(`通义法睿的请求没有签名：${auth}`);
+  if (typeof request.body.query !== 'string' || !request.body.query) fail('通义法睿的请求没有带检索问题');
   sawStatutes = true;
 }
 
 function checkConclusion(event: object) {
-  if (!sawStatutes) finish('结论先于法规原文到达副屏');
+  if (!sawStatutes) fail('结论先于法规原文到达副屏');
   const text = JSON.stringify(event);
-  if (!text.includes(JSON.stringify(CONCLUSION))) finish(`结论内容不对：${text}`);
+  if (!text.includes(JSON.stringify(CONCLUSION))) fail(`结论内容不对：${text}`);
   const checks = [...text.matchAll(/"check":"([a-z-]+)"/g)].map((m) => m[1]);
-  if (checks.join(',') !== 'verified,unverified') finish(`引用核对不对：${text}`);
+  if (checks.join(',') !== 'verified,unverified') fail(`引用核对不对：${text}`);
   const request = requests.find((r) => r.response_format === undefined);
-  if (!JSON.stringify(request?.messages).includes('每满一年支付一个月工资')) finish('结论请求里没有带法规原文');
+  if (!JSON.stringify(request?.messages).includes('每满一年支付一个月工资')) fail('结论请求里没有带法规原文');
   sawConclusion = true;
 }
