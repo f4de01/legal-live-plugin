@@ -7,87 +7,39 @@
  *   npm run smoke
  */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseJsonObject } from '../src/json.ts';
+import { isRecord, parseJsonObject } from '../src/json.ts';
 
 const TIMEOUT_MS = 30_000;
 const SCRIPT = 'scenarios/劳动-口头辞退.txt';
 
-// 条文里带全角空格和换行，验证原样上屏
-const LAW_TEXT = '第四十七条　经济补偿按劳动者在本单位工作的年限，\n每满一年支付一个月工资的标准向劳动者支付。';
-
 /** 假冒的结论：一条引用在检索结果里，一条不在。 */
-const CONCLUSION = '能要赔偿。依照《中华人民共和国劳动合同法》第四十七条计算经济补偿；《中华人民共和国劳动法》第二十八条另有规定。';
+const CONCLUSION = '能要赔偿。依照《劳动人事争议仲裁办案规则》第五十条，违法解除的赔偿金适用终局裁决；《中华人民共和国劳动法》第二十八条另有规定。';
 
 /**
- * 假冒的法睿开放平台法规检索，照真实返回的样子（见 docs/接口/通义法睿.md）：
- * 条文在 lawSourceContent，segmentContent 是字符串 "[]"，效力级别是 JSON 字符串，条号可能带冒号，
- * 正文里的换行有时是字面的 \r\n。一条已失效的排在前；一篇没有条号的整篇文件、一条缺条文的，都应当被丢掉；
- * 一条现行有效的排在后，名称带版本后缀。
+ * 假冒的法睿开放平台法规检索：原样回放一次真实返回（npm run probe:law-search -- --save 录的），不手编。
+ * 手编的假接口和解析代码出自同一份假设，文档写错时两边一起错、冒烟照样通过（#17 就是这样）。
+ * 录制里 10 条：有没有条号的整篇文件（应当被丢掉）、外地的地方性法规（剧本地域是苏州，应当被核心管线筛掉）、
+ * 效力级别是 JSON 字符串、正文换行是字面的 \r\n、时效有「已被修改」。
  */
+const LAW_FIXTURE = parseJsonObject(readFileSync(new URL('./fixtures/farui-law-search.json', import.meta.url), 'utf8'), '法睿的录制');
 const LAW_API_KEY = 'smoke-farui-key';
 const lawRequests: { path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
 function answerLawSearch(path: string, headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
   lawRequests.push({ path, headers, body: parseJsonObject(body, '回放命令发给法睿的请求') });
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(
-    JSON.stringify({
-      code: 200,
-      success: true,
-      data: {
-        records: [
-          {
-            lawDomain: {
-              lawId: 'smoke-1',
-              lawName: '国营企业辞退违纪职工暂行规定',
-              lawOrder: '第二条：',
-              lawTitle: '国营企业辞退违纪职工暂行规定第二条：',
-              lawSourceContent: '第二条　企业对有下列行为之一的职工，\\r\\n可以辞退。',
-              segmentContent: '[]',
-              timeliness: '已废止/失效',
-              potencyLevel: '{"level3Name":"","level2Name":"","level1Name":"行政法规","level1Id":"002"}',
-            },
-            similarity: '0.5',
-          },
-          {
-            lawDomain: {
-              lawName: '某市劳动争议典型案例汇编',
-              lawOrder: '',
-              lawTitle: '某市劳动争议典型案例汇编',
-              lawSourceContent: '整篇文件，没有条号，应当被丢掉。',
-              timeliness: '现行有效',
-              potencyLevel: '{"level1Name":"地方规范性文件"}',
-            },
-            similarity: '0.4',
-          },
-          { lawDomain: { lawName: '缺条文的一条，应当被丢掉', lawOrder: '第一条' } },
-          {
-            lawDomain: {
-              lawId: 'smoke-2',
-              lawName: '中华人民共和国劳动合同法（2012年修正）',
-              lawOrder: '第四十七条',
-              lawTitle: '中华人民共和国劳动合同法（2012年修正）第四十七条',
-              lawSourceContent: LAW_TEXT,
-              timeliness: '现行有效',
-              potencyLevel: '{"level3Name":"社会法","level2Name":"宪法和法律","level1Name":"法律","level1Id":"001"}',
-            },
-            similarity: '0.48',
-          },
-        ],
-        total: 3,
-        pageNum: 1,
-        pageSize: 10,
-        currentCount: 3,
-      },
-    }),
-  );
+  res.end(JSON.stringify(LAW_FIXTURE.response));
 }
 
-/** 假冒的 DeepSeek 搜索：一条在政府网站域名下，一条不在（应当被丢掉），一条缺链接（应当被丢掉）。 */
-const GOV_PAGE = { title: '苏州市工伤认定办事指南', url: 'https://hrss.suzhou.gov.cn/bszn/gsrd.shtml', snippet: '申请工伤认定应当提交……' };
+/**
+ * 假冒的 DeepSeek 搜索：原样回放一次真实返回（npm run probe:gov-search -- --save 录的，10 条都在 gov.cn 下），
+ * 后面追加两条手编的坏数据，验证本地过滤：一条不在政府网站域名下，一条缺链接，都应当被丢掉。
+ */
+const SEARCH_FIXTURE = parseJsonObject(readFileSync(new URL('./fixtures/deepseek-search.json', import.meta.url), 'utf8'), 'DeepSeek 搜索的录制');
+const recordedResults: unknown[] = isRecord(SEARCH_FIXTURE.response) && Array.isArray(SEARCH_FIXTURE.response.results) ? SEARCH_FIXTURE.response.results : [];
 const searchRequests: { headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
 function answerSearch(headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
   searchRequests.push({ headers, body: parseJsonObject(body, '回放命令发给 DeepSeek 搜索的请求') });
@@ -95,9 +47,9 @@ function answerSearch(headers: Record<string, string | string[] | undefined>, bo
   res.end(
     JSON.stringify({
       results: [
-        { rerank_score: 2.1, ...GOV_PAGE, summary: '', content: '', site_name: null, site_icon: null, date: null, authority: 3 },
-        { rerank_score: 1.9, title: '某律所：工伤赔偿标准', url: 'https://www.example.com/gs', snippet: '不在政府网站域名下' },
-        { rerank_score: 1.5, title: '缺链接的一条' },
+        ...recordedResults,
+        { rerank_score: 1.9, title: '手编：某律所的工伤赔偿标准', url: 'https://www.example.com/gs', snippet: '不在政府网站域名下' },
+        { rerank_score: 1.5, title: '手编：缺链接的一条' },
       ],
     }),
   );
@@ -234,21 +186,20 @@ function checkSummary(event: object) {
 }
 
 function checkStatutes(event: object) {
+  // 期望值是从录制的原始 JSON 里读出来的字段，不是解析代码的输出。
+  // 录制里另有 4 条外地的地方性法规（剧本地域是苏州，应当筛掉）和几篇没有条号的整篇文件（应当丢掉）
   const expected = [
-    // 名称原样上屏（带版本后缀），结论里不带后缀的引用照样核对通过
-    { lawName: '中华人民共和国劳动合同法（2012年修正）', article: '第四十七条', text: LAW_TEXT, validity: '现行有效', inForce: true, level: '法律' },
-    {
-      lawName: '国营企业辞退违纪职工暂行规定',
-      // 条号去掉冒号，字面的 \r\n 还原成换行
-      article: '第二条',
-      text: '第二条　企业对有下列行为之一的职工，\n可以辞退。',
-      validity: '已废止/失效',
-      inForce: false,
-      level: '行政法规',
-    },
+    { lawName: '劳动人事争议仲裁办案规则', article: '第五十条', validity: '现行有效', inForce: true, level: '部门规章' },
+    { lawName: '最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', article: '第一条', validity: '已被修改', inForce: false, level: '司法解释' },
   ];
-  const text = JSON.stringify(event);
-  if (!text.includes(`"statutes":${JSON.stringify(expected)}`)) fail(`法规原文不对：${text}`);
+  const statutes: unknown = 'statutes' in event ? event.statutes : undefined;
+  const shown = Array.isArray(statutes) ? statutes.map((s: unknown) => (isRecord(s) ? s : {})) : [];
+  const summary = shown.map(({ lawName, article, validity, inForce, level }) => ({ lawName, article, validity, inForce, level }));
+  if (JSON.stringify(summary) !== JSON.stringify(expected)) fail(`法规原文不对：${JSON.stringify(summary)}`);
+  const first = String(shown[0]?.text);
+  if (!first.startsWith('仲裁庭裁决案件时') || first.includes('\\r\\n') || !first.includes('\n')) {
+    fail(`条文没有原样上屏，或字面的 \\r\\n 没还原成换行：${JSON.stringify(first.slice(0, 80))}`);
+  }
   const request = lawRequests[0];
   if (request?.path !== '/open/v1/law/search') fail(`法睿的请求路径不对：${String(request?.path)}`);
   if (request.headers.authorization !== LAW_API_KEY) fail(`法睿的请求没有原样带 API Key：${String(request.headers.authorization)}`);
@@ -266,8 +217,15 @@ function checkStatutes(event: object) {
 }
 
 function checkGov(event: object) {
-  const text = JSON.stringify(event);
-  if (!text.includes(`"pages":${JSON.stringify([GOV_PAGE])}`)) fail(`政府网站搜索结果不对：${text}`);
+  // 期望值来自录制的原始返回：10 条都在 gov.cn 下，第一条的标题和来源如下；两条手编的坏数据应当被丢掉
+  const pages: unknown = 'pages' in event ? event.pages : undefined;
+  const shown = Array.isArray(pages) ? pages.map((p: unknown) => (isRecord(p) ? p : {})) : [];
+  if (shown.length !== 10) fail(`政府网站搜索结果应为录制里的 10 条，实际 ${shown.length} 条：${JSON.stringify(shown.map((p) => p.title))}`);
+  if (shown.some((p) => String(p.title).startsWith('手编'))) fail('不在政府网站域名下或缺链接的结果没有被丢掉');
+  const first = shown[0];
+  if (first?.title !== '工伤认定申请 - 相城区' || !String(first.url).startsWith('https://www.jszwfw.gov.cn/') || !String(first.snippet).startsWith('工伤认定申请')) {
+    fail(`政府网站搜索第一条的标题、链接或摘要不对：${JSON.stringify(first)}`);
+  }
   const request = searchRequests[0];
   if (request?.headers.authorization !== 'Bearer smoke') fail('DeepSeek 搜索的请求没有带密钥');
   const query = String(request.body.query);
@@ -284,6 +242,6 @@ function checkConclusion(event: object) {
   const checks = [...text.matchAll(/"check":"([a-z-]+)"/g)].map((m) => m[1]);
   if (checks.join(',') !== 'verified,unverified') fail(`引用核对不对：${text}`);
   const request = requests.find((r) => r.response_format === undefined);
-  if (!JSON.stringify(request?.messages).includes('每满一年支付一个月工资')) fail('结论请求里没有带法规原文');
+  if (!JSON.stringify(request?.messages).includes('对单项裁决数额不超过当地月最低工资标准十二个月')) fail('结论请求里没有带法规原文');
   sawConclusion = true;
 }

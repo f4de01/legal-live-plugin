@@ -23,34 +23,46 @@ const POTENCY_LEVELS = ['宪法', '法律', '司法解释', '行政法规', '地
  * 法睿开放平台的法规检索（POST /open/v1/law/search），用 API Key 鉴权，请求和返回都是 JSON。
  * 字段对应和真实调用的结果，改这个文件前先看 docs/接口/通义法睿.md。
  */
-export function createFaRuiLawSearch({ apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: FaRuiOptions): LawSearch {
+export function createFaRuiLawSearch(options: FaRuiOptions): LawSearch {
   return {
     async search(request: LawSearchRequest) {
-      // 地名和案由都写进检索问题，不用 queryKeywords：实测它像必须命中的条件，带上「劳动争议」只剩 1 条，
-      // 带上地名会把全国性法律筛掉。不属于当地的地方规定由核心管线筛掉
-      const query = [request.region ? regionName(request.region) : '', ...request.keywords, request.query].filter(Boolean).join(' ');
-      const body = JSON.stringify({
-        query,
-        // 重试时服务端靠它认出是同一次检索；我们不重试，每次新编一个
-        searchId: `live-${randomUUID()}`,
-        pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
-        lawFilterAndStatisticTree: { potencyLevel: POTENCY_LEVELS },
-      });
-      const response = await fetch(new URL(PATH, endpoint), {
-        method: 'POST',
-        headers: {
-          Authorization: apiKey,
-          'Content-Type': 'application/json',
-          'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-          'x-acs-version': VERSION,
-        },
-        body,
-      });
-      const text = await response.text();
-      if (!response.ok) throw new Error(`法睿返回 ${response.status}：${text.slice(0, 300)}`);
-      return parseLawResult(parseJsonObject(text, '法睿的返回'));
+      return parseLawResult(await postLawSearch(options, lawSearchBody(request)));
     },
   };
+}
+
+/** 检索请求体。不含 API Key，探测工具录真实返回时连同它一起存下来。 */
+export function lawSearchBody(request: LawSearchRequest): Record<string, unknown> {
+  // 地名和案由都写进检索问题，不用 queryKeywords：实测它像必须命中的条件，带上「劳动争议」只剩 1 条，
+  // 带上地名会把全国性法律筛掉。不属于当地的地方规定由核心管线筛掉
+  const query = [request.region ? regionName(request.region) : '', ...request.keywords, request.query].filter(Boolean).join(' ');
+  return {
+    query,
+    // 重试时服务端靠它认出是同一次检索；我们不重试，每次新编一个
+    searchId: `live-${randomUUID()}`,
+    pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
+    lawFilterAndStatisticTree: { potencyLevel: POTENCY_LEVELS },
+  };
+}
+
+/** 发一次检索，返回接口的原始 JSON。探测工具用它看、录未经解析的真实返回。 */
+export async function postLawSearch(
+  { apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: FaRuiOptions,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(new URL(PATH, endpoint), {
+    method: 'POST',
+    headers: {
+      Authorization: apiKey,
+      'Content-Type': 'application/json',
+      'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      'x-acs-version': VERSION,
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`法睿返回 ${response.status}：${text.slice(0, 300)}`);
+  return parseJsonObject(text, '法睿的返回');
 }
 
 /** 实测写「现行有效」；文档的返回示例写「有效」，两种都算。 */
@@ -62,7 +74,7 @@ const IN_FORCE = new Set(['现行有效', '有效']);
  * - 没有 lawOrder 的是整篇文件（案例、通知、汇编），不是一条法条，丢掉；缺名称或条文的也丢掉；
  * - lawOrder 可能带冒号，如「第五条：」；lawTitle 是名称加条号，不用它。
  */
-function parseLawResult(raw: Record<string, unknown>): Statute[] {
+export function parseLawResult(raw: Record<string, unknown>): Statute[] {
   if (raw.success !== true) throw new Error(`法睿检索失败：${String(raw.code)} ${String(raw.message)}`);
   const data = isRecord(raw.data) ? raw.data : {};
   const records: unknown[] = Array.isArray(data.records) ? data.records : [];
