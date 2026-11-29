@@ -37,6 +37,13 @@
   .citation-check li.verified .status { color: #9fd3a8; }
   .citation-check li.not-in-force .status, .citation-check li.unverified .status { color: #ff8a80; }
   .citation-check q { display: block; margin-top: 4px; color: #999; white-space: pre-wrap; quotes: none; }
+  .region-bar { margin: 0 0 14px; font-size: 15px; color: #888; }
+  /* 地域标签只读：不可点、不可选中编辑 */
+  .region { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 4px; background: #3a3a3a; color: #fff; font-size: 15px; pointer-events: none; user-select: none; }
+  .gov-page { margin: 0 0 14px; padding: 8px 14px; border-left: 3px solid #555; }
+  .gov-page a { font-size: 18px; color: #8ab4f8; text-decoration: none; }
+  .gov-page .source { display: block; font-size: 13px; color: #777; margin-top: 2px; word-break: break-all; }
+  .gov-page p { margin: 4px 0 0; font-size: 16px; line-height: 1.6; color: #bbb; }
   .line { margin: 0 0 10px; line-height: 1.5; }
   .line b { font-weight: normal; color: #888; margin-right: 6px; }
   .line.律师 b { color: #6aa0ff; }
@@ -45,8 +52,10 @@
 </head>
 <body>
 <main>
+  <div class="region-bar">地域<span id="region" class="region">全国</span></div>
   <div id="summary"><p class="empty">等待连麦者说话…</p></div>
   <section id="statutes"></section>
+  <section id="gov"></section>
   <section id="conclusion"></section>
 </main>
 <aside>
@@ -59,6 +68,8 @@
   const transcriptEl = document.getElementById('transcript');
   const statutesEl = document.getElementById('statutes');
   const conclusionEl = document.getElementById('conclusion');
+  const regionEl = document.getElementById('region');
+  const govEl = document.getElementById('gov');
 
   const el = (tag, props = {}, children = []) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -66,7 +77,8 @@
     return node;
   };
 
-  function renderSummary({ summary, followUps }) {
+  function renderSummary({ summary, regionLabel, followUps }) {
+    regionEl.textContent = regionLabel;
     summaryEl.replaceChildren(
       el('span', { className: 'case-type', textContent: summary.caseType || '案由未定' }),
       el('p', { className: 'gist', textContent: summary.gist }),
@@ -97,6 +109,20 @@
     );
     // 旧结论依据的是上一版法规，换了法规就撤下
     conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), el('p', { className: 'empty', textContent: '正在写结论…' }));
+  }
+
+  /** 政府网站搜索的结果：标题链到来源，下面写来源地址和摘要。 */
+  function renderGov({ pages }) {
+    govEl.replaceChildren(
+      el('h2', { textContent: '政府网站' }),
+      ...(pages.length
+        ? pages.map((p) => el('article', { className: 'gov-page' }, [
+            el('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer', textContent: p.title }),
+            el('span', { className: 'source', textContent: p.url }),
+            ...(p.snippet ? [el('p', { textContent: p.snippet })] : []),
+          ]))
+        : [el('p', { className: 'empty', textContent: '没搜到' })]),
+    );
   }
 
   const CHECK_LABEL = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' };
@@ -143,6 +169,7 @@
     const event = JSON.parse(message.data);
     if (event.type === 'summary') renderSummary(event);
     if (event.type === 'statutes') renderStatutes(event);
+    if (event.type === 'gov') renderGov(event);
     if (event.type === 'conclusion') renderConclusion(event);
     if (event.type === 'transcript') renderTranscript(event);
   };

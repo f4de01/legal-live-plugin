@@ -1,12 +1,13 @@
 /**
  * 副屏预览：用替身后端和替身检索跑一遍核心管线，把副屏事件内嵌进一份静态网页。
- * 三段式输出和三种引用核对结果（核对通过、已失效、未核实）都在里面，改副屏样式后打开或截图看效果。
+ * 三段式输出、地域标签、政府网站搜索结果和三种引用核对结果（核对通过、已失效、未核实）都在里面，改副屏样式后打开或截图看效果。
  * 静态网页不连事件流，无头浏览器截图不会卡住。
  *
  *   npm run preview:screen -- <输出的 html 路径>
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { GovPage } from '../src/gov/search.ts';
 import type { Statute } from '../src/law/search.ts';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
@@ -44,10 +45,24 @@ const statutes: Statute[] = [
   },
 ];
 
+const govPages: GovPage[] = [
+  {
+    title: '苏州市劳动人事争议仲裁办事指南',
+    url: 'https://hrss.suzhou.gov.cn/jsszhrss/bszn/ldzc.shtml',
+    snippet: '申请人申请劳动人事争议仲裁，应当提交仲裁申请书、身份证明和证据材料，向用人单位所在地的仲裁委员会申请。',
+  },
+  {
+    title: '违法解除劳动合同赔偿金怎么算？',
+    url: 'https://www.mohrss.gov.cn/SYrlzyhshbzb/zxhd/zxhdzt/ldht/',
+    snippet: '用人单位违法解除劳动合同的，应当按经济补偿标准的二倍向劳动者支付赔偿金。',
+  },
+];
+
 const summary = JSON.stringify({
   gist: '连麦者被公司口头辞退，想知道能否要赔偿',
   facts: ['在装修公司干了三年', '月薪到手八千', '老板口头辞退，没给理由'],
   caseType: '劳动争议',
+  region: { province: '江苏省', city: '苏州市' },
   followUps: [
     { question: '有没有签书面劳动合同？', priority: 1 },
     { question: '有没有辞退当天的录音或聊天记录？', priority: 2 },
@@ -67,6 +82,7 @@ const pipeline = createPipeline({
     },
   },
   law: { search: () => Promise.resolve(statutes) },
+  gov: { search: () => Promise.resolve(govPages) },
   clock: { now: () => 0 },
   emit: (event) => events.push(event),
 });

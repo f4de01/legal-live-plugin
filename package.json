@@ -16,7 +16,8 @@
     "preview:screen": "tsx tools/preview-screen.ts",
     "check": "npm run typecheck && npm run lint && npm test && npm run smoke",
     "trigger:report": "tsx tools/trigger-report.ts",
-    "tests:on-base": "tsx tools/tests-on-base.ts"
+    "tests:on-base": "tsx tools/tests-on-base.ts",
+    "probe:gov-search": "tsx tools/probe-gov-search.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

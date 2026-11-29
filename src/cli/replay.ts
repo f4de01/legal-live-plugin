@@ -7,10 +7,10 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.ts';
+import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
-import { createPipeline } from '../pipeline/pipeline.ts';
-import { startScreenServer } from '../screen/server.ts';
+import { createPipeline } from '../pipeline/pipeline.ts';import { startScreenServer } from '../screen/server.ts';
 import { parseScript } from '../script/parse.ts';
 
 const { values, positionals } = parseArgs({
@@ -32,6 +32,7 @@ const segments = parseScript(readFileSync(scriptPath, 'utf8'), scriptPath);
 const config = loadConfig();
 const llm = createLlmBackend(config);
 const law = createLawSearch(config);
+const gov = createGovSearch(config);
 const screen = await startScreenServer(config.screen?.port);
 
 const startedAt = Date.now();
@@ -39,10 +40,17 @@ const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
 const pipeline = createPipeline({
   llm,
   law,
+  gov,
   clock: { now: () => Date.now() },
   emit: (event) => {
     screen.publish(event);
-    if (event.type === 'summary') console.log(`[${elapsed()}s] 副屏更新问题总结：${event.summary.gist}`);
+    if (event.type === 'summary') {
+      console.log(`[${elapsed()}s] 副屏更新问题总结：${event.summary.gist}（地域：${event.regionLabel}）`);
+    }
+    if (event.type === 'gov') {
+      const lines = event.pages.map((page) => `${page.title} ${page.url}`);
+      console.log(`[${elapsed()}s] 副屏更新政府网站：${lines.length ? lines.join('；') : '没搜到'}`);
+    }
     if (event.type === 'statutes') {
       const lines = event.statutes.map((s) => `${s.lawName}${s.article}（${s.validity}）`);
       console.log(`[${elapsed()}s] 副屏更新法规原文：${lines.length ? lines.join('；') : '未查到权威依据'}`);

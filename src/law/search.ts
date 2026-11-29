@@ -1,11 +1,15 @@
 /** 法律检索：可替换的接口。通义法睿是第一个实现，以后接元典。 */
 
+import type { Region } from '../pipeline/types.ts';
+
 /** 检索请求：由核心管线根据案情生成。 */
 export interface LawSearchRequest {
   /** 待查的问题，一句话。 */
   query: string;
   /** 案由等关键词，可以为空。 */
   keywords: string[];
+  /** 连麦者所在地；没识别出时为 null，只要全国性规定。核心管线还会在本地把不属于这里的地方规定筛掉。 */
+  region: Region | null;
 }
 
 /** 一条法规：名称、条号、条文原文、效力状态，都是检索接口返回的原样。 */

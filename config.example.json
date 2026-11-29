@@ -6,6 +6,10 @@
   "lawSearch": {
     "backend": "farui"
   },
+  "govSearch": {
+    "backend": "deepseek",
+    "domains": ["gov.cn"]
+  },
   "backends": {
     "deepseek": {
       "apiKey": "在这里填 DeepSeek 的 API 密钥",

@@ -1,5 +1,6 @@
 import { isRecord, parseJsonObject } from '../json.ts';
 import type { LlmBackend } from '../llm/backend.ts';
+import { readRegion } from './region.ts';
 import type { CaseSummary, TranscriptSegment } from './types.ts';
 
 export interface SummaryResult {
@@ -12,7 +13,8 @@ const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和
 - gist：一句话概括连麦者在问什么。连麦者换了一个问题时，概括最新的那个问题。
 - facts：连麦者已经说出的关键事实（金额、时间、当事人关系、已有证据等），字符串数组，只写对话里出现过的，不要推测。连麦者改口的，以改口后的说法为准，不要保留作废的说法；连麦者回答律师提问时说的「对」「没有」等，结合律师的问题写成完整的事实。换了问题时，只写和最新问题有关的事实。
 - caseType：案由分类，如"劳动争议""婚姻家事""民间借贷""交通事故""房屋租赁""房屋买卖""消费维权"，都不合适时写最接近的案由。
-- followUps：律师接下来该追问的问题，最多三条。只问在该案由下会影响结论的关键事实，不要问律师已经问过的、或连麦者已经回答过的。每条是 {"question": 问题, "priority": 重要性名次}，priority 为 1 表示最重要。
+- region：连麦者所在地，{"province": 省级行政区全称, "city": 地级市全称}，如 {"province": "江苏省", "city": "苏州市"}；直辖市两项都写同一个名称，如 {"province": "上海市", "city": "上海市"}。可以是连麦者自己说的，也可以是回答律师询问时说的；改口的以最新说法为准。只知道省份时 city 写空字符串。对话里没说过所在地时写 null，不要根据口音、方言或案情推测。
+- followUps：律师接下来该追问的问题，最多三条。只问在该案由下会影响结论的关键事实，不要问律师已经问过的、或连麦者已经回答过的，也不要问所在地。每条是 {"question": 问题, "priority": 重要性名次}，priority 为 1 表示最重要。
 只输出 JSON，不要其他文字。`;
 
 export function renderTranscript(segments: readonly TranscriptSegment[]): string {
@@ -37,7 +39,7 @@ export async function summarize(llm: LlmBackend, { transcript, asked }: SummaryI
   return parseSummary(answer);
 }
 
-const MAX_FOLLOW_UPS = 3;
+export const MAX_FOLLOW_UPS = 3;
 
 /** 模型的追问可能是 {question, priority}，也可能只是一句字符串；认不出的丢掉。 */
 function readFollowUp(item: unknown, index: number) {
@@ -61,6 +63,7 @@ function parseSummary(answer: string): SummaryResult {
       gist: String(raw.gist ?? ''),
       facts: Array.isArray(raw.facts) ? raw.facts.map(String) : [],
       caseType: String(raw.caseType ?? ''),
+      region: readRegion(raw.region),
     },
     followUps: followUps
       .map(readFollowUp)
