@@ -30,14 +30,11 @@ export type ScreenEvent =
   | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[] };
 
 /**
- * 引用核对的结果：
+ * 结论里的一处法条引用。cited 是结论里的原文，start 是它在结论全文里的位置。check 是引用核对的结果：
  * - verified：法规名称和条号出现在本次检索结果里，且现行有效；
  * - not-in-force：出现在本次检索结果里，但检索结果标明已失效或已修订；
  * - unverified：本次检索结果里没有，保留在结论里，副屏醒目标成「未核实」。
  */
-export type CitationCheck = 'verified' | 'not-in-force' | 'unverified';
-
-/** 结论里的一处法条引用。cited 是结论里的原文，start 是它在结论全文里的位置。 */
 export type Citation =
   | { cited: string; start: number; check: 'verified' | 'not-in-force'; statute: Statute }
   | { cited: string; start: number; check: 'unverified' };

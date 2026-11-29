@@ -39,25 +39,81 @@ export async function* conclude(llm: LlmBackend, { transcript, summary, statutes
   }
 }
 
-/** 结论里形如《法规名称》第X条的引用；条号可以是汉字或阿拉伯数字，可带「之一」。 */
-const CITATION = /《([^《》]+)》\s*(第\s*[零〇一二两三四五六七八九十百千\d]+\s*条(?:之[一二三四五六七八九十]+)?)/g;
+/** 条号：汉字或阿拉伯数字，可带「之一」。 */
+const ARTICLE = /第\s*[零〇一二两三四五六七八九十百千\d]+\s*条(?:之[一二三四五六七八九十]+)?/g;
+/** 紧跟在上一条引用后面、沿用同一部法规的连接词，如「第八十七条、第四十七条」。 */
+const SAME_LAW_JOINER = /^\s*(?:、|，|,|和|及|与|或|以及)\s*$/;
+/** 指回上一部法规的说法，如「该法第四十八条」。 */
+const SAME_LAW_REFERENCE = /(?:该法|本法|同法|此法)\s*$/;
+
+/** 结论里一处法规名称：书名号括起来的任意名称，或不带书名号、但出现在检索结果里的名称。 */
+interface LawMention {
+  name: string;
+  start: number;
+  end: number;
+}
+
+function lawMentions(text: string, statutes: readonly Statute[]): LawMention[] {
+  const quoted = [...text.matchAll(/《([^《》]+)》/g)].map((m) => ({ name: m[1] ?? '', start: m.index, end: m.index + m[0].length }));
+  const known = [...new Set(statutes.flatMap((s) => [s.lawName, s.lawName.replace(/^中华人民共和国/, '')]))].filter(Boolean);
+  const bare = known.flatMap((name) =>
+    [...text.matchAll(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((m) => ({
+      name,
+      start: m.index,
+      end: m.index + name.length,
+    })),
+  );
+  // 书名号里的、和较长名称重叠的较短名称都不另算
+  const mentions: LawMention[] = [];
+  for (const mention of [...quoted, ...bare].toSorted((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = mentions.at(-1);
+    if (!last || mention.start >= last.end) mentions.push(mention);
+  }
+  return mentions;
+}
 
 /**
  * 引用核对：逐条比对结论里引用的法规名称和条号是否出现在本次检索返回的结果里。
+ * 认得出的引用：法规名称紧跟条号；同一部法规连写的后几个条号；「该法第X条」指回上一部法规。
  * 名称不计「中华人民共和国」前缀和空白，条号不计汉字和阿拉伯数字的写法差别。
  * 同名同条既有现行有效又有失效的，按现行有效算。
  */
 export function checkCitations(text: string, statutes: readonly Statute[]): Citation[] {
-  return [...text.matchAll(CITATION)].map((match): Citation => {
-    const [cited, lawName = '', article = ''] = match;
-    const name = lawKey(lawName);
-    const number = articleKey(article);
-    const found = statutes
-      .filter((s) => lawKey(s.lawName) === name && articleKey(s.article) === number)
-      .toSorted((a, b) => Number(b.inForce) - Number(a.inForce))[0];
-    if (!found) return { cited, start: match.index, check: 'unverified' };
-    return { cited, start: match.index, check: found.inForce ? 'verified' : 'not-in-force', statute: found };
-  });
+  const mentions = lawMentions(text, statutes);
+  const citations: Citation[] = [];
+  let lastLaw: string | undefined;
+  /** 上一处法规名称或已认出的条号结束的位置。 */
+  let lastEnd = 0;
+  let lastWasCitation = false;
+  for (const match of text.matchAll(ARTICLE)) {
+    const mention = mentions.findLast((m) => m.end <= match.index && m.end >= lastEnd);
+    if (mention) {
+      lastLaw = mention.name;
+      lastEnd = mention.end;
+      lastWasCitation = false;
+    }
+    const gap = text.slice(lastEnd, match.index);
+    let start: number;
+    if (mention && /^\s*$/.test(gap)) start = mention.start;
+    else if (lastWasCitation && SAME_LAW_JOINER.test(gap)) start = match.index;
+    else if (lastLaw !== undefined && SAME_LAW_REFERENCE.test(gap)) start = lastEnd + gap.search(SAME_LAW_REFERENCE);
+    else continue;
+    const end = match.index + match[0].length;
+    citations.push(check(text.slice(start, end), start, lastLaw ?? '', match[0], statutes));
+    lastEnd = end;
+    lastWasCitation = true;
+  }
+  return citations;
+}
+
+function check(cited: string, start: number, lawName: string, article: string, statutes: readonly Statute[]): Citation {
+  const name = lawKey(lawName);
+  const number = articleKey(article);
+  const found = statutes
+    .filter((s) => lawKey(s.lawName) === name && articleKey(s.article) === number)
+    .toSorted((a, b) => Number(b.inForce) - Number(a.inForce))[0];
+  if (!found) return { cited, start, check: 'unverified' };
+  return { cited, start, check: found.inForce ? 'verified' : 'not-in-force', statute: found };
 }
 
 function lawKey(name: string): string {

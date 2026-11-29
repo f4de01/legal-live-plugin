@@ -20,11 +20,11 @@ const WORKSPACE = 'llm-smoke';
 // 条文里带全角空格和换行，验证原样上屏
 const LAW_TEXT = '第四十七条　经济补偿按劳动者在本单位工作的年限，\n每满一年支付一个月工资的标准向劳动者支付。';
 
-/** 假冒的通义法睿：一条已失效的排在前，一条现行有效的排在后，效力级别一条是对象一条是 JSON 字符串。 */
 /** 假冒的结论：一条引用在检索结果里，一条不在。 */
 const CONCLUSION = '能要赔偿。依照《中华人民共和国劳动合同法》第四十七条计算经济补偿；《中华人民共和国劳动法》第二十八条另有规定。';
 
-const lawRequests:{ path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
+/** 假冒的通义法睿：一条已失效的排在前，一条现行有效的排在后，效力级别一条是对象一条是 JSON 字符串。 */
+const lawRequests: { path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
 function answerLawSearch(path: string, headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
   lawRequests.push({ path, headers, body: parseJsonObject(body, '回放命令发给通义法睿的请求') });
   res.writeHead(200, { 'Content-Type': 'application/json' });

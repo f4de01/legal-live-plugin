@@ -500,4 +500,23 @@ describe('核心管线：结论与引用核对', () => {
     expect(statutes()).toHaveLength(2);
     expect(conclusions().at(-1)).toMatchObject({ text: 默认结论, done: true });
   });
+
+  it('连写的条号、「该法第X条」、不带书名号的检索结果法规名，也逐条核对', async () => {
+    const 结论 =
+      '能要赔偿。依照《劳动合同法》第八十七条、第四十七条，可以要求双倍；该法第四十八条另有规定。' +
+      '中华人民共和国劳动合同法第四十七条按工作年限计算。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.done && final.citations.map(({ cited, start, check }) => ({ cited, start, check }))).toEqual([
+      { cited: '《劳动合同法》第八十七条', start: 结论.indexOf('《'), check: 'verified' },
+      { cited: '第四十七条', start: 结论.indexOf('第四十七条'), check: 'verified' },
+      { cited: '该法第四十八条', start: 结论.indexOf('该法'), check: 'unverified' },
+      { cited: '中华人民共和国劳动合同法第四十七条', start: 结论.indexOf('中华人民共和国'), check: 'verified' },
+    ]);
+  });
 });

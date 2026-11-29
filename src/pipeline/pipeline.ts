@@ -33,7 +33,7 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
   let running: Promise<void> | null = null;
   let stale = false;
   /** 在途的检索和结论生成。 */
-  const pending = new Set<Promise<void>>();
+  const inFlight = new Set<Promise<void>>();
   /** 每次总结编一个号；法规只在比副屏上那版新时才上屏，晚到的旧结果丢掉。 */
   let summaryCount = 0;
   let shownStatutesFor = 0;
@@ -49,7 +49,7 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
           const heard = [...transcript];
           const { summary, followUps } = await summarize(llm, heard);
           emit({ type: 'summary', at: clock.now(), summary, followUps });
-          track(searchThenConclude({ id: (summaryCount += 1), transcript: heard, summary }));
+          trackInFlight(searchThenConclude({ id: (summaryCount += 1), transcript: heard, summary }));
         } catch (error) {
           onError(error);
         }
@@ -58,9 +58,9 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
     })();
   }
 
-  function track(work: Promise<void>) {
-    pending.add(work);
-    void work.finally(() => pending.delete(work));
+  function trackInFlight(work: Promise<void>) {
+    inFlight.add(work);
+    void work.finally(() => inFlight.delete(work));
   }
 
   /** 法规检索不挡下一次总结；结果原样上屏，不经大模型。上屏之后接着生成这一轮的结论。 */
@@ -102,9 +102,9 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
       if (segment.speaker === '连麦者') requestSummary();
     },
     idle: async () => {
-      while (running || pending.size > 0) {
+      while (running || inFlight.size > 0) {
         await running;
-        await Promise.all(pending);
+        await Promise.all(inFlight);
       }
     },
   };

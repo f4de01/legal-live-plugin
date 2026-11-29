@@ -95,6 +95,8 @@
           ]))
         : [el('p', { className: 'no-basis', textContent: '未查到权威依据' })]),
     );
+    // 旧结论依据的是上一版法规，换了法规就撤下
+    conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), el('p', { className: 'empty', textContent: '正在写结论…' }));
   }
 
   const CHECK_LABEL = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' };
@@ -111,7 +113,8 @@
     for (const c of citations) {
       body.append(text.slice(at, c.start), el('span', { className: `cite ${c.check}` }, [
         c.cited,
-        ...(c.check === 'verified' ? [] : [el('span', { className: 'mark', textContent: CHECK_LABEL[c.check] })]),
+        // 已失效的写检索给的效力原文，已修订的不会被说成已失效
+        ...(c.check === 'verified' ? [] : [el('span', { className: 'mark', textContent: c.statute ? c.statute.validity : CHECK_LABEL[c.check] })]),
       ]));
       at = c.start + c.cited.length;
     }
