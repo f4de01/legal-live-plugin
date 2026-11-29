@@ -1,0 +1,29 @@
+/** 法律检索：可替换的接口。通义法睿是第一个实现，以后接元典。 */
+
+/** 检索请求：由核心管线根据案情生成。 */
+export interface LawSearchRequest {
+  /** 待查的问题，一句话。 */
+  query: string;
+  /** 案由等关键词，可以为空。 */
+  keywords: string[];
+}
+
+/** 一条法规：名称、条号、条文原文、效力状态，都是检索接口返回的原样。 */
+export interface Statute {
+  /** 法规名称，如《中华人民共和国劳动合同法》。 */
+  lawName: string;
+  /** 条号，如「第四十七条」；接口没给时为空字符串。 */
+  article: string;
+  /** 条文原文，不经大模型改写。 */
+  text: string;
+  /** 效力状态，接口返回的原样，如「现行有效」「已废止/失效」；接口没给时为「效力未知」。 */
+  validity: string;
+  /** 是否现行有效。为 false 时副屏醒目标注。 */
+  inForce: boolean;
+  /** 效力级别，如「法律」「司法解释」「地方性法规」；接口没给时为空字符串。 */
+  level: string;
+}
+
+export interface LawSearch {
+  search(request: LawSearchRequest): Promise<Statute[]>;
+}

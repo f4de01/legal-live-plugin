@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { LlmBackend } from '../src/llm/backend.ts';
+import type { LawSearch, Statute } from '../src/law/search.ts';
 import type { ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 
 /** 替身后端：按顺序吐出预先写好的回答，每个回答切成几块模拟流式输出。 */
@@ -22,17 +23,60 @@ function said(speaker: TranscriptSegment['speaker'], atMs: number, text: string)
   return { speaker, atMs, text, final: true };
 }
 
-function setup(llm: LlmBackend, at = 1_000) {
+/** 替身检索：不管问什么，都按顺序给出预先写好的结果。 */
+function scriptedLaw(...results: Statute[][]): LawSearch & { calls: number } {
+  return {
+    calls: 0,
+    search() {
+      this.calls += 1;
+      const result = results.shift();
+      if (result === undefined) return Promise.reject(new Error('替身检索没有更多结果'));
+      return Promise.resolve(result);
+    },
+  };
+}
+
+function setup(llm: LlmBackend, at = 1_000, law: LawSearch = scriptedLaw(...Array.from({ length: 10 }, () => []))) {
   const events: ScreenEvent[] = [];
+  const errors: unknown[] = [];
   const pipeline = createPipeline({
     llm,
+    law,
     clock: fixedClock(at),
     emit: (e) => events.push(e),
-    onError: () => {},
+    onError: (error) => errors.push(error),
   });
   const summaries = () => events.filter((e) => e.type === 'summary');
-  return { pipeline, events, summaries };
+  const statutes = () => events.filter((e) => e.type === 'statutes');
+  return { pipeline, events, summaries, statutes, errors };
 }
+
+const 劳动合同法第四十七条: Statute = {
+  lawName: '中华人民共和国劳动合同法',
+  article: '第四十七条',
+  text: '经济补偿按劳动者在本单位工作的年限，每满一年支付一个月工资的标准向劳动者支付。',
+  validity: '现行有效',
+  inForce: true,
+  level: '法律',
+};
+
+const 劳动合同法第八十七条: Statute = {
+  lawName: '中华人民共和国劳动合同法',
+  article: '第八十七条',
+  text: '用人单位违反本法规定解除或者终止劳动合同的，应当依照本法第四十七条规定的经济补偿标准的二倍向劳动者支付赔偿金。',
+  validity: '现行有效',
+  inForce: true,
+  level: '法律',
+};
+
+const 已失效的条例: Statute = {
+  lawName: '国营企业辞退违纪职工暂行规定',
+  article: '第二条',
+  text: '企业对有下列行为之一，经过教育或行政处分仍然无效的职工，可以辞退。',
+  validity: '已废止/失效',
+  inForce: false,
+  level: '行政法规',
+};
 
 const 辞退回答 = JSON.stringify({
   gist: '连麦者被公司口头辞退，想知道能否要赔偿',
@@ -155,5 +199,108 @@ describe('核心管线：问题总结和追问', () => {
     await pipeline.idle();
 
     expect(summaries()).toHaveLength(2);
+  });
+});
+
+describe('核心管线：法规原文', () => {
+  it('问题总结之后，副屏收到检索返回的法规原文，条文一字不改', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]);
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 42_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头说让我明天别来了。'));
+    await pipeline.idle();
+
+    expect(statutes()).toEqual([
+      { type: 'statutes', at: 42_000, statutes: [劳动合同法第四十七条, 劳动合同法第八十七条] },
+    ]);
+  });
+
+  it('检索没有结果时，副屏收到一段空的法规原文，用来显示未查到权威依据', async () => {
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 1_000, scriptedLaw([]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(statutes()).toEqual([{ type: 'statutes', at: 1_000, statutes: [] }]);
+  });
+
+  it('含已失效的法规时，原样标出效力状态，现行有效的排在前面', async () => {
+    const law = scriptedLaw([已失效的条例, 劳动合同法第四十七条]);
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第四十七条, 已失效的条例]);
+  });
+
+  it('现行有效的法规里，法律、司法解释、地方性法规排在其他来源前面', async () => {
+    const 行业规定: Statute = { ...劳动合同法第四十七条, lawName: '某行业协会劳动用工指引', level: '行业规定' };
+    const 司法解释: Statute = { ...劳动合同法第四十七条, lawName: '最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', level: '司法解释' };
+    const 地方性法规: Statute = { ...劳动合同法第四十七条, lawName: '上海市劳动合同条例', level: '地方性法规' };
+    const law = scriptedLaw([行业规定, 地方性法规, 司法解释, 劳动合同法第八十七条]);
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第八十七条, 司法解释, 地方性法规, 行业规定]);
+  });
+
+  it('检索出错时，副屏上已有的法规保持不动，管线继续工作', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条]); // 第二次检索没有结果可给，替身会报错
+    const { pipeline, statutes, summaries, errors } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(summaries()).toHaveLength(2);
+    expect(statutes()).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('前一次检索还没回来、案情已经更新时，晚到的旧法规不覆盖新的', async () => {
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+    let calls = 0;
+    const law: LawSearch = {
+      async search() {
+        calls += 1;
+        if (calls === 1) {
+          await firstHeld;
+          return [已失效的条例];
+        }
+        return [劳动合同法第四十七条];
+      },
+    };
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseFirst();
+    await pipeline.idle();
+
+    expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第四十七条]]);
+  });
+
+  it('法规原文不经大模型：检索前后大模型只被调用来做问题总结', async () => {
+    let llmCalls = 0;
+    const llm: LlmBackend = {
+      async *stream() {
+        llmCalls += 1;
+        yield 辞退回答;
+      },
+    };
+    const { pipeline, statutes } = setup(llm, 1_000, scriptedLaw([劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(llmCalls).toBe(1);
+    expect(statutes().at(-1)?.statutes[0]?.text).toBe(劳动合同法第八十七条.text);
   });
 });

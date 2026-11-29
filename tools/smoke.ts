@@ -1,13 +1,14 @@
 /**
- * 冒烟检查：用本机假冒的 DeepSeek 接口跑一遍真实的回放命令，
- * 等副屏事件流里出现问题总结就算通过。不联网、不花钱，npm run check 里也跑。
- * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、配置读取、副屏服务、回放命令本身。
+ * 冒烟检查：用本机假冒的 DeepSeek 和通义法睿接口跑一遍真实的回放命令，
+ * 等副屏事件流里出现问题总结和法规原文就算通过。不联网、不花钱，npm run check 里也跑。
+ * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、
+ * 配置读取、副屏服务、回放命令本身。
  *
  *   npm run smoke
  */
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseJsonObject } from '../src/json.ts';
@@ -15,12 +16,61 @@ import { parseJsonObject } from '../src/json.ts';
 const TIMEOUT_MS = 30_000;
 const SCRIPT = 'scenarios/劳动-口头辞退.txt';
 
-/** 假冒的 DeepSeek：记下收到的请求，回一段切成小块的流，最后一块不带换行也不发 [DONE]。 */
+const WORKSPACE = 'llm-smoke';
+// 条文里带全角空格和换行，验证原样上屏
+const LAW_TEXT = '第四十七条　经济补偿按劳动者在本单位工作的年限，\n每满一年支付一个月工资的标准向劳动者支付。';
+
+/** 假冒的通义法睿：一条已失效的排在前，一条现行有效的排在后，效力级别一条是对象一条是 JSON 字符串。 */
+const lawRequests: { path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
+function answerLawSearch(path: string, headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
+  lawRequests.push({ path, headers, body: parseJsonObject(body, '回放命令发给通义法睿的请求') });
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(
+    JSON.stringify({
+      requestId: 'smoke',
+      success: true,
+      code: 'Ok',
+      httpStatusCode: 200,
+      data: {
+        currentPage: 1,
+        lawResult: [
+          {
+            lawDomain: {
+              lawName: '国营企业辞退违纪职工暂行规定',
+              lawOrder: '第二条',
+              lawSourceContent: '第二条　企业对有下列行为之一的职工，可以辞退。',
+              timeliness: '已废止/失效',
+              potencyLevel: '{"level1Name":"行政法规","level1Id":"002"}',
+            },
+            similarity: 0.5,
+          },
+          { lawDomain: { lawName: '缺条文的一条，应当被丢掉', lawOrder: '第一条' } },
+          {
+            lawDomain: {
+              lawName: '中华人民共和国劳动合同法',
+              lawOrder: '第四十七条',
+              lawSourceContent: LAW_TEXT,
+              timeliness: '现行有效',
+              potencyLevel: { level1Name: '法律', level1Id: '001' },
+            },
+            similarity: 0.9,
+          },
+        ],
+      },
+    }),
+  );
+}
+
+/** 假冒的 DeepSeek 和通义法睿（路径带 /farui/ 的归通义法睿）。DeepSeek 记下收到的请求，回一段切成小块的流，最后一块不带换行也不发 [DONE]。 */
 const requests: Record<string, unknown>[] = [];
-const fakeDeepSeek = createServer((req, res) => {
+const fakeApis = createServer((req, res) => {
   let body = '';
   req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
   req.on('end', () => {
+    if (req.url?.includes('/farui/')) {
+      answerLawSearch(req.url, req.headers, body, res);
+      return;
+    }
     requests.push(parseJsonObject(body, "回放命令发来的请求"));
     const answer = JSON.stringify({
       gist: '冒烟检查的问题总结',
@@ -39,8 +89,8 @@ const fakeDeepSeek = createServer((req, res) => {
     res.end(lines.join('\n\n'));
   });
 });
-await new Promise<void>((resolve) => fakeDeepSeek.listen(0, '127.0.0.1', resolve));
-const fakeAddress = fakeDeepSeek.address();
+await new Promise<void>((resolve) => fakeApis.listen(0, '127.0.0.1', resolve));
+const fakeAddress = fakeApis.address();
 const fakePort = typeof fakeAddress === "object" && fakeAddress ? fakeAddress.port : 0;
 
 const dir = mkdtempSync(join(tmpdir(), 'legal-live-smoke-'));
@@ -49,7 +99,16 @@ writeFileSync(
   configFile,
   JSON.stringify({
     llm: { backend: 'deepseek', model: 'deepseek-flash' },
-    backends: { deepseek: { apiKey: 'smoke', baseUrl: `http://127.0.0.1:${fakePort}` } },
+    lawSearch: { backend: 'farui' },
+    backends: {
+      deepseek: { apiKey: 'smoke', baseUrl: `http://127.0.0.1:${fakePort}` },
+      farui: {
+        accessKeyId: 'smoke-id',
+        accessKeySecret: 'smoke-secret',
+        workspaceId: WORKSPACE,
+        endpoint: `http://127.0.0.1:${fakePort}`,
+      },
+    },
     screen: { port: 0 },
   }),
 );
@@ -61,7 +120,7 @@ const replay = spawn(process.execPath, ['--import', 'tsx', 'src/cli/replay.ts', 
 
 function finish(error?: string): never {
   replay.kill();
-  fakeDeepSeek.close();
+  fakeApis.close();
   if (error) {
     console.error(`冒烟检查失败：${error}`);
     process.exit(1);
@@ -69,10 +128,10 @@ function finish(error?: string): never {
   console.log('冒烟检查通过');
   process.exit(0);
 }
-setTimeout(() => finish(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结`), TIMEOUT_MS).unref();
+setTimeout(() => finish(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结和法规原文`), TIMEOUT_MS).unref();
 replay.on('exit', (code) => finish(`回放命令提前退出，退出码 ${code}`));
 
-// 回放命令先打印副屏地址；连上事件流，等问题总结
+// 回放命令先打印副屏地址；连上事件流，等问题总结和法规原文
 let stdout = '';
 replay.stdout.on('data', (chunk: Buffer) => {
   stdout += chunk.toString('utf8');
@@ -94,13 +153,18 @@ async function watchScreen(url: URL) {
     for (const line of buffer.split('\n')) {
       if (!line.startsWith('data:')) continue;
       const event: unknown = JSON.parse(line.slice('data:'.length));
-      if (typeof event === 'object' && event !== null && 'type' in event && event.type === 'summary') {
-        checkSummary(event);
+      if (typeof event === 'object' && event !== null && 'type' in event) {
+        if (event.type === 'summary') checkSummary(event);
+        if (event.type === 'statutes') checkStatutes(event);
       }
+      if (sawSummary && sawStatutes) finish();
     }
     buffer = buffer.slice(buffer.lastIndexOf('\n') + 1);
   }
 }
+
+let sawSummary = false;
+let sawStatutes = false;
 
 function checkSummary(event: object) {
   const text = JSON.stringify(event);
@@ -110,5 +174,28 @@ function checkSummary(event: object) {
   if (request?.model !== 'deepseek-flash') finish(`请求里的模型不对：${String(request?.model)}`);
   if (JSON.stringify(request.thinking) !== '{"type":"disabled"}') finish('请求没有关闭思考');
   if (request.stream !== true) finish('请求没有开流式输出');
-  finish();
+  sawSummary = true;
+}
+
+function checkStatutes(event: object) {
+  const expected = [
+    { lawName: '中华人民共和国劳动合同法', article: '第四十七条', text: LAW_TEXT, validity: '现行有效', inForce: true, level: '法律' },
+    {
+      lawName: '国营企业辞退违纪职工暂行规定',
+      article: '第二条',
+      text: '第二条　企业对有下列行为之一的职工，可以辞退。',
+      validity: '已废止/失效',
+      inForce: false,
+      level: '行政法规',
+    },
+  ];
+  const text = JSON.stringify(event);
+  if (!text.includes(`"statutes":${JSON.stringify(expected)}`)) finish(`法规原文不对：${text}`);
+  const request = lawRequests[0];
+  if (request?.path !== `/${WORKSPACE}/farui/search/law/query`) finish(`通义法睿的请求路径不对：${String(request?.path)}`);
+  if (request.headers['x-acs-action'] !== 'RunSearchLawQuery') finish('通义法睿的请求没有带 x-acs-action');
+  const auth = String(request.headers.authorization);
+  if (!auth.startsWith('ACS3-HMAC-SHA256 Credential=smoke-id,')) finish(`通义法睿的请求没有签名：${auth}`);
+  if (typeof request.body.query !== 'string' || !request.body.query) finish('通义法睿的请求没有带检索问题');
+  sawStatutes = true;
 }

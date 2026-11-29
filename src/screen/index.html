@@ -15,6 +15,15 @@
   ul.facts { margin: 0; padding-left: 1.2em; font-size: 19px; line-height: 1.7; }
   ol.follow-ups { margin: 0; padding-left: 1.4em; font-size: 24px; line-height: 1.6; color: #ffd76a; }
   .empty { color: #666; font-size: 20px; }
+  .statute { margin: 0 0 18px; padding: 10px 14px; border-left: 3px solid #3d6b45; background: #181b18; }
+  .statute.not-in-force { border-left-color: #d9534f; background: #221515; }
+  .statute header { font-size: 17px; color: #9fd3a8; margin-bottom: 6px; }
+  .statute.not-in-force header { color: #ff8a80; }
+  .statute .validity { margin-left: 10px; font-size: 14px; padding: 1px 8px; border-radius: 4px; background: #24432a; color: #cfe; }
+  .statute.not-in-force .validity { background: #d9534f; color: #fff; font-weight: bold; }
+  .statute .level { margin-left: 8px; font-size: 13px; color: #888; }
+  .statute p { margin: 0; font-size: 19px; line-height: 1.7; white-space: pre-wrap; }
+  .no-basis { color: #ffb46a; font-size: 20px; }
   .line { margin: 0 0 10px; line-height: 1.5; }
   .line b { font-weight: normal; color: #888; margin-right: 6px; }
   .line.律师 b { color: #6aa0ff; }
@@ -24,6 +33,7 @@
 <body>
 <main>
   <div id="summary"><p class="empty">等待连麦者说话…</p></div>
+  <section id="statutes"></section>
 </main>
 <aside>
   <h2 style="margin-top:0">转写</h2>
@@ -33,6 +43,7 @@
   // 副屏只画事件，不含业务逻辑
   const summaryEl = document.getElementById('summary');
   const transcriptEl = document.getElementById('transcript');
+  const statutesEl = document.getElementById('statutes');
 
   const el = (tag, props = {}, children = []) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -55,6 +66,22 @@
     );
   }
 
+  function renderStatutes({ statutes }) {
+    statutesEl.replaceChildren(
+      el('h2', { textContent: '法规原文' }),
+      ...(statutes.length
+        ? statutes.map((s) => el('article', { className: s.inForce ? 'statute' : 'statute not-in-force' }, [
+            el('header', {}, [
+              `${s.lawName} ${s.article}`,
+              el('span', { className: 'validity', textContent: s.inForce ? s.validity : `⚠ ${s.validity}` }),
+              ...(s.level ? [el('span', { className: 'level', textContent: s.level })] : []),
+            ]),
+            el('p', { textContent: s.text }),
+          ]))
+        : [el('p', { className: 'no-basis', textContent: '未查到权威依据' })]),
+    );
+  }
+
   function renderTranscript({ segment }) {
     if (!segment.final) return;
     transcriptEl.append(el('p', { className: `line ${segment.speaker}` }, [
@@ -68,6 +95,7 @@
   events.onmessage = (message) => {
     const event = JSON.parse(message.data);
     if (event.type === 'summary') renderSummary(event);
+    if (event.type === 'statutes') renderStatutes(event);
     if (event.type === 'transcript') renderTranscript(event);
   };
 </script>

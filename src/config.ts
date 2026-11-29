@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { isRecord, parseJsonObject } from './json.ts';
 
 /**
- * 本机配置文件：密钥、默认后端和模型。由工程师填写，不进仓库。
+ * 本机配置文件：密钥、默认后端和模型、法律检索源。由工程师填写，不进仓库。
  * 默认读仓库根目录的 config.local.json，不管从哪个目录启动；
  * 可用环境变量 LEGAL_LIVE_CONFIG 指向别处（相对路径按当前目录解析）。
  * 字段说明见 config.example.json。
@@ -14,10 +14,19 @@ export interface Config {
     backend: 'deepseek';
     model: string;
   };
+  lawSearch: {
+    backend: 'farui';
+  };
   backends: {
     deepseek?: {
       apiKey: string;
       baseUrl?: string;
+    };
+    farui?: {
+      accessKeyId: string;
+      accessKeySecret: string;
+      workspaceId: string;
+      endpoint?: string;
     };
   };
   screen?: {
@@ -41,6 +50,7 @@ export function loadConfig(path = configPath()): Config {
 }
 
 const BACKENDS = ['deepseek'] as const;
+const LAW_SEARCH_BACKENDS = ['farui'] as const;
 
 function readConfig(raw: Record<string, unknown>, path: string): Config {
   const fail = (what: string): never => {
@@ -50,16 +60,31 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
   const backend = BACKENDS.find((name) => name === llm.backend) ?? fail(`llm.backend 只能是 ${BACKENDS.join('、')}`);
   const model = typeof llm.model === 'string' && llm.model ? llm.model : fail('缺少 llm.model');
 
+  const lawSearch = isRecord(raw.lawSearch) ? raw.lawSearch : fail('缺少 lawSearch，示例见 config.example.json');
+  const lawSearchBackend =
+    LAW_SEARCH_BACKENDS.find((name) => name === lawSearch.backend) ??
+    fail(`lawSearch.backend 只能是 ${LAW_SEARCH_BACKENDS.join('、')}`);
+
   const backends = isRecord(raw.backends) ? raw.backends : {};
   const deepseek = isRecord(backends.deepseek) ? backends.deepseek : undefined;
+  const farui = isRecord(backends.farui) ? backends.farui : undefined;
   const screen = isRecord(raw.screen) ? raw.screen : undefined;
+  const str = (value: unknown) => (typeof value === 'string' ? value : '');
+  const optionalStr = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
   return {
     llm: { backend, model },
+    lawSearch: { backend: lawSearchBackend },
     backends: {
       deepseek: deepseek && {
-        apiKey: typeof deepseek.apiKey === 'string' ? deepseek.apiKey : '',
-        baseUrl: typeof deepseek.baseUrl === 'string' ? deepseek.baseUrl : undefined,
+        apiKey: str(deepseek.apiKey),
+        baseUrl: optionalStr(deepseek.baseUrl),
+      },
+      farui: farui && {
+        accessKeyId: str(farui.accessKeyId),
+        accessKeySecret: str(farui.accessKeySecret),
+        workspaceId: str(farui.workspaceId),
+        endpoint: optionalStr(farui.endpoint),
       },
     },
     screen: { port: typeof screen?.port === 'number' ? screen.port : undefined },

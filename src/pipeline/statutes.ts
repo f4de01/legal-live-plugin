@@ -1,0 +1,22 @@
+import type { LawSearch, Statute } from '../law/search.ts';
+import type { CaseSummary } from './types.ts';
+
+/** 权威来源按这个顺序排在前面；不在表里的效力级别排在最后。 */
+const AUTHORITY_ORDER = ['宪法', '法律', '司法解释', '行政法规', '地方性法规', '部门规章', '地方政府规章'];
+
+function authorityRank(statute: Statute): number {
+  const rank = AUTHORITY_ORDER.indexOf(statute.level);
+  return rank < 0 ? AUTHORITY_ORDER.length : rank;
+}
+
+/**
+ * 根据问题总结生成检索请求，返回的法规原样交给副屏。
+ * 排序：现行有效的在前；同为现行或同为失效的，按权威来源的顺序；再相同的保持检索接口给的顺序。
+ */
+export async function searchStatutes(law: LawSearch, summary: CaseSummary): Promise<Statute[]> {
+  const statutes = await law.search({
+    query: summary.gist,
+    keywords: summary.caseType ? [summary.caseType] : [],
+  });
+  return statutes.toSorted((a, b) => Number(b.inForce) - Number(a.inForce) || authorityRank(a) - authorityRank(b));
+}
