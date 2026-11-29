@@ -1,0 +1,15 @@
+{
+  "llm": {
+    "backend": "deepseek",
+    "model": "deepseek-flash"
+  },
+  "backends": {
+    "deepseek": {
+      "apiKey": "在这里填 DeepSeek 的 API 密钥",
+      "baseUrl": "https://api.deepseek.com"
+    }
+  },
+  "screen": {
+    "port": 4173
+  }
+}

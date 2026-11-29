@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>副屏</title>
+<style>
+  :root { color-scheme: dark; font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+  body { margin: 0; background: #111; color: #eee; display: grid; grid-template-columns: 2fr 1fr; height: 100vh; }
+  main { padding: 28px 36px; overflow: auto; }
+  aside { border-left: 1px solid #333; padding: 20px; overflow: auto; font-size: 15px; color: #bbb; }
+  h2 { font-size: 14px; color: #888; font-weight: normal; margin: 28px 0 8px; letter-spacing: .1em; }
+  .case-type { display: inline-block; background: #2a4d7a; color: #fff; border-radius: 4px; padding: 2px 10px; font-size: 15px; }
+  .gist { font-size: 30px; line-height: 1.4; margin: 12px 0 0; }
+  ul.facts { margin: 0; padding-left: 1.2em; font-size: 19px; line-height: 1.7; }
+  ol.follow-ups { margin: 0; padding-left: 1.4em; font-size: 24px; line-height: 1.6; color: #ffd76a; }
+  .empty { color: #666; font-size: 20px; }
+  .line { margin: 0 0 10px; line-height: 1.5; }
+  .line b { font-weight: normal; color: #888; margin-right: 6px; }
+  .line.律师 b { color: #6aa0ff; }
+  .line.连麦者 b { color: #ffb46a; }
+</style>
+</head>
+<body>
+<main>
+  <div id="summary"><p class="empty">等待连麦者说话…</p></div>
+</main>
+<aside>
+  <h2 style="margin-top:0">转写</h2>
+  <div id="transcript"></div>
+</aside>
+<script>
+  // 副屏只画事件，不含业务逻辑
+  const summaryEl = document.getElementById('summary');
+  const transcriptEl = document.getElementById('transcript');
+
+  const el = (tag, props = {}, children = []) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+
+  function renderSummary({ summary, followUps }) {
+    summaryEl.replaceChildren(
+      el('span', { className: 'case-type', textContent: summary.caseType || '案由未定' }),
+      el('p', { className: 'gist', textContent: summary.gist }),
+      el('h2', { textContent: '追问' }),
+      followUps.length
+        ? el('ol', { className: 'follow-ups' }, followUps.map((q) => el('li', { textContent: q })))
+        : el('p', { className: 'empty', textContent: '暂无' }),
+      el('h2', { textContent: '已知事实' }),
+      summary.facts.length
+        ? el('ul', { className: 'facts' }, summary.facts.map((f) => el('li', { textContent: f })))
+        : el('p', { className: 'empty', textContent: '暂无' }),
+    );
+  }
+
+  function renderTranscript({ segment }) {
+    if (!segment.final) return;
+    transcriptEl.append(el('p', { className: `line ${segment.speaker}` }, [
+      el('b', { textContent: segment.speaker }),
+      segment.text,
+    ]));
+    transcriptEl.parentElement.scrollTop = transcriptEl.parentElement.scrollHeight;
+  }
+
+  const events = new EventSource('/events');
+  events.onmessage = (message) => {
+    const event = JSON.parse(message.data);
+    if (event.type === 'summary') renderSummary(event);
+    if (event.type === 'transcript') renderTranscript(event);
+  };
+</script>
+</body>
+</html>
