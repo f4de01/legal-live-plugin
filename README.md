@@ -38,7 +38,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。
 - `src/gov/`：政府网站搜索的可替换接口（`search.ts`）和 DeepSeek 搜索实现，接口细节和真实调用的结果见 `docs/接口/DeepSeek搜索.md`。
-- `src/screen/`：副屏网页和本机服务，只负责把事件画出来，并把律师的两个动作（切到下一位、重新查）交给核心管线。两个动作的快捷键默认是 N 和 R，在配置页 `/settings`（回放时会打印地址）里改，存在配置文件旁边的 `keybindings.local.json`，不进仓库；副屏不用刷新就按新键生效（`keys.ts`）。网页的内嵌脚本不经 tsc 和 eslint，`test/screen.test.ts` 查它有没有语法错误、除这两个按钮外有没有别的可操作项，以及本机服务只收副屏网页自己发来的动作。
+- `src/screen/`：副屏网页和本机服务，只负责把事件画出来，并把律师的两个动作（切到下一位、重新查）交给核心管线。两个动作的快捷键默认是 N 和 R，在配置页 `/settings`（回放时会打印地址）里改，存在配置文件旁边的 `keybindings.local.json`，不进仓库；副屏不用刷新就按新键生效（`keys.ts`）。网页的脚本是浏览器里的 ES 模块（`screen.js`、`settings.js`，按键写法规则在两边和 `keys.ts` 共用的 `key-rules.js`），开了 `// @ts-check`，tsc 和 eslint 都查；副屏收的事件按核心管线的 `ScreenEvent` 做类型检查。`test/screen.test.ts` 查网页用到的脚本本机服务都提供、除这两个按钮外没有别的可操作项，以及本机服务只收副屏网页自己发来的动作。
 - `src/script/`：剧本解析。
 - `src/record/`：文字记录，把每一次连麦写成本机的一份 Markdown，一场直播一个文件夹。
 - `src/cli/replay.ts`：回放命令。副屏上的「切到下一位」「重新查」在回放时照样生效，文字记录写进配置的 `records.dir`（默认仓库根目录的 `records/`，不进仓库）。

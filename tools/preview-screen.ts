@@ -11,6 +11,7 @@ import type { GovPage } from '../src/gov/search.ts';
 import type { Statute } from '../src/law/search.ts';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
+import { DEFAULT_KEYS, describeKeyBindings } from '../src/screen/keys.ts';
 
 const output = process.argv[2];
 if (!output) {
@@ -90,9 +91,28 @@ pipeline.ingest({ speaker: '律师', atMs: 0, text: '你好，请说。', final:
 pipeline.ingest({ speaker: '连麦者', atMs: 3_000, text: '我在装修公司干了三年，月薪八千，老板口头让我明天别来了。', final: true });
 await pipeline.idle();
 
-const page = readFileSync(new URL('../src/screen/index.html', import.meta.url), 'utf8');
-const live = "const events = new EventSource('/events');";
-if (!page.includes(live)) throw new Error('副屏网页里找不到 EventSource 那一行，预览脚本要跟着改');
-const replayed = `const events = { addEventListener() {} }; setTimeout(() => ${JSON.stringify(events)}.forEach((e) => events.onmessage({ data: JSON.stringify(e) })));`;
-writeFileSync(output, page.replace(live, replayed));
+const screenFile = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
+const page = screenFile('index.html');
+const tag = '<script type="module" src="/screen.js"></script>';
+if (!page.includes(tag)) throw new Error('副屏网页里找不到 screen.js 的 script 标签，预览脚本要跟着改');
+
+// file:// 下的网页不能 import 别的模块：把 screen.js 和它 import 的本地模块拼成一段内嵌脚本
+const imports = /^import \{[^}]*\} from '\.\/([^']+)';\n/gm;
+const screenScript = screenFile('screen.js');
+const inlined = [
+  ...[...screenScript.matchAll(imports)].map((m) => screenFile(m[1] ?? '').replace(/^export /gm, '')),
+  screenScript.replace(imports, ''),
+].join('\n');
+
+// 替身 EventSource：不连本机服务，先发默认的快捷键绑定，再按顺序发上面录下的副屏事件
+const standIn = `window.EventSource = class extends EventTarget {
+  constructor() {
+    super();
+    setTimeout(() => {
+      this.dispatchEvent(new MessageEvent('keys', { data: ${JSON.stringify(JSON.stringify(describeKeyBindings(DEFAULT_KEYS)))} }));
+      for (const event of ${JSON.stringify(events)}) this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }));
+    });
+  }
+};`;
+writeFileSync(output, page.replace(tag, `<script>\n${standIn}\n</script>\n<script type="module">\n${inlined}\n</script>`));
 console.log(`副屏预览：${resolve(output)}`);

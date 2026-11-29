@@ -1,5 +1,6 @@
 // @ts-check
 import js from '@eslint/js';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
@@ -27,7 +28,8 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/screen/**/*.js', 'eslint.config.js'],
-    languageOptions: { globals: { document: 'readonly', EventSource: 'readonly' } },
+    // 副屏和配置页的脚本在浏览器里跑；它们开了 // @ts-check，类型检查也由 tsc 做
+    files: ['src/screen/**/*.js'],
+    languageOptions: { sourceType: 'module', globals: globals.browser },
   },
 );

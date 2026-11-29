@@ -1,43 +1,51 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { startScreenServer } from '../src/screen/server.ts';
 
+const source = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
+
 /**
- * 副屏网页的内嵌脚本不经过 tsc 和 eslint，冒烟检查也不在浏览器里打开它；
- * 脚本有语法错误时整块副屏会空白，所以在这里至少解析一遍。
+ * 网页的脚本是 src/screen/*.js，tsc 和 eslint 查它们；冒烟检查不在浏览器里打开网页，
+ * 网页引用了一个本机服务不提供的脚本时整块页面会空白，所以这里逐个取一遍，连同脚本里 import 的。
  */
-function inlineScripts(html: string): string[] {
-  return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? '');
+async function expectScriptsServed(page: string, url: string) {
+  const queue = [...page.matchAll(/<script type="module" src="\/([^"]+)"><\/script>/g)].map((m) => m[1] ?? '');
+  expect(queue.length).toBeGreaterThan(0);
+  for (const name of queue) {
+    const response = await fetch(new URL(name, url));
+    expect(response.status, name).toBe(200);
+    expect(response.headers.get('content-type')).toContain('javascript');
+    const script = await response.text();
+    expect(script).toBe(source(name));
+    queue.push(...[...script.matchAll(/^import .* from '\.\/([^']+)';$/gm)].map((m) => m[1] ?? '').filter((n) => !queue.includes(n)));
+  }
 }
 
 describe('副屏网页', () => {
-  const html = readFileSync(new URL('../src/screen/index.html', import.meta.url), 'utf8');
+  const html = source('index.html');
 
-  it('有内嵌脚本，并且每段都没有语法错误', () => {
-    const scripts = inlineScripts(html);
-    expect(scripts.length).toBeGreaterThan(0);
-    for (const script of scripts) expect(() => new Script(script)).not.toThrow();
+  it('网页用到的脚本，本机服务都提供', async () => {
+    const screen = await startScreenServer(0);
+    try {
+      await expectScriptsServed(html, screen.url);
+    } finally {
+      await screen.close();
+    }
   });
 
   it('副屏上能操作的只有「切到下一位」和「重新查」两个按钮', () => {
-    const markup = html.replace(/<script>[\s\S]*?<\/script>/g, '').replace(/<style>[\s\S]*?<\/style>/g, '');
+    const markup = html.replace(/<style>[\s\S]*?<\/style>/g, '');
     // 每个可操作元素取到下一个结束标签为止的文字（按钮里套着 span 和 kbd）
     const controls = [...markup.matchAll(/<(a|button|input|select|textarea)\b[^>]*>([\s\S]*?)<\/(?:a|button|select|textarea)>|<input\b[^>]*>/g)]
       .map((m) => (m[2] ?? '').replace(/<[^>]+>/g, '').trim());
     expect(controls).toEqual([expect.stringContaining('切到下一位'), expect.stringContaining('重新查')]);
     // 脚本画出来的内容里也不加可点的东西：政府网站的来源只写地址，不做成链接
-    for (const script of inlineScripts(html)) {
-      expect(script).not.toMatch(/el\(\s*'(a|button|input|select|textarea)'/);
-      expect(script).not.toMatch(/contentEditable|createElement\(\s*'/);
-    }
+    const script = source('screen.js');
+    expect(script).not.toMatch(/el\(\s*'(a|button|input|select|textarea)'/);
+    expect(script).not.toMatch(/contentEditable|createElement\(\s*'/);
     expect(markup).not.toMatch(/contenteditable/i);
-  });
-
-  it('脚本里写坏的地方能被查出来', () => {
-    expect(() => new Script("el('span', { className:  }, [])")).toThrow(SyntaxError);
   });
 });
 
@@ -186,20 +194,15 @@ describe('副屏服务：快捷键绑定', () => {
 });
 
 describe('配置页', () => {
-  const html = readFileSync(new URL('../src/screen/settings.html', import.meta.url), 'utf8');
+  const html = source('settings.html');
 
-  it('有内嵌脚本，并且每段都没有语法错误', () => {
-    const scripts = inlineScripts(html);
-    expect(scripts.length).toBeGreaterThan(0);
-    for (const script of scripts) expect(() => new Script(script)).not.toThrow();
-  });
-
-  it('本机服务在 /settings 提供配置页', async () => {
+  it('本机服务在 /settings 提供配置页和它用到的脚本', async () => {
     const screen = await startScreenServer(0);
     try {
       const response = await fetch(new URL('settings', screen.url));
       expect(response.status).toBe(200);
       expect(await response.text()).toBe(html);
+      await expectScriptsServed(html, screen.url);
     } finally {
       await screen.close();
     }
