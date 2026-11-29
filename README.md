@@ -23,14 +23,17 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网 |
 | `npm run preview:screen -- <输出.html>` | 生成一份不连事件流的副屏静态网页，三段式输出和三种引用核对结果都在里面。改副屏样式后用它看效果；截图用无头浏览器，如 `msedge --headless=new --screenshot=<png> --window-size=1600,1400 file:///<输出.html>` |
 
+| `npm run trigger:report -- scenarios/*.txt` | 逐句列出剧本里连麦者的每句话会不会触发重新总结和检索，只跑本机的触发规则，不调大模型 |
+| `npm run tests:on-base [-- <基准>]` | 把当前的测试放到基准版本（默认 `main`）的代码上跑，列出新加却在旧代码上也通过的测试。审查用，见 `CODING_STANDARDS.md` |
+
 剧本格式见 `scenarios/README.md`。
 
 ## 结构
 
-- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、法规原文（`statutes.ts`）、结论和引用核对（`conclude.ts`）。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有两条对照外部真值的测试：签名对照阿里云文档的示例（`test/acs3.test.ts`），配置示例读得通（`test/config.test.ts`）。
+- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、法规原文（`statutes.ts`）、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：签名对照阿里云文档的示例（`test/acs3.test.ts`），配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。
 - `src/screen/`：副屏网页和本机服务，只负责把事件画出来。网页的内嵌脚本不经 tsc 和 eslint，`test/screen.test.ts` 只查它有没有语法错误。
 - `src/script/`：剧本解析。
 - `src/cli/replay.ts`：回放命令。
-- `tools/smoke.ts`：冒烟检查。`tools/preview-screen.ts`：副屏预览。
+- `tools/smoke.ts`：冒烟检查。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。
