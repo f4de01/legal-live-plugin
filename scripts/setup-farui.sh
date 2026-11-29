@@ -198,6 +198,18 @@ finish() {
 # the whole file before the first prompt, so an edit mid-run can't break it.
 # ──────────────────────────────────────────────────────────────────────────
 
+# Git Bash（mintty）里，模板库的 open_url 走 explorer.exe：它的退出码总是非零，向导会误报「打不开」，
+# 而且原生 Windows 程序可能改掉终端的输入模式，之后按回车 read 收不到。
+# 这里在 Git Bash 下改用 cmd 的 start 打开网页，打开后把终端恢复成正常模式。其他平台仍用模板库的版本。
+if [[ "${OSTYPE:-}" == msys* || "${OSTYPE:-}" == cygwin* ]]; then
+  open_url() {
+    local url="$1"
+    printf '  %s↗ opening%s %s\n' "$GREEN" "$RESET" "$url"
+    cmd.exe //c start "" "$url" </dev/null >/dev/null 2>&1 || warn "couldn't open a browser, so visit it manually: $url"
+    stty sane 2>/dev/null || true
+  }
+fi
+
 # 通义法睿的三个值写进 JSON 配置（config.local.json），不是 .env。
 # 模板的 ask 只会从 ENV_FILE 读默认值，所以 run_wizard 开头先把配置里已有的值抄进一个临时 .env，
 # 再跑一次时按回车就能保留；临时文件退出时删掉。
