@@ -3,7 +3,7 @@
  * 并和剧本头部写的预期对照。不调接口，只看事件。
  */
 import type { Statute } from '../law/search.ts';
-import { checkCitations } from '../pipeline/conclude.ts';
+import { checkCitations, sameLawName } from '../pipeline/conclude.ts';
 import { questionsIn } from '../pipeline/trigger.ts';
 import type { Citation, RoundInfo, ScreenEvent } from '../pipeline/types.ts';
 import type { ExpectedStatute, ScriptExpectations } from '../script/expectations.ts';
@@ -142,7 +142,7 @@ function checkStatute(expected: ExpectedStatute, events: readonly ScreenEvent[])
 }
 
 function sameStatute(expected: ExpectedStatute, statute: Statute): boolean {
-  if (!expected.article) return statute.lawName.includes(expected.lawName) || expected.lawName.includes(statute.lawName);
+  if (!expected.article) return sameLawName(expected.lawName, statute.lawName);
   // 不加外层书名号：名称里套着《》的，带外层书名号时 checkCitations 认不出这处引用
   const [citation] = checkCitations(`${expected.lawName}${expected.article}`, [{ ...statute, inForce: true }]);
   return citation?.check === 'verified';

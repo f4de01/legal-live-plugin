@@ -1,18 +1,36 @@
-/** 整套剧本评测的汇总：三段耗时的分布、虚构引用的总数、和预期对照的命中数。 */
-import type { RoundTiming, ScenarioResult } from './measure.ts';
+/** 整套剧本评测的汇总：三段耗时的分布、虚构引用的总数、和预期对照的命中数；以及一次评测的结果文件和记分表。 */
+import type { CitationTally, RoundTiming, ScenarioResult } from './measure.ts';
 
-/** 规格 #1 的目标值：连麦者说完后问题总结 3 秒内、法规原文 5 秒内、结论 8 秒内开始输出。 */
-export const TARGETS_MS = { summary: 3_000, statutes: 5_000, conclusionStart: 8_000 } as const;
-export type Stage = keyof typeof TARGETS_MS;
+/**
+ * 三段式输出，评测各算一段耗时。目标值来自规格 #1：连麦者说完后问题总结和追问 3 秒内、法规原文 5 秒内、结论 8 秒内开始输出。
+ * 加一段只改这里。
+ */
+export const STAGE_INFO = {
+  summary: { name: '问题总结和追问', field: 'summaryMs', targetMs: 3_000 },
+  statutes: { name: '法规原文', field: 'statutesMs', targetMs: 5_000 },
+  conclusionStart: { name: '结论开始输出', field: 'conclusionStartMs', targetMs: 8_000 },
+} as const satisfies Record<string, { name: string; field: keyof RoundTiming; targetMs: number }>;
+export type Stage = keyof typeof STAGE_INFO;
+export const STAGES: readonly Stage[] = ['summary', 'statutes', 'conclusionStart'];
 
-/** 一段输出在整套剧本所有轮次里的耗时分布（毫秒），按最近秩取分位数；一轮都没有时各项为 null。 */
+/** 毫秒写成「2.5 秒」，没有时写「—」。 */
+export function secondsText(ms: number | null): string {
+  return ms === null ? '—' : `${(ms / 1000).toFixed(1)} 秒`;
+}
+
+/**
+ * 一段输出在整套剧本所有轮次里的耗时分布（毫秒）。分位数按最近秩，只在上了屏的轮次里取；一轮都没上屏时为 null。
+ * missed 是没上屏、之后也没有更新的一轮补上的轮次（如法律检索超时，副屏上一直是旧的），算没达标；
+ * 被更新一轮抢先上屏而丢掉的不算：律师看到的是更新的那版。
+ */
 export interface Distribution {
   targetMs: number;
   count: number;
+  missed: number;
   p50: number | null;
   p90: number | null;
   max: number | null;
-  /** 不超过目标值的轮数。 */
+  /** 上了屏且不超过目标值的轮数；达标率的分母是 count + missed。 */
   withinTarget: number;
 }
 
@@ -23,7 +41,7 @@ export interface Tally {
 
 export interface RunSummary {
   latency: Record<Stage, Distribution>;
-  citations: { total: number; verified: number; notInForce: number; unverified: number; interrupted: number };
+  citations: Omit<CitationTally, 'unverifiedCited'>;
   hits: {
     caseTypes: Tally;
     region: Tally;
@@ -32,8 +50,6 @@ export interface RunSummary {
     statutesCited: Tally;
   };
 }
-
-const STAGE_FIELD: Record<Stage, keyof RoundTiming> = { summary: 'summaryMs', statutes: 'statutesMs', conclusionStart: 'conclusionStartMs' };
 
 export function summarizeRun(results: readonly ScenarioResult[]): RunSummary {
   const sum = (pick: (r: ScenarioResult) => number) => results.reduce((total, r) => total + pick(r), 0);
@@ -83,9 +99,10 @@ export interface ScoreSection {
 
 /** 一次评测的结果文件。 */
 export interface RunFile {
-  /** 这次用的后端，如「deepseek deepseek-flash · farui · deepseek」，并排比较时当列名。 */
+  /** 这次用的后端，如「deepseek deepseek-flash · 法规 farui · 政府网站 deepseek」。 */
   label: string;
   startedAt: string;
+  /** 代码版本；改提示词前后 label 一样，并排比较时靠它和开始时间分清是哪一次。 */
   commit: string;
   summary: RunSummary;
   scorecard: ScoreSection[];
@@ -97,9 +114,6 @@ export function buildRunFile(meta: Pick<RunFile, 'label' | 'startedAt' | 'commit
   return { ...meta, summary, scorecard: scorecard(summary, results), scenarios: [...results] };
 }
 
-const STAGE_NAME: Record<Stage, string> = { summary: '问题总结', statutes: '法规原文', conclusionStart: '结论开始输出' };
-export const STAGES: readonly Stage[] = ['summary', 'statutes', 'conclusionStart'];
-
 function scorecard(summary: RunSummary, results: readonly ScenarioResult[]): ScoreSection[] {
   const seconds = (metric: string, ms: number | null): ScoreRow => ({ metric, value: ms === null ? null : ms / 1000, unit: 's' });
   const count = (metric: string, value: number): ScoreRow => ({ metric, value });
@@ -107,18 +121,18 @@ function scorecard(summary: RunSummary, results: readonly ScenarioResult[]): Sco
   const suite: ScoreRow[] = [
     ...STAGES.flatMap((stage) => {
       const d = summary.latency[stage];
-      const name = STAGE_NAME[stage];
+      const { name } = STAGE_INFO[stage];
       return [
         seconds(`${name}耗时中位（秒）`, d.p50),
         seconds(`${name}耗时九成分位（秒）`, d.p90),
         seconds(`${name}耗时最长（秒）`, d.max),
-        hits(`${name} ${d.targetMs / 1000} 秒内的轮数`, { hit: d.withinTarget, of: d.count }),
+        hits(`${name} ${d.targetMs / 1000} 秒内的轮数`, { hit: d.withinTarget, of: d.count + d.missed }),
       ];
     }),
-    count('法条引用（条）', summary.citations.total),
-    count('核对通过的引用（条）', summary.citations.verified),
-    count('未核实的引用（条）', summary.citations.unverified),
-    count('已失效的引用（条）', summary.citations.notInForce),
+    count('法条引用（处，按版计）', summary.citations.total),
+    count('核对通过的引用（处）', summary.citations.verified),
+    count('未核实的引用（处）', summary.citations.unverified),
+    count('已失效的引用（处）', summary.citations.notInForce),
     count('写到一半中断的结论（版）', summary.citations.interrupted),
     hits('案由命中', summary.hits.caseTypes),
     hits('地域命中', summary.hits.region),
@@ -127,43 +141,48 @@ function scorecard(summary: RunSummary, results: readonly ScenarioResult[]): Sco
     hits('预期法规被结论引用', summary.hits.statutesCited),
   ];
   const perScenario = results.map((result): ScoreSection => {
-    const one = summarizeRun([result]);
+    const own = summarizeRun([result]);
     return {
       title: result.name,
       rows: [
         ...STAGES.flatMap((stage) => [
-          seconds(`${STAGE_NAME[stage]}耗时中位（秒）`, one.latency[stage].p50),
-          seconds(`${STAGE_NAME[stage]}耗时最长（秒）`, one.latency[stage].max),
+          seconds(`${STAGE_INFO[stage].name}耗时中位（秒）`, own.latency[stage].p50),
+          seconds(`${STAGE_INFO[stage].name}耗时最长（秒）`, own.latency[stage].max),
         ]),
-        count('法条引用（条）', one.citations.total),
-        count('未核实的引用（条）', one.citations.unverified),
-        count('已失效的引用（条）', one.citations.notInForce),
-        hits('案由命中', one.hits.caseTypes),
-        hits('地域命中', one.hits.region),
-        hits('追问命中', one.hits.followUps),
-        hits('预期法规查到', one.hits.statutesRetrieved),
-        hits('预期法规被结论引用', one.hits.statutesCited),
+        count('法条引用（处，按版计）', own.citations.total),
+        count('未核实的引用（处）', own.citations.unverified),
+        count('已失效的引用（处）', own.citations.notInForce),
+        hits('案由命中', own.hits.caseTypes),
+        hits('地域命中', own.hits.region),
+        hits('追问命中', own.hits.followUps),
+        hits('预期法规查到', own.hits.statutesRetrieved),
+        hits('预期法规被结论引用', own.hits.statutesCited),
       ],
     };
   });
   return [{ title: '整套', rows: suite }, ...perScenario];
 }
 
-/** 一段剧本里某一段输出各轮的耗时，没上屏的轮次不算。 */
-export function latencies(result: ScenarioResult, stage: Stage): number[] {
-  return result.rounds.flatMap((round) => {
-    const ms = round[STAGE_FIELD[stage]];
-    return ms === null ? [] : [ms];
-  });
-}
-
 function distribution(results: readonly ScenarioResult[], stage: Stage): Distribution {
-  const targetMs = TARGETS_MS[stage];
-  const sorted = results.flatMap((r) => latencies(r, stage)).toSorted((a, b) => a - b);
+  const { field, targetMs } = STAGE_INFO[stage];
+  const shown: number[] = [];
+  let missed = 0;
+  for (const { rounds } of results) {
+    rounds.forEach((round, i) => {
+      const ms = round[field];
+      if (ms !== null) shown.push(ms);
+      // 问题总结出来了才编轮次号，没有问题总结的轮次是重新查，不算没出来
+      else if (stage === 'summary') return;
+      // 之后的轮次都没让这一段上屏：这一轮的结果没有被谁取代，是没出来
+      else if (rounds.slice(i + 1).every((later) => later[field] === null)) missed += 1;
+    });
+  }
+  const sorted = shown.toSorted((a, b) => a - b);
   const rank = (p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] ?? null;
   return {
     targetMs,
     count: sorted.length,
+    missed,
     p50: rank(0.5),
     p90: rank(0.9),
     max: sorted.at(-1) ?? null,

@@ -19,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { renderReport } from '../src/eval/report.ts';
-import { buildRunFile } from '../src/eval/run.ts';
+import { buildRunFile, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
 import { createGovSearch } from '../src/gov/create.ts';
 import { createLawSearch } from '../src/law/create.ts';
 import { createLlmBackend } from '../src/llm/create.ts';
@@ -87,9 +87,12 @@ for (const [index, file] of files.entries()) {
 
 const { summary } = buildRunFile(meta, results);
 console.log('\n== 整套');
-for (const [stage, name] of [['summary', '问题总结'], ['statutes', '法规原文'], ['conclusionStart', '结论开始输出']] as const) {
+for (const stage of STAGES) {
   const d = summary.latency[stage];
-  console.log(`${name}：中位 ${s(d.p50)}，九成 ${s(d.p90)}，最长 ${s(d.max)}，${d.targetMs / 1000} 秒内 ${d.withinTarget}/${d.count} 轮`);
+  console.log(
+    `${STAGE_INFO[stage].name}：中位 ${seconds(d.p50)}，九成 ${seconds(d.p90)}，最长 ${seconds(d.max)}，` +
+      `${d.targetMs / 1000} 秒内 ${d.withinTarget}/${d.count + d.missed} 轮（没上屏 ${d.missed} 轮）`,
+  );
 }
 console.log(`法条引用 ${summary.citations.total} 处：核对通过 ${summary.citations.verified}，未核实 ${summary.citations.unverified}，已失效 ${summary.citations.notInForce}`);
 console.log(`法规检索共 ${lawCalls} 次。报告：${join(outDir, '报告.md')}`);
@@ -119,7 +122,7 @@ async function replay(segments: ReturnType<typeof parseScript>): Promise<{ obser
     },
   });
   const start = Date.now();
-  /** 跳过的空等累计多少毫秒，后面的句子跟着提前。 */
+  /** 跳过的空等累计多少毫秒，后面的转写片段跟着提前。 */
   let skipped = 0;
   for (const segment of segments) {
     const due = start + segment.atMs / speed - skipped;
@@ -140,7 +143,7 @@ async function replay(segments: ReturnType<typeof parseScript>): Promise<{ obser
 function printScenario(result: ScenarioResult, elapsedMs: number) {
   const { rounds, citations, expected } = result;
   for (const r of rounds) {
-    console.log(`  第 ${r.id} 轮：问题总结 ${s(r.summaryMs)}，法规原文 ${s(r.statutesMs)}，结论开始 ${s(r.conclusionStartMs)}`);
+    console.log(`  第 ${r.id} 轮：问题总结 ${seconds(r.summaryMs)}，法规原文 ${seconds(r.statutesMs)}，结论开始 ${seconds(r.conclusionStartMs)}`);
   }
   console.log(`  引用 ${citations.total} 处：核对通过 ${citations.verified}，未核实 ${citations.unverified}，已失效 ${citations.notInForce}`);
   if (citations.unverifiedCited.length) console.log(`  未核实：${citations.unverifiedCited.join('；')}`);
@@ -148,12 +151,8 @@ function printScenario(result: ScenarioResult, elapsedMs: number) {
   const retrieved = expected.statutes.filter((st) => st.retrieved).length;
   console.log(
     `  对照：案由 ${expected.caseTypes.hit ? '✓' : '✗'}，地域 ${expected.region.hit ? '✓' : `✗（${expected.region.shown ?? '无'}）`}，` +
-      `追问 ${followUps}/${expected.followUps.length}，法规查到 ${retrieved}/${expected.statutes.length}；用时 ${s(elapsedMs)}`,
+      `追问 ${followUps}/${expected.followUps.length}，法规查到 ${retrieved}/${expected.statutes.length}；用时 ${seconds(elapsedMs)}`,
   );
-}
-
-function s(ms: number | null): string {
-  return ms === null ? '—' : `${(ms / 1000).toFixed(1)}s`;
 }
 
 /** 当前代码版本；工作区有没提交的改动时标出来，两次结果比较时知道比的是什么。 */

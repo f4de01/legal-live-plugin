@@ -3,13 +3,11 @@
  * 副屏最后给出的问题总结、出现过的追问、法规原文和结论，与预期的对照，各轮耗时，和这一段的打分栏。
  */
 import type { ScenarioResult } from './measure.ts';
-import { STAGES, type RunFile, type Stage } from './run.ts';
+import { secondsText as seconds, STAGE_INFO, STAGES, type RunFile } from './run.ts';
 
-const STAGE_NAME: Record<Stage, string> = { summary: '问题总结和追问', statutes: '法规原文', conclusionStart: '结论开始输出' };
 const CHECK_LABEL = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' } as const;
 const FOLLOW_UP_LABEL = { hit: '✓ 系统先提出', 'lawyer-first': '△ 律师先问了', missing: '✗ 没出现' } as const;
 
-const seconds = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(1)} 秒`);
 const yes = (hit: boolean) => (hit ? '✓' : '✗');
 
 export function renderReport(run: RunFile): string {
@@ -26,21 +24,26 @@ export function renderReport(run: RunFile): string {
     '',
     '### 耗时：从连麦者那句话说完到上副屏',
     '',
-    '| 段 | 目标 | 轮数 | 中位 | 九成分位 | 最长 | 达标 |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| 段 | 目标 | 上屏轮数 | 没上屏 | 中位 | 九成分位 | 最长 | 达标 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ...STAGES.map((stage) => {
       const d = summary.latency[stage];
-      return `| ${STAGE_NAME[stage]} | ${d.targetMs / 1000} 秒 | ${d.count} | ${seconds(d.p50)} | ${seconds(d.p90)} | ${seconds(d.max)} | ${d.withinTarget}/${d.count} |`;
+      return `| ${STAGE_INFO[stage].name} | ${d.targetMs / 1000} 秒 | ${d.count} | ${d.missed} | ${seconds(d.p50)} | ${seconds(d.p90)} | ${seconds(d.max)} | ${d.withinTarget}/${d.count + d.missed} |`;
     }),
+    '',
+    '一轮从它所依据的对话里最后一句实质更新说完算起。上一轮还在做时连麦者接着说的几句并成一轮，只从最后一句算，前面几句多等的不计。',
+    '「没上屏」是出错或超时、之后也没有更新的一轮补上的，算没达标；被更新的一轮抢先上屏而丢掉的不算。中位、九成分位和最长只在上了屏的轮次里算。',
     '',
     '### 结论里的法条引用',
     '',
     `共 ${summary.citations.total} 处：核对通过 ${summary.citations.verified}，**未核实（可能虚构）${summary.citations.unverified}**，已失效 ${summary.citations.notInForce}。` +
       (summary.citations.interrupted ? `另有 ${summary.citations.interrupted} 版结论写到一半中断。` : ''),
     '',
+    '按版计：每一版写完的结论（含写到一半中断的）都算一遍，同一处引用在几版结论里出现就计几次；被新一轮取代、没写完就不再上屏的结论不算。下面按剧本列出未核实的引用，去掉重复。',
+    '',
     ...run.scenarios
       .filter((s) => s.citations.unverified > 0)
-      .map((s) => `- ${s.name}：${s.citations.unverifiedCited.join('；')}`),
+      .map((s) => `- ${s.name}：${[...new Set(s.citations.unverifiedCited)].join('；')}（共 ${s.citations.unverified} 次）`),
     '',
     '### 与剧本预期的对照',
     '',

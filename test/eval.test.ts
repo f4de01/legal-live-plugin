@@ -123,6 +123,20 @@ describe('评测：一段剧本与预期的对照', () => {
   });
 });
 
+describe('评测：只写了名称的预期法规', () => {
+  const 只写名称 = (lawName: string): ScriptExpectations => ({ ...预期, statutes: [{ lawName, article: '' }] });
+  const 查到 = (lawName: string) => [statutes(1_000, { id: 1, triggeredAt: 0 }, [{ ...劳动合同法第四十七条, lawName }])];
+
+  it('名称整个对上才算查到，不计「中华人民共和国」前缀和版本后缀', () => {
+    expect(measureScenario('甲', 查到('劳动合同法（2012年修正）'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(true);
+  });
+
+  it('只是名称里含着、或被含着的另一部法规，不算查到', () => {
+    expect(measureScenario('甲', 查到('工伤保险条例'), 只写名称('江苏省实施《工伤保险条例》办法')).expected.statutes[0]?.retrieved).toBe(false);
+    expect(measureScenario('甲', 查到('中华人民共和国劳动合同法实施条例'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(false);
+  });
+});
+
 describe('评测：一段剧本的引用核对统计', () => {
   it('写完的结论里每一处引用都计数，未核实的另外列出原文；写到一半的不重复计', () => {
     const r1 = { id: 1, triggeredAt: 0 };
@@ -224,8 +238,7 @@ describe('评测：整套汇总', () => {
       scenario('乙', [5_000, 6_000, 7_000, 8_000, 9_000, 10_000], 2),
     ]);
 
-    expect(run.latency.summary).toEqual({ targetMs: 3_000, count: 10, p50: 5_000, p90: 9_000, max: 10_000, withinTarget: 3 });
-    expect(run.latency.statutes).toEqual({ targetMs: 5_000, count: 0, p50: null, p90: null, max: null, withinTarget: 0 });
+    expect(run.latency.summary).toEqual({ targetMs: 3_000, count: 10, missed: 0, p50: 5_000, p90: 9_000, max: 10_000, withinTarget: 3 });
     expect(run.citations).toEqual({ total: 4, verified: 2, notInForce: 0, unverified: 2, interrupted: 0 });
     expect(run.hits).toEqual({
       caseTypes: { hit: 2, of: 2 },
@@ -237,10 +250,25 @@ describe('评测：整套汇总', () => {
   });
 });
 
+describe('评测：整套汇总里没上屏的轮次', () => {
+  it('出错没上屏、之后也没有更新的一轮补上的，算没达标；被更新一轮取代的不算', () => {
+    const timing = (id: number, statutesMs: number | null) => ({ id, summaryMs: 2_000, statutesMs, conclusionStartMs: null, conclusionDoneMs: null });
+    const result: ScenarioResult = {
+      ...scenario('甲', [], 0),
+      // 第 1 轮被第 2 轮取代；第 4 轮之后再没有法规原文上屏（如法律检索超时）
+      rounds: [timing(1, null), timing(2, 4_000), timing(3, 6_000), timing(4, null)],
+    };
+
+    expect(summarizeRun([result]).latency.statutes).toEqual({
+      targetMs: 5_000, count: 2, missed: 1, p50: 4_000, p90: 6_000, max: 6_000, withinTarget: 1,
+    });
+  });
+});
+
 describe('评测：两次结果并排比较', () => {
   /** 存成文件再读回来：比较读的是结果文件。 */
-  const saved = (label: string, results: ScenarioResult[]): unknown =>
-    JSON.parse(JSON.stringify(buildRunFile({ label, startedAt: '2026-11-29T08:00:00.000Z', commit: 'abc1234' }, results)));
+  const saved = (label: string, results: ScenarioResult[], commit = 'abc1234'): unknown =>
+    JSON.parse(JSON.stringify(buildRunFile({ label, startedAt: '2026-11-29T08:00:00.000Z', commit }, results)));
 
   it('整套和每段剧本的指标一行一项，两次的值并排，后一次比前一次的变化另起一列', () => {
     const before = saved('deepseek-flash', [scenario('甲', [2_000, 3_000, 4_000], 0)]);
@@ -248,12 +276,27 @@ describe('评测：两次结果并排比较', () => {
 
     const table = compareRuns(before, after);
 
-    expect(table).toContain('| 指标 | deepseek-flash | deepseek-pro | 变化 |');
-    expect(table).toContain('| 问题总结耗时中位（秒） | 3.0 | 4.0 | +1.0 |');
-    expect(table).toContain('| 未核实的引用（条） | 0 | 2 | +2 |');
+    expect(table).toContain('| 问题总结和追问耗时中位（秒） | 3.0 | 4.0 | +1.0 |');
+    expect(table).toContain('| 未核实的引用（处） | 0 | 2 | +2 |');
     expect(table).toContain('| 追问命中 | 1/2 | 1/2 | 0 |');
     // 只在后一次里有的剧本，前一次那列空着
-    expect(table).toMatch(/## 丙[\s\S]*\| 问题总结耗时中位（秒） \| — \| 1\.0 \| — \|/);
+    expect(table).toMatch(/## 丙[\s\S]*\| 问题总结和追问耗时中位（秒） \| — \| 1\.0 \| — \|/);
+  });
+
+  it('后端一样（如只改了提示词）时，列名靠代码版本分清前后', () => {
+    const table = compareRuns(saved('deepseek-flash', [], 'abc1234'), saved('deepseek-flash', [], 'def5678'));
+
+    expect(table).toMatch(/\| 指标 \| deepseek-flash（abc1234[^|]*） \| deepseek-flash（def5678[^|]*） \| 变化 \|/);
+  });
+
+  it('命中数的分母变了（如剧本改了预期）时不算变化', () => {
+    const fewer = scenario('甲', [], 0);
+    const more: ScenarioResult = {
+      ...fewer,
+      expected: { ...fewer.expected, followUps: [...fewer.expected.followUps, { expected: '有没有借条', verdict: 'hit', shown: '有借条吗？' }] },
+    };
+
+    expect(compareRuns(saved('a', [fewer]), saved('b', [more]))).toContain('| 追问命中 | 1/2 | 2/3 | — |');
   });
 
   it('不是评测结果的文件报错，不出一张空表', () => {
