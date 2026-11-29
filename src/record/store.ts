@@ -1,0 +1,122 @@
+/**
+ * 记录存储：把每一次连麦的文字记录写进本机，供律师复盘、工程师排查。只写文字，不保存音频，不上传。
+ *
+ * 按一场直播一个文件夹、每一次连麦一份 Markdown 组织：
+ *
+ *   <记录目录>/2026-11-29 20时15分/第1位 20时18分 连麦者被公司口头辞退.md
+ *
+ * 文件名里的问题总结取这一位最后一版的一句话概括，方便找到某一位连麦者的那一段。
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CallRecord, RecordEntry } from '../pipeline/types.ts';
+
+export interface RecordStore {
+  /** 这一场直播的文件夹。 */
+  dir: string;
+  /** 写下一次连麦的记录，返回写到的文件。 */
+  save(record: CallRecord): string;
+}
+
+/** liveStartedAt 是这一场直播开始的时刻（毫秒），定下文件夹名。 */
+export function createRecordStore(root: string, liveStartedAt: number): RecordStore {
+  const dir = join(root, `${day(liveStartedAt)} ${clockTime(liveStartedAt)}`);
+  let count = 0;
+  return {
+    dir,
+    save(record) {
+      count += 1;
+      mkdirSync(dir, { recursive: true });
+      const gist = lastGist(record);
+      const name = [`第${count}位`, clockTime(record.startedAt), ...(gist ? [fileSafe(gist)] : [])].join(' ');
+      const file = join(dir, `${name}.md`);
+      writeFileSync(file, renderRecord(record, count));
+      return file;
+    },
+  };
+}
+
+function lastGist(record: CallRecord): string {
+  return record.entries.findLast((e) => e.type === 'summary')?.summary.gist ?? '';
+}
+
+/** 去掉文件名里不能用的字符，截到 20 个字。 */
+function fileSafe(text: string): string {
+  return [...text.replace(/[\\/:*?"<>|\r\n\t]/g, '').trim()].slice(0, 20).join('');
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function day(at: number): string {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function clockTime(at: number): string {
+  const d = new Date(at);
+  return `${pad(d.getHours())}时${pad(d.getMinutes())}分`;
+}
+
+function seconds(at: number): string {
+  const d = new Date(at);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+const CHECK_LABEL = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' } as const;
+
+/** 一次连麦写成 Markdown：先写起止时间，再按先后列出副屏上出现过的内容和律师的动作。 */
+export function renderRecord(record: CallRecord, index: number): string {
+  const lines = [
+    `# 第${index}位连麦者`,
+    '',
+    `${day(record.startedAt)} ${seconds(record.startedAt)} 到 ${seconds(record.endedAt)}`,
+    '',
+  ];
+  for (const entry of record.entries) lines.push(...renderEntry(entry), '');
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+/** 多行的原文缩进成引用块，不让条文里的换行打乱列表。 */
+const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`);
+
+function renderEntry(entry: RecordEntry): string[] {
+  const at = `\`${seconds(entry.at)}\``;
+  switch (entry.type) {
+    case 'transcript':
+      return [`${at} **${entry.segment.speaker}**：${entry.segment.text}`];
+    case 'summary':
+      return [
+        `${at} **问题总结**（${entry.summary.caseType || '案由未定'}，地域：${entry.regionLabel}）：${entry.summary.gist}`,
+        '',
+        ...(entry.summary.facts.length ? ['已知事实：', ...entry.summary.facts.map((f) => `- ${f}`)] : ['已知事实：暂无']),
+        '',
+        ...(entry.followUps.length ? ['追问：', ...entry.followUps.map((q, i) => `${i + 1}. ${q}`)] : ['追问：暂无']),
+      ];
+    case 'statutes':
+      return [
+        `${at} **法规原文**${entry.statutes.length ? '' : '：未查到权威依据'}`,
+        ...entry.statutes.flatMap((s) => [
+          '',
+          `- ${s.lawName} ${s.article}（${s.validity}${s.level ? `，${s.level}` : ''}）`,
+          '',
+          ...quote(s.text).map((line) => `  ${line}`),
+        ]),
+      ];
+    case 'gov':
+      return [
+        `${at} **政府网站**${entry.pages.length ? '' : '：没搜到'}`,
+        ...entry.pages.flatMap((p) => ['', `- ${p.title} ${p.url}`, ...(p.snippet ? ['', `  ${p.snippet}`] : [])]),
+      ];
+    case 'conclusion':
+      return [
+        `${at} **结论**`,
+        '',
+        ...quote(entry.text),
+        '',
+        entry.citations.length ? '引用核对：' : '引用核对：结论里没有法条引用',
+        ...entry.citations.map((c) => `- ${c.cited}：${CHECK_LABEL[c.check]}`),
+      ];
+    case 'recheck':
+      return [`${at} **律师要求重新查**`];
+  }
+}

@@ -3,7 +3,7 @@ import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { LlmBackend, LlmRequest } from '../src/llm/backend.ts';
 import type { LawSearch, LawSearchRequest, Statute } from '../src/law/search.ts';
 import type { GovPage, GovSearch, GovSearchRequest } from '../src/gov/search.ts';
-import type { ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
+import type { CallRecord, ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 
 const 默认结论 = '可以主张赔偿，具体看工作年限和工资。';
 
@@ -72,6 +72,7 @@ function setup(
 ) {
   const events: ScreenEvent[] = [];
   const errors: unknown[] = [];
+  const archived: CallRecord[] = [];
   const pipeline = createPipeline({
     llm,
     law,
@@ -79,12 +80,13 @@ function setup(
     clock: fixedClock(at),
     emit: (e) => events.push(e),
     onError: (error) => errors.push(error),
+    archive: (record) => archived.push(record),
   });
   const summaries = () => events.filter((e) => e.type === 'summary');
   const statutes = () => events.filter((e) => e.type === 'statutes');
   const conclusions = () => events.filter((e) => e.type === 'conclusion');
   const govPages = () => events.filter((e) => e.type === 'gov');
-  return { pipeline, events, summaries, statutes, conclusions, govPages, errors };
+  return { pipeline, events, summaries, statutes, conclusions, govPages, errors, archived };
 }
 
 const 劳动合同法第四十七条: Statute = {
@@ -1023,5 +1025,261 @@ describe('核心管线：结论与引用核对', () => {
       { cited: '该法第四十八条', start: 结论.indexOf('该法'), check: 'unverified' },
       { cited: '中华人民共和国劳动合同法第四十七条', start: 结论.indexOf('中华人民共和国'), check: 'verified' },
     ]);
+  });
+});
+
+describe('核心管线：一次连麦', () => {
+  const 借钱 = {
+    gist: '朋友借钱不还',
+    facts: ['借出五万元'],
+    caseType: '民间借贷',
+    region: null,
+    followUps: [{ question: '有没有签书面劳动合同？', priority: 1 }],
+  };
+
+  it('切到下一位后，副屏清空，新的转写片段从全新的案情状态开始处理', async () => {
+    const { pipeline, events } = setup(scriptedLlm(辞退回答, JSON.stringify(借钱)));
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '有没有签书面劳动合同？'));
+
+    pipeline.nextCaller();
+    const switchedAt = events.length;
+    // 和上一位说的一模一样：对新的一位不是重复，照样总结
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(events[switchedAt - 1]).toEqual({ type: 'next-caller', at: 1_000 });
+    const after = events.slice(switchedAt).filter((e) => e.type === 'summary');
+    expect(after).toHaveLength(1);
+    // 上一位的地域和律师问过的问题都不带过来
+    expect(after[0]?.regionLabel).toBe('全国');
+    expect(after[0]?.followUps).toContain('有没有签书面劳动合同？');
+  });
+});
+
+describe('核心管线：一次连麦，切换时还有在途的处理', () => {
+  it('切到下一位后，上一位晚到的问题总结、法规和结论都不上屏，也不再为上一位发起检索', async () => {
+    let releaseSummary!: () => void;
+    const summaryHeld = new Promise<void>((resolve) => (releaseSummary = resolve));
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (!request.json) {
+          yield 默认结论;
+          return;
+        }
+        await summaryHeld;
+        yield 辞退回答;
+      },
+    };
+    const law = scriptedLaw([劳动合同法第四十七条]);
+    const { pipeline, events } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.nextCaller();
+    releaseSummary();
+    await pipeline.idle();
+
+    expect(events.at(-1)).toEqual({ type: 'next-caller', at: 1_000 });
+    expect(law.calls).toBe(0);
+  });
+
+  it('切到下一位时上一位的法规检索还没回来，回来后不上屏，也不写结论', async () => {
+    let releaseLaw!: () => void;
+    const lawHeld = new Promise<void>((resolve) => (releaseLaw = resolve));
+    const law: LawSearch = {
+      async search() {
+        await lawHeld;
+        return [劳动合同法第四十七条];
+      },
+    };
+    const llm = scriptedLlm(辞退回答);
+    const { pipeline, events } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.nextCaller();
+    releaseLaw();
+    await pipeline.idle();
+
+    expect(events.slice(events.findIndex((e) => e.type === 'next-caller') + 1)).toEqual([]);
+    expect(llm.requests.filter((r) => !r.json)).toHaveLength(0);
+  });
+});
+
+describe('核心管线：重新查', () => {
+  it('对副屏上的分析重新查：按同一份案情重新检索法规、重新写结论，替换掉原来的', async () => {
+    const llm = scriptedLlm(辞退回答).concluding('第一版结论', '重新查之后的结论');
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]);
+    const { pipeline, events, statutes, conclusions } = setup(llm, 1_000, law);
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+
+    pipeline.recheck();
+    await pipeline.idle();
+
+    expect(law.requests).toHaveLength(2);
+    expect(law.requests[1]).toEqual(law.requests[0]);
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第八十七条]);
+    expect(conclusions().at(-1)).toMatchObject({ text: '重新查之后的结论', done: true });
+    // 重新查不重做问题总结
+    expect(events.filter((e) => e.type === 'summary')).toHaveLength(1);
+    expect(llm.requests.filter((r) => r.json)).toHaveLength(1);
+  });
+
+  it('副屏上还没有分析时，重新查什么也不做', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条]);
+    const { pipeline, events } = setup(scriptedLlm(), 1_000, law);
+
+    pipeline.recheck();
+    await pipeline.idle();
+
+    expect(law.calls).toBe(0);
+    expect(events).toEqual([]);
+  });
+
+  it('重新查的检索出错时，副屏上原来的法规和结论保持不动', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条]);
+    const { pipeline, events, errors } = setup(scriptedLlm(辞退回答), 1_000, law);
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    const before = events.length;
+
+    pipeline.recheck();
+    await pipeline.idle();
+
+    expect(errors).toHaveLength(1);
+    expect(events.slice(before)).toEqual([]);
+  });
+});
+
+describe('核心管线：文字归档', () => {
+  const 苏州指南: GovPage = { title: '苏州市劳动仲裁办事指南', url: 'https://hrss.suzhou.gov.cn/a.html', snippet: '提交仲裁申请书。' };
+
+  it('切到下一位时，上一位的转写、追问和分析按先后写成一份记录，律师要求过的重新查也记下', async () => {
+    const llm = scriptedLlm(辞退回答).concluding('第一版结论', '重新查之后的结论');
+    const { pipeline, archived } = setup(
+      llm,
+      1_000,
+      scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]),
+      scriptedGov([苏州指南]),
+    );
+    pipeline.ingest({ speaker: '连麦者', atMs: 0, text: '我在公司', final: false });
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.recheck();
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 9_000, '有没有签书面劳动合同？'));
+
+    expect(archived).toEqual([]);
+    pipeline.nextCaller();
+
+    expect(archived).toHaveLength(1);
+    const entries = archived[0]?.entries ?? [];
+    // 临时片段和写到一半的结论不进记录
+    expect(entries.map((e) => e.type)).toEqual([
+      'transcript',
+      'summary',
+      'gov',
+      'statutes',
+      'conclusion',
+      'recheck',
+      'statutes',
+      'conclusion',
+      'transcript',
+      'summary',
+    ]);
+    expect(entries[0]).toMatchObject({ segment: { speaker: '连麦者', text: '我在公司干了三年，老板口头让我别来了。' } });
+    expect(entries[1]).toMatchObject({ followUps: ['有没有签书面劳动合同？', '公司给出的辞退理由是什么？'] });
+    expect(entries[2]).toMatchObject({ pages: [苏州指南] });
+    expect(entries[3]).toMatchObject({ statutes: [劳动合同法第四十七条] });
+    expect(entries[4]).toMatchObject({ text: '第一版结论', done: true });
+    expect(entries[7]).toMatchObject({ text: '重新查之后的结论', done: true });
+    // 律师问过之后，副屏上的追问撤下了那一条，记录里也是这样
+    expect(entries[9]).toMatchObject({ followUps: ['公司给出的辞退理由是什么？'] });
+  });
+
+  it('每一次连麦各写一份，切换之后的内容记在下一位名下', async () => {
+    const { pipeline, archived } = setup(scriptedLlm(辞退回答, 辞退回答));
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+    pipeline.nextCaller();
+    pipeline.ingest(said('连麦者', 0, '我朋友借了我五万块不还。'));
+    await pipeline.idle();
+    pipeline.nextCaller();
+
+    const said_ = archived.map((r) => r.entries.flatMap((e) => (e.type === 'transcript' ? [e.segment.text] : [])));
+    expect(said_).toEqual([['我被公司口头辞退了。'], ['我朋友借了我五万块不还。']]);
+  });
+
+  it('记录写明这一次连麦从何时开始、到何时结束', async () => {
+    let now = 10_000;
+    const archived: CallRecord[] = [];
+    const pipeline = createPipeline({
+      llm: scriptedLlm(辞退回答, 辞退回答),
+      law: scriptedLaw([], []),
+      gov: scriptedGov(),
+      clock: { now: () => now },
+      emit: () => {},
+      archive: (record) => archived.push(record),
+    });
+    now = 20_000;
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+    now = 90_000;
+    pipeline.nextCaller();
+    now = 95_000;
+    pipeline.ingest(said('连麦者', 0, '我朋友借了我五万块不还。'));
+    await pipeline.idle();
+    now = 120_000;
+    pipeline.close();
+
+    expect(archived.map(({ startedAt, endedAt }) => ({ startedAt, endedAt }))).toEqual([
+      { startedAt: 10_000, endedAt: 90_000 },
+      { startedAt: 90_000, endedAt: 120_000 },
+    ]);
+  });
+
+  it('直播结束时，最后一位的内容也归档', async () => {
+    const { pipeline, archived } = setup(scriptedLlm(辞退回答));
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+
+    pipeline.close();
+
+    expect(archived).toHaveLength(1);
+  });
+
+  it('切到下一位后，上一位晚到的结果不补进上一位的记录，也不记到下一位名下', async () => {
+    let releaseLaw!: () => void;
+    const lawHeld = new Promise<void>((resolve) => (releaseLaw = resolve));
+    const law: LawSearch = {
+      async search() {
+        await lawHeld;
+        return [劳动合同法第四十七条];
+      },
+    };
+    const { pipeline, archived } = setup(scriptedLlm(辞退回答), 1_000, law);
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.nextCaller();
+    releaseLaw();
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 0, '我朋友借了我五万块不还。'));
+    pipeline.close();
+
+    // 政府网站搜索没被拦着，切换前已经上屏；被拦着的法规检索切换后才回来
+    expect(archived.map((r) => r.entries.map((e) => e.type))).toEqual([['transcript', 'summary', 'gov'], ['transcript']]);
+  });
+
+  it('连麦者一句话都没说就切走的，不留空记录', async () => {
+    const { pipeline, archived } = setup(scriptedLlm());
+    pipeline.ingest(said('律师', 0, '下一位朋友，你好。'));
+    pipeline.nextCaller();
+    pipeline.nextCaller();
+    pipeline.close();
+
+    expect(archived).toEqual([]);
   });
 });

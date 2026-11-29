@@ -4,6 +4,7 @@
  *   npm run replay -- scenarios/劳动-口头辞退.txt [--speed 2] [--no-open] [--port 0]
  *
  * 带 --no-open 时跑完就退出；不带时副屏保持打开，等 Ctrl+C。
+ * 副屏上的「切到下一位」「重新查」照直播时一样生效；每一次连麦的文字记录写进配置里的 records.dir。
  */
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -14,6 +15,7 @@ import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
 import { createPipeline } from '../pipeline/pipeline.ts';
 import { startScreenServer } from '../screen/server.ts';
+import { createRecordStore } from '../record/store.ts';
 import { parseScript } from '../script/parse.ts';
 
 const { values, positionals } = parseArgs({
@@ -46,10 +48,20 @@ const loggedLaw: typeof law = {
   },
 };
 const gov = createGovSearch(config);
-// --port 0 让系统挑一个空闲端口，上一次回放的副屏还开着时用
-const screen = await startScreenServer(values.port === undefined ? config.screen?.port : Number(values.port));
-
 const startedAt = Date.now();
+const records = createRecordStore(config.records.dir, startedAt);
+// --port 0 让系统挑一个空闲端口，上一次回放的副屏还开着时用
+const screen = await startScreenServer(values.port === undefined ? config.screen?.port : Number(values.port), {
+  nextCaller() {
+    console.log(`[${elapsed()}s] 律师切到下一位`);
+    pipeline.nextCaller();
+  },
+  recheck() {
+    console.log(`[${elapsed()}s] 律师要求重新查`);
+    pipeline.recheck();
+  },
+});
+
 const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
 const pipeline = createPipeline({
   llm,
@@ -78,6 +90,19 @@ const pipeline = createPipeline({
     }
   },
   onError: (error) => console.error(`[${elapsed()}s] 出错，副屏保持不动：`, error instanceof Error ? error.message : error),
+  archive(record) {
+    // 记录写不进去不该打断直播，只报出来
+    try {
+      console.log(`[${elapsed()}s] 文字记录：${records.save(record)}`);
+    } catch (error) {
+      console.error(`[${elapsed()}s] 文字记录没写进去：`, error instanceof Error ? error.message : error);
+    }
+  },
+});
+// 直播结束（Ctrl+C）时，最后一位的记录也写下来
+process.once('SIGINT', () => {
+  pipeline.close();
+  process.exit(0);
 });
 
 console.log(`副屏：${screen.url}`);
@@ -93,12 +118,13 @@ for (const segment of segments) {
 }
 await pipeline.idle();
 if (values['no-open']) {
-  // 没开浏览器就是没人看副屏（智能体、冒烟检查）：发完事件就关掉退出，不留进程占着端口
+  // 没开浏览器就是没人看副屏（智能体、冒烟检查）：发完事件就归档、关掉退出，不留进程占着端口
+  pipeline.close();
   await screen.close();
   console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。`);
   process.exit(0);
 }
-console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。副屏保持打开，按 Ctrl+C 退出。`);
+console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。副屏保持打开，可以在副屏上切到下一位、重新查；按 Ctrl+C 退出并写下文字记录。`);
 
 /** 按字（不按 UTF-16 码元）截到 max 个，超出的加省略号。 */
 function short(text: string, max: number): string {

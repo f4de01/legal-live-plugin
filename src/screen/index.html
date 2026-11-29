@@ -41,19 +41,33 @@
   /* 地域标签只读：不可点、不可选中编辑 */
   .region { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 4px; background: #3a3a3a; color: #fff; font-size: 15px; pointer-events: none; user-select: none; }
   .gov-page { margin: 0 0 14px; padding: 8px 14px; border-left: 3px solid #555; }
-  .gov-page a { font-size: 18px; color: #8ab4f8; text-decoration: none; }
+  .gov-page .title { font-size: 18px; color: #ddd; }
   .gov-page .source { display: block; font-size: 13px; color: #777; margin-top: 2px; word-break: break-all; }
   .gov-page p { margin: 4px 0 0; font-size: 16px; line-height: 1.6; color: #bbb; }
   .line { margin: 0 0 10px; line-height: 1.5; }
   .line b { font-weight: normal; color: #888; margin-right: 6px; }
   .line.律师 b { color: #6aa0ff; }
   .line.连麦者 b { color: #ffb46a; }
+  /* 律师的两个动作：副屏上仅有的可操作项 */
+  .top-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; }
+  .top-bar .region-bar { margin: 0; }
+  .action { font: inherit; font-size: 15px; color: #eee; background: #2b2b2b; border: 1px solid #555; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  .action:hover { background: #3a3a3a; }
+  .action kbd { font: inherit; color: #888; margin-left: 4px; }
+  .action.sent { border-color: #3d6b45; color: #9fd3a8; }
+  .analysis-bar { margin: 28px 0 0; text-align: right; }
 </style>
 </head>
 <body>
 <main>
-  <div class="region-bar">地域<span id="region" class="region">全国</span></div>
+  <div class="top-bar">
+    <div class="region-bar">地域<span id="region" class="region">全国</span></div>
+    <button type="button" class="action" id="next-caller" data-action="next-caller" data-key="n" data-sent="已切到下一位">切到下一位<kbd>N</kbd></button>
+  </div>
   <div id="summary"><p class="empty">等待连麦者说话…</p></div>
+  <div class="analysis-bar">
+    <button type="button" class="action" id="recheck" data-action="recheck" data-key="r" data-sent="正在重新查法规和结论">重新查<kbd>R</kbd></button>
+  </div>
   <section id="statutes"></section>
   <section id="gov"></section>
   <section id="conclusion"></section>
@@ -111,13 +125,14 @@
     conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), el('p', { className: 'empty', textContent: '正在写结论…' }));
   }
 
-  /** 政府网站搜索的结果：标题链到来源，下面写来源地址和摘要。 */
+  /** 政府网站搜索的结果：标题，下面写来源地址和摘要。 */
   function renderGov({ pages }) {
     govEl.replaceChildren(
       el('h2', { textContent: '政府网站' }),
       ...(pages.length
         ? pages.map((p) => el('article', { className: 'gov-page' }, [
-            el('a', { href: p.url, target: '_blank', rel: 'noopener noreferrer', textContent: p.title }),
+            // 只写来源地址、不做成链接：直播中副屏上除律师的两个动作外没有可点的东西
+            el('span', { className: 'title', textContent: p.title }),
             el('span', { className: 'source', textContent: p.url }),
             ...(p.snippet ? [el('p', { textContent: p.snippet })] : []),
           ]))
@@ -164,6 +179,40 @@
     transcriptEl.parentElement.scrollTop = transcriptEl.parentElement.scrollHeight;
   }
 
+  /** 切到下一位：副屏回到等连麦者说话的样子。 */
+  function renderNextCaller() {
+    regionEl.textContent = '全国';
+    summaryEl.replaceChildren(el('p', { className: 'empty', textContent: '等待连麦者说话…' }));
+    statutesEl.replaceChildren();
+    govEl.replaceChildren();
+    conclusionEl.replaceChildren();
+    transcriptEl.replaceChildren();
+  }
+
+  /** 律师的两个动作：点按钮或按快捷键，交给本机服务处理；按钮上短暂写明已经发出。 */
+  const buttons = [...document.querySelectorAll('button[data-action]')];
+  async function act(button) {
+    button.blur();
+    const label = button.innerHTML;
+    try {
+      const response = await fetch('/actions/' + button.dataset.action, { method: 'POST' });
+      button.textContent = response.ok ? button.dataset.sent : '没发出去，再按一次';
+    } catch {
+      button.textContent = '没发出去，再按一次';
+    }
+    button.classList.add('sent');
+    setTimeout(() => {
+      button.innerHTML = label;
+      button.classList.remove('sent');
+    }, 1500);
+  }
+  for (const button of buttons) button.addEventListener('click', () => act(button));
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const button = buttons.find((b) => b.dataset.key === e.key.toLowerCase());
+    if (button) act(button);
+  });
+
   const events = new EventSource('/events');
   events.onmessage = (message) => {
     const event = JSON.parse(message.data);
@@ -172,6 +221,7 @@
     if (event.type === 'gov') renderGov(event);
     if (event.type === 'conclusion') renderConclusion(event);
     if (event.type === 'transcript') renderTranscript(event);
+    if (event.type === 'next-caller') renderNextCaller();
   };
 </script>
 </body>

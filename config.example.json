@@ -22,5 +22,8 @@
   },
   "screen": {
     "port": 4173
+  },
+  "records": {
+    "dir": "records"
   }
 }

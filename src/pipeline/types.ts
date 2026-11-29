@@ -33,7 +33,23 @@ export type ScreenEvent =
   | { type: 'gov'; at: number; pages: GovPage[] }
   /** 结论：生成中每来一块就发一次，text 是到目前为止的全文；生成完再发一次 done 为 true 的，带引用核对。 */
   | { type: 'conclusion'; at: number; text: string; done: false }
-  | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[] };
+  | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[] }
+  /** 律师切到下一位：副屏清空，等新的一位说话。 */
+  | { type: 'next-caller'; at: number };
+
+/** 一次连麦的文字记录：这一位在副屏上出现过的内容和律师的动作，按先后排。只有文字，没有音频。 */
+export interface CallRecord {
+  /** 时钟给出的开始和结束时刻（毫秒）：开始是上一位切走（或管线启动）的那一刻，结束是切到下一位或直播结束的那一刻。 */
+  startedAt: number;
+  endedAt: number;
+  entries: RecordEntry[];
+}
+
+/** 记录里的一条：定稿的转写片段、每一版问题总结和追问、法规原文、政府网站搜索结果、写完的结论，以及律师要求重新查。 */
+export type RecordEntry =
+  | Extract<ScreenEvent, { type: 'transcript' | 'summary' | 'statutes' | 'gov' }>
+  | Extract<ScreenEvent, { type: 'conclusion'; done: true }>
+  | { type: 'recheck'; at: number };
 
 /**
  * 结论里的一处法条引用。cited 是结论里的原文，start 是它在结论全文里的位置。check 是引用核对的结果：

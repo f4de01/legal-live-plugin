@@ -7,7 +7,7 @@ import { regionName, type Region } from '../region.ts';
 import { withRegionQuestion } from './region.ts';
 import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
-import type { CaseSummary, Clock, ScreenEvent, TranscriptSegment } from './types.ts';
+import type { CallRecord, CaseSummary, Clock, RecordEntry, ScreenEvent, TranscriptSegment } from './types.ts';
 
 export interface PipelineDeps {
   llm: LlmBackend;
@@ -17,13 +17,26 @@ export interface PipelineDeps {
   emit: (event: ScreenEvent) => void;
   /** 外部依赖出错时调用；副屏上已有的内容保持不动。 */
   onError?: (error: unknown) => void;
+  /** 一次连麦结束时（切到下一位或直播结束）收到它的文字记录；连麦者一句话没说的不给。 */
+  archive?: (record: CallRecord) => void;
 }
 
 export interface Pipeline {
   /** 喂进一段转写片段。 */
   ingest(segment: TranscriptSegment): void;
+  /** 律师切到下一位：副屏清空，之后的转写片段从全新的案情状态开始处理。一次连麦只在这里结束，系统不自行判断。 */
+  nextCaller(): void;
+  /** 律师要求重新查副屏上的分析：按同一份案情重新检索法规、重新写结论，替换掉原来的。副屏上还没有分析时什么也不做。 */
+  recheck(): void;
+  /** 直播结束：归档当前这一次连麦，之后不再处理。 */
+  close(): void;
   /** 等手上所有的处理做完。 */
   idle(): Promise<void>;
+}
+
+interface Call extends Pick<Pipeline, 'ingest' | 'recheck'> {
+  /** 结束这一次连麦，交出它的记录；连麦者没说过话时为 null。 */
+  end(): CallRecord | null;
 }
 
 /** 一轮三段式输出所依据的案情：总结时的对话、问题总结和检索词，编号越大越新。 */
@@ -34,16 +47,69 @@ interface Round {
   searchTerms: string;
 }
 
-export function createPipeline({ llm, law, gov, clock, emit, onError = console.error }: PipelineDeps): Pipeline {
+export function createPipeline(deps: PipelineDeps): Pipeline {
+  const { clock, emit, archive = () => {} } = deps;
+  /** 所有一次连麦在途的处理，切到下一位之后上一位的也算，idle 都要等。 */
+  const inFlight = new Set<Promise<void>>();
+  let call = startCall(deps, inFlight);
+  const endCall = () => {
+    const record = call.end();
+    if (record) archive(record);
+  };
+
+  return {
+    ingest: (segment) => call.ingest(segment),
+    recheck: () => call.recheck(),
+    nextCaller() {
+      endCall();
+      call = startCall(deps, inFlight);
+      emit({ type: 'next-caller', at: clock.now() });
+    },
+    close: endCall,
+    idle: async () => {
+      while (inFlight.size > 0) await Promise.all(inFlight);
+    },
+  };
+}
+
+function recordEntryOf(event: ScreenEvent): RecordEntry | null {
+  switch (event.type) {
+    case 'transcript':
+      return event.segment.final ? event : null;
+    case 'conclusion':
+      return event.done ? event : null;
+    case 'next-caller':
+      return null;
+    default:
+      return event;
+  }
+}
+
+/** 一次连麦：自己的转写和案情状态，切到下一位时整个换掉。 */
+function startCall(
+  { llm, law, gov, clock, emit, onError = console.error }: PipelineDeps,
+  inFlight: Set<Promise<void>>,
+): Call {
+  /** 切到下一位之后，这一位晚到的结果不上屏，也不再为它发起检索和结论生成。 */
+  let ended = false;
+  const startedAt = clock.now();
+  const entries: RecordEntry[] = [];
+  /** 上屏，同时记进这一位的记录；临时片段和写到一半的结论只上屏。 */
+  const put = (event: ScreenEvent) => {
+    if (ended) return;
+    emit(event);
+    const entry = recordEntryOf(event);
+    if (entry) entries.push(entry);
+  };
   const transcript: TranscriptSegment[] = [];
   let running: Promise<void> | null = null;
   let stale = false;
-  /** 在途的检索和结论生成。 */
-  const inFlight = new Set<Promise<void>>();
   /** 每次总结编一个号；法规只在比副屏上那版新时才上屏，晚到的旧结果丢掉。 */
   let summaryCount = 0;
   let shownStatutesFor = 0;
   let shownGovFor = 0;
+  /** 副屏上现在这一轮，重新查时照它再来一次。 */
+  let latest: Round | null = null;
   /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里，检索词跟着每一轮走。 */
   const asked: string[] = [];
   let region: Region | null = null;
@@ -51,7 +117,7 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
 
   function show(summary: CaseSummary, followUps: string[]) {
     shown = { summary, followUps };
-    emit({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps });
+    put({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps });
   }
 
   /** 律师问了副屏上的追问，这条就地撤下，不必等下一次总结。 */
@@ -67,11 +133,12 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
     stale = true;
     if (running) return;
     running = (async () => {
-      while (stale) {
+      while (stale && !ended) {
         stale = false;
         try {
           const heard = [...transcript];
           const result = await summarize(llm, { transcript: heard, asked: [...asked] });
+          if (ended) break;
           // 所在地说过一次就算数：模型这次没写地域时沿用上次的，改口才换
           region = result.summary.region ?? region;
           const summary = { ...result.summary, region };
@@ -80,6 +147,7 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
           // 加了这一条可能超过上限，再截一次
           show(summary, withRegionQuestion(withoutAsked(followUps, asked), summary.region).slice(0, MAX_FOLLOW_UPS));
           const round = { id: (summaryCount += 1), transcript: heard, summary, searchTerms: result.searchTerms };
+          latest = round;
           trackInFlight(searchThenConclude(round));
           trackInFlight(searchGov(round));
         } catch (error) {
@@ -88,6 +156,7 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
       }
       running = null;
     })();
+    trackInFlight(running);
   }
 
   function trackInFlight(work: Promise<void>) {
@@ -104,9 +173,9 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
       onError(error);
       return;
     }
-    if (round.id <= shownStatutesFor) return;
+    if (ended || round.id <= shownStatutesFor) return;
     shownStatutesFor = round.id;
-    emit({ type: 'statutes', at: clock.now(), statutes });
+    put({ type: 'statutes', at: clock.now(), statutes });
     await writeConclusion(round, statutes);
   }
 
@@ -116,7 +185,7 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
       const pages = await gov.search({ query: round.summary.gist, region: round.summary.region });
       if (round.id <= shownGovFor) return;
       shownGovFor = round.id;
-      emit({ type: 'gov', at: clock.now(), pages });
+      put({ type: 'gov', at: clock.now(), pages });
     } catch (error) {
       onError(error);
     }
@@ -124,15 +193,15 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
 
   /** 结论边生成边上屏；更新一轮的法规上屏之后，这一轮的结论不再上屏。 */
   async function writeConclusion(round: Round, statutes: Statute[]) {
-    const outdated = () => round.id < shownStatutesFor;
+    const outdated = () => ended || round.id < shownStatutesFor;
     try {
       let text = '';
       for await (text of conclude(llm, { ...round, statutes })) {
         if (outdated()) return;
-        emit({ type: 'conclusion', at: clock.now(), text, done: false });
+        put({ type: 'conclusion', at: clock.now(), text, done: false });
       }
       if (outdated()) return;
-      emit({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) });
+      put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) });
     } catch (error) {
       onError(error);
     }
@@ -140,17 +209,23 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
 
   return {
     ingest(segment) {
-      emit({ type: 'transcript', at: clock.now(), segment });
+      put({ type: 'transcript', at: clock.now(), segment });
       if (!segment.final) return;
       transcript.push(segment);
       if (segment.speaker === '律师') noteAsked(questionsIn(segment.text));
       else if (isSubstantive(transcript)) requestSummary();
     },
-    idle: async () => {
-      while (running || inFlight.size > 0) {
-        await running;
-        await Promise.all(inFlight);
-      }
+    recheck() {
+      if (ended || !latest) return;
+      entries.push({ type: 'recheck', at: clock.now() });
+      // 编一个新号：重新查的结果比原来那版新，原来那版还在写的结论就此不再上屏
+      trackInFlight(searchThenConclude({ ...latest, id: (summaryCount += 1) }));
+    },
+    end() {
+      if (ended) return null;
+      ended = true;
+      if (!transcript.some((segment) => segment.speaker === '连麦者')) return null;
+      return { startedAt, endedAt: clock.now(), entries };
     },
   };
 }

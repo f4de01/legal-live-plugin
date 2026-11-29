@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRecord, parseJsonObject } from './json.ts';
 
@@ -35,6 +35,10 @@ export interface Config {
   };
   screen?: {
     port?: number;
+  };
+  /** 文字记录写到哪个目录；相对路径按配置文件所在目录解析。没写时是仓库根目录的 records/。 */
+  records: {
+    dir: string;
   };
 }
 
@@ -82,6 +86,11 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
   const deepseek = isRecord(backends.deepseek) ? backends.deepseek : undefined;
   const farui = isRecord(backends.farui) ? backends.farui : undefined;
   const screen = isRecord(raw.screen) ? raw.screen : undefined;
+  const records = isRecord(raw.records) ? raw.records : undefined;
+  const recordsDir =
+    typeof records?.dir === 'string' && records.dir.trim()
+      ? resolve(dirname(path), records.dir.trim())
+      : fileURLToPath(new URL('../records/', import.meta.url));
   const str = (value: unknown) => (typeof value === 'string' ? value : '');
   const optionalStr = (value: unknown) => (typeof value === 'string' ? value : undefined);
 
@@ -100,5 +109,6 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
       },
     },
     screen: { port: typeof screen?.port === 'number' ? screen.port : undefined },
+    records: { dir: recordsDir },
   };
 }
