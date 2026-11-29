@@ -5,8 +5,11 @@ import { parseExpectations, SITUATIONS } from '../src/script/expectations.ts';
 import { parseScript } from '../src/script/parse.ts';
 
 const dir = 'scenarios';
-const scripts = readdirSync(dir).filter((name) => name.endsWith('.txt'));
-const read = (name: string): string => readFileSync(join(dir, name), 'utf8');
+const scripts = readdirSync(dir)
+  .filter((name) => name.endsWith('.txt'))
+  .map((name) => ({ name, text: readFileSync(join(dir, name), 'utf8') }));
+/** 整套剧本的预期；某一段写得不对时，在「写齐了预期」那条里点名。 */
+const allExpectations = () => scripts.map(({ name, text }) => parseExpectations(text, name));
 
 describe('剧本', () => {
   it('scenarios 目录里有 15～20 段剧本', () => {
@@ -14,23 +17,22 @@ describe('剧本', () => {
     expect(scripts.length).toBeLessThanOrEqual(20);
   });
 
-  it.each(scripts)('%s 格式正确，有连麦者说的话', (name) => {
-    const segments = parseScript(read(name), name);
+  it.each(scripts)('$name 格式正确，有连麦者说的话', ({ name, text }) => {
+    const segments = parseScript(text, name);
     expect(segments.some((s) => s.speaker === '连麦者')).toBe(true);
   });
 
-  it.each(scripts)('%s 写齐了预期', (name) => {
-    const expectations = parseExpectations(read(name), name);
-    expect(expectations.statutes.length).toBeGreaterThan(0);
+  it.each(scripts)('$name 写齐了预期', ({ name, text }) => {
+    expect(() => parseExpectations(text, name)).not.toThrow();
   });
 
   it('整套剧本覆盖至少六类案由', () => {
-    const caseTypes = new Set(scripts.flatMap((name) => parseExpectations(read(name), name).caseTypes));
+    const caseTypes = new Set(allExpectations().flatMap((e) => e.caseTypes));
     expect(caseTypes.size).toBeGreaterThanOrEqual(6);
   });
 
   it('每种情况至少出现在一段剧本里', () => {
-    const situations = new Set(scripts.flatMap((name) => parseExpectations(read(name), name).situations));
-    expect([...SITUATIONS].filter((situation) => !situations.has(situation))).toEqual([]);
+    const situations = new Set(allExpectations().flatMap((e) => e.situations));
+    expect(SITUATIONS.filter((situation) => !situations.has(situation))).toEqual([]);
   });
 });

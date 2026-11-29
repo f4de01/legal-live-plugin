@@ -15,7 +15,7 @@ export interface LawSearchRequest {
 
 /** 一条法规：名称、条号、条文原文、效力状态，都是检索接口返回的原样。 */
 export interface Statute {
-  /** 法规名称，如《中华人民共和国劳动合同法》。 */
+  /** 法规名称，不带外层书名号，可能带版本后缀，如「中华人民共和国劳动合同法（2012年修正）」。 */
   lawName: string;
   /** 条号，如「第四十七条」；接口没给时为空字符串。 */
   article: string;

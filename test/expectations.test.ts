@@ -54,6 +54,26 @@ describe('剧本预期', () => {
     expect(() => parseExpectations(text, 'a.txt')).toThrow(/劳动合同法87条/);
   });
 
+  it('案由只能用问题总结里的几种写法', () => {
+    const text = header.replace('预期案由：劳动争议', '预期案由：劳动纠纷');
+    expect(() => parseExpectations(text, 'a.txt')).toThrow(/劳动纠纷/);
+  });
+
+  it('一项只写了分隔符、没有内容时也算缺', () => {
+    const text = header.replace(/预期追问：.*/, '预期追问：；');
+    expect(() => parseExpectations(text, 'a.txt')).toThrow(/预期追问/);
+  });
+
+  it('地域只能写一个', () => {
+    const text = header.replace('预期地域：全国', '预期地域：上海市；北京市');
+    expect(() => parseExpectations(text, 'a.txt')).toThrow(/预期地域/);
+  });
+
+  it('认得「第几条之一」', () => {
+    const text = header.replace(/预期法规：.*/, '预期法规：《中华人民共和国刑法》第一百三十三条之一');
+    expect(parseExpectations(text, 'a.txt').statutes).toEqual([{ lawName: '中华人民共和国刑法', article: '第一百三十三条之一' }]);
+  });
+
   it('情况只能用约定的几种', () => {
     const text = header.replace('情况：口语化；信息不全', '情况：口语化；很难');
     expect(() => parseExpectations(text, 'a.txt')).toThrow(/很难/);
