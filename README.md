@@ -11,7 +11,7 @@ npm install
 copy config.example.json config.local.json   # macOS：cp config.example.json config.local.json
 ```
 
-在 `config.local.json` 里填好 DeepSeek 的密钥和通义法睿的阿里云 AccessKey、百炼工作空间 ID。这个文件不进仓库。通义法睿那三项（开通服务、工作空间 ID、AccessKey）用向导一步步填：在 Git Bash 里跑 `bash scripts/setup-farui.sh`，它会打开每个网页、说清楚点哪里，最后写进 `config.local.json` 并检查一遍。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源，`govSearch.backend` 选政府网站搜索源、`govSearch.domains` 列出限定的政府网站域名（DeepSeek 搜索和大模型共用 DeepSeek 的密钥）。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
+在 `config.local.json` 里填好 DeepSeek 的密钥和法睿开放平台的 API Key。这个文件不进仓库。法睿的 API Key 用向导填：在 Git Bash 里跑 `bash scripts/setup-farui.sh`，它会打开法睿站点、说清楚点哪里，隐藏输入后写进 `config.local.json` 并检查一遍。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源，`govSearch.backend` 选政府网站搜索源、`govSearch.domains` 列出限定的政府网站域名（DeepSeek 搜索和大模型共用 DeepSeek 的密钥）。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
 
 ## 命令
 
@@ -25,6 +25,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 | `npm run trigger:report -- scenarios/*.txt` | 逐句列出剧本里连麦者的每句话会不会触发重新总结和检索，只跑本机的触发规则，不调大模型 |
 | `npm run config:check` | 读一遍本机配置，跟不上当前代码时打印警告、不报错 |
+| `npm run probe:law-search [-- "检索问题"]` | 用本机配置真调一次法规检索，列出每条法规的名称、条号、时效、效力级别。会联网扣积分，结果记在 `docs/接口/通义法睿.md` |
 | `npm run probe:gov-search` | 用真实的 DeepSeek 搜索查几条带地名的实务问题，列出命中的主机名。会联网计费，结果记在 `docs/接口/DeepSeek搜索.md` |
 | `npm run tests:on-base [-- <基准>]` | 把当前的测试放到基准版本（默认 `main`）的代码上跑，列出新加却在旧代码上也通过的测试。审查用，见 `CODING_STANDARDS.md` |
 
@@ -32,7 +33,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 ## 结构
 
-- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：签名对照阿里云文档的示例（`test/acs3.test.ts`），配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
+- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
 - `src/region.ts`：地域的类型和写法，核心管线和外部接口共用。外部接口（`src/llm/`、`src/law/`、`src/gov/`）不引 `src/pipeline/`，lint 会拦。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。

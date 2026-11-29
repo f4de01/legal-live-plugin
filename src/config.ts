@@ -27,10 +27,9 @@ export interface Config {
       apiKey: string;
       baseUrl?: string;
     };
+    /** 法睿开放平台：在法睿站点「API Key」页创建的 Key。 */
     farui?: {
-      accessKeyId: string;
-      accessKeySecret: string;
-      workspaceId: string;
+      apiKey: string;
       endpoint?: string;
     };
   };
@@ -96,9 +95,7 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
         baseUrl: optionalStr(deepseek.baseUrl),
       },
       farui: farui && {
-        accessKeyId: str(farui.accessKeyId),
-        accessKeySecret: str(farui.accessKeySecret),
-        workspaceId: str(farui.workspaceId),
+        apiKey: str(farui.apiKey),
         endpoint: optionalStr(farui.endpoint),
       },
     },

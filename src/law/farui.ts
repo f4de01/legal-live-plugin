@@ -1,118 +1,75 @@
 import { randomUUID } from 'node:crypto';
 import { isRecord, parseJsonObject } from '../json.ts';
 import { regionName, regionPlaces } from '../region.ts';
-import { acs3Authorization, sha256Hex } from './acs3.ts';
 import type { LawSearch, LawSearchRequest, Statute } from './search.ts';
 
 export interface FaRuiOptions {
-  accessKeyId: string;
-  accessKeySecret: string;
-  /** 阿里云百炼的工作空间（业务空间）ID，如 ws-xxxx；法睿文档的旧示例是 llm-xxxx。 */
-  workspaceId: string;
+  /** 法睿开放平台的 API Key，原样放进 Authorization 请求头。 */
+  apiKey: string;
   endpoint?: string;
 }
 
-const ACTION = 'RunSearchLawQuery';
-const VERSION = '2024-06-28';
+const PATH = '/open/v1/law/search';
+const VERSION = '2026-10-19';
 /** 一次取几条，接口默认 10、最多 50。 */
 const PAGE_SIZE = 10;
 
 /**
- * 通义法睿的法规检索（阿里云 OpenAPI FaRui RunSearchLawQuery），用 AccessKey 按 ACS3-HMAC-SHA256 签名。
- * 字段对应、文档里的矛盾和真实调用的结果，改这个文件前先看 docs/接口/通义法睿.md。
+ * 法睿开放平台的法规检索（POST /open/v1/law/search），用 API Key 鉴权，请求和返回都是 JSON。
+ * 字段对应和真实调用的结果，改这个文件前先看 docs/接口/通义法睿.md。
  */
-export function createFaRuiLawSearch({
-  accessKeyId,
-  accessKeySecret,
-  workspaceId,
-  endpoint = 'https://farui.cn-beijing.aliyuncs.com',
-}: FaRuiOptions): LawSearch {
+export function createFaRuiLawSearch({ apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: FaRuiOptions): LawSearch {
   return {
     async search(request: LawSearchRequest) {
-      const url = new URL(`/${encodeURIComponent(workspaceId)}/farui/search/law/query`, endpoint);
-      // 法睿没有按地域筛选的参数，地名放进检索问题和关键词里；不属于当地的地方规定由核心管线筛掉
+      // 接口没有按地域筛选的参数，地名放进检索问题和关键词里；不属于当地的地方规定由核心管线筛掉
       const places = request.region ? regionPlaces(request.region) : [];
       const keywords = [...request.keywords, ...places];
       const body = JSON.stringify({
-        appId: 'farui',
-        workspaceId,
         query: request.region ? `${regionName(request.region)} ${request.query}` : request.query,
+        // 重试时服务端靠它认出是同一次检索；我们不重试，每次新编一个
+        searchId: `live-${randomUUID()}`,
         ...(keywords.length ? { queryKeywords: keywords } : {}),
         pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
       });
-      const headers = signedHeaders({ url, body, accessKeyId, accessKeySecret });
-      const response = await fetch(url, { method: 'POST', headers, body });
-      const responseText = await response.text();
-      if (!response.ok) throw new Error(`通义法睿返回 ${response.status}：${responseText.slice(0, 300)}`);
-      return parseLawResult(lastJson(responseText));
+      const response = await fetch(new URL(PATH, endpoint), {
+        method: 'POST',
+        headers: {
+          Authorization: apiKey,
+          'Content-Type': 'application/json',
+          'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+          'x-acs-version': VERSION,
+        },
+        body,
+      });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`法睿返回 ${response.status}：${text.slice(0, 300)}`);
+      return parseLawResult(parseJsonObject(text, '法睿的返回'));
     },
   };
 }
 
-function signedHeaders({
-  url,
-  body,
-  accessKeyId,
-  accessKeySecret,
-}: {
-  url: URL;
-  body: string;
-  accessKeyId: string;
-  accessKeySecret: string;
-}): Record<string, string> {
-  const headers: Record<string, string> = {
-    host: url.host,
-    'content-type': 'application/json',
-    'x-acs-action': ACTION,
-    'x-acs-version': VERSION,
-    'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-    'x-acs-signature-nonce': randomUUID(),
-    'x-acs-content-sha256': sha256Hex(body),
-  };
-  const authorization = acs3Authorization({
-    method: 'POST',
-    canonicalUri: url.pathname,
-    headers,
-    accessKeyId,
-    accessKeySecret,
-  });
-  return { ...headers, Authorization: authorization };
-}
-
-/** 文档说返回可能是 SSE，示例却是一个 JSON 对象；两种都认，SSE 取最后一个带内容的 data 行。 */
-function lastJson(text: string): Record<string, unknown> {
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{')) return parseJsonObject(trimmed, '通义法睿的返回');
-  const dataLines = trimmed
-    .split(/\r?\n/)
-    .filter((line) => line.startsWith('data:'))
-    .map((line) => line.slice('data:'.length).trim())
-    .filter((data) => data.startsWith('{'));
-  const last = dataLines.at(-1);
-  if (last === undefined) throw new Error(`通义法睿的返回认不出来：${trimmed.slice(0, 300)}`);
-  return parseJsonObject(last, '通义法睿的返回');
-}
-
-const IN_FORCE = '现行有效';
+/** 文档的示例写「有效」，筛选条件里写「现行有效」，两种都算。 */
+const IN_FORCE = new Set(['现行有效', '有效']);
 
 /** 认得出的法规照常用，缺名称或条文的那一条丢掉。 */
 function parseLawResult(raw: Record<string, unknown>): Statute[] {
-  if (raw.success === false) throw new Error(`通义法睿检索失败：${String(raw.code)} ${String(raw.message)}`);
+  if (raw.success !== true) throw new Error(`法睿检索失败：${String(raw.code)} ${String(raw.message)}`);
   const data = isRecord(raw.data) ? raw.data : {};
-  const results: unknown[] = Array.isArray(data.lawResult) ? data.lawResult : [];
-  return results.flatMap((item): Statute[] => {
+  const records: unknown[] = Array.isArray(data.records) ? data.records : [];
+  return records.flatMap((item): Statute[] => {
     const law = isRecord(item) && isRecord(item.lawDomain) ? item.lawDomain : undefined;
     const lawName = trimmed(law?.lawName);
-    const content = typeof law?.lawSourceContent === 'string' ? law.lawSourceContent : '';
+    const content = typeof law?.segmentContent === 'string' ? law.segmentContent : '';
     if (!lawName || !content.trim()) return [];
     const validity = trimmed(law?.timeliness) || '效力未知';
     return [
       {
         lawName,
-        article: trimmed(law?.lawOrder),
+        // 文档没说条号在哪个字段，示例里 lawOrder 和 lawTitle 都是「第五百八十五条」
+        article: trimmed(law?.lawOrder) || trimmed(law?.lawTitle),
         text: content,
         validity,
-        inForce: validity === IN_FORCE,
+        inForce: IN_FORCE.has(validity),
         level: levelName(law?.potencyLevel),
       },
     ];
@@ -123,10 +80,11 @@ function trimmed(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-/** potencyLevel 有时是对象，有时是 JSON 字符串；取 level1Name。 */
+/** 效力级别文档里是字符串；旧接口给过对象和 JSON 字符串（取 level1Name），都认。 */
 function levelName(value: unknown): string {
   let level = value;
   if (typeof value === 'string') {
+    if (!value.trim().startsWith('{')) return value.trim();
     try {
       level = JSON.parse(value);
     } catch {

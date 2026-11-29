@@ -8,9 +8,8 @@ export function createLawSearch(config: Config): LawSearch {
   switch (backend) {
     case 'farui': {
       const settings = config.backends.farui;
-      const missing = (['accessKeyId', 'accessKeySecret', 'workspaceId'] as const).filter((key) => !settings?.[key]);
-      if (!settings || missing.length) {
-        throw new Error(`配置文件里缺少 ${missing.map((key) => `backends.farui.${key}`).join('、')}。`);
+      if (!settings?.apiKey) {
+        throw new Error('配置文件里缺少 backends.farui.apiKey（法睿开放平台的 API Key，用 bash scripts/setup-farui.sh 填）。');
       }
       return createFaRuiLawSearch(settings);
     }
