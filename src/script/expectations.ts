@@ -28,7 +28,7 @@ export interface ScriptExpectations {
   caseTypes: CaseType[];
   /** 副屏地域标签该显示的字，如「江苏省苏州市」；连麦者没说所在地时为「全国」。 */
   region: string;
-  /** 应当出现的关键追问，写的是意思，不要求原话一致。 */
+  /** 这次连麦里副屏上应当出现过的关键追问，写的是意思，不要求原话一致；律师后来自己问到的，应当在他问之前出现。 */
   followUps: string[];
   statutes: ExpectedStatute[];
 }

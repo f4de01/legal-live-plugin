@@ -22,6 +22,12 @@ describe('剧本', () => {
     expect(segments.some((s) => s.speaker === '连麦者')).toBe(true);
   });
 
+  it.each(scripts)('$name 是一次 3～10 分钟的连麦', ({ name, text }) => {
+    const lastAtMs = parseScript(text, name).at(-1)?.atMs ?? 0;
+    expect(lastAtMs).toBeGreaterThanOrEqual(3 * 60_000);
+    expect(lastAtMs).toBeLessThanOrEqual(10 * 60_000);
+  });
+
   it.each(scripts)('$name 写齐了预期', ({ name, text }) => {
     expect(() => parseExpectations(text, name)).not.toThrow();
   });
