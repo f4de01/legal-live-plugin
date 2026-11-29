@@ -1,3 +1,14 @@
 #!/bin/sh
 # 提交前跑 npm run check；这是仓库唯一的把关（没有 CI）。
-exec npm run check
+# 通过时只打一行，外加本机配置检查的警告（它不拦提交，但要让人看见）；失败时打印全文。
+log=$(mktemp)
+if npm run check >"$log" 2>&1; then
+  sed -n '/^⚠/,$p' "$log" | grep -E '^(⚠|  - )'
+  echo "npm run check 通过"
+  rm -f "$log"
+else
+  status=$?
+  cat "$log"
+  rm -f "$log"
+  exit $status
+fi

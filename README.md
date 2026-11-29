@@ -20,8 +20,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
 | `npm run check` | 类型检查、lint、测试、冒烟检查，最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
 | `npm test` | 核心管线的测试，用替身后端和替身检索，不联网 |
-| `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网 |
-| `npm run preview:screen -- <输出.html>` | 生成一份不连事件流的副屏静态网页，三段式输出和三种引用核对结果都在里面。改副屏样式后用它看效果；截图用无头浏览器，如 `msedge --headless=new --screenshot=<png> --window-size=1600,1400 file:///<输出.html>` |
+| `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网；假法睿第一次故意出错，查回放不退出、检索指示报错后恢复 |
+| `npm run preview:screen -- <输出.html> [--scroll 像素]` | 生成一份不连事件流的副屏静态网页，三段式输出、三种引用核对结果和出错的检索指示都在里面；`--scroll` 让主区域往下滚，看吸顶的状态指示。改副屏样式后用它看效果；截图用无头浏览器，如 `msedge --headless=new --screenshot=<png> --window-size=1600,1400 file:///<输出.html>` |
 
 | `npm run trigger:report -- scenarios/*.txt` | 逐句列出剧本里连麦者的每句话会不会触发重新总结和检索，只跑本机的触发规则，不调大模型 |
 | `npm run config:check` | 读一遍本机配置，跟不上当前代码时打印警告、不报错 |

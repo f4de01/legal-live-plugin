@@ -3,19 +3,24 @@
  * 三段式输出、地域标签、政府网站搜索结果和三种引用核对结果（核对通过、已失效、未核实）都在里面，改副屏样式后打开或截图看效果。
  * 静态网页不连事件流，无头浏览器截图不会卡住。
  *
- *   npm run preview:screen -- <输出的 html 路径>
+ *   npm run preview:screen -- <输出的 html 路径> [--scroll 像素]
+ *
+ * --scroll 让主区域画完后往下滚这么多，看往下读时顶部的状态指示还在不在、挡没挡内容。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import type { GovPage } from '../src/gov/search.ts';
 import type { Statute } from '../src/law/search.ts';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
 import { DEFAULT_KEYS, describeKeyBindings } from '../src/screen/keys.ts';
 
-const output = process.argv[2];
-if (!output) {
-  console.error('用法：npm run preview:screen -- <输出的 html 路径>');
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { scroll: { type: 'string', default: '0' } } });
+const output = positionals[0];
+const scroll = Number(values.scroll);
+if (!output || !(scroll >= 0)) {
+  console.error('用法：npm run preview:screen -- <输出的 html 路径> [--scroll 像素]');
   process.exit(1);
 }
 
@@ -113,6 +118,7 @@ const standIn = `window.EventSource = class extends EventTarget {
     setTimeout(() => {
       this.dispatchEvent(new MessageEvent('keys', { data: ${JSON.stringify(JSON.stringify(describeKeyBindings(DEFAULT_KEYS)))} }));
       for (const event of ${JSON.stringify(events)}) this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }));
+      document.querySelector('main').scrollTop = ${scroll};
     });
   }
 };`;
