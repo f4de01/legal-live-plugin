@@ -573,6 +573,51 @@ describe('核心管线：地域', () => {
 });
 
 describe('核心管线：法规原文', () => {
+  it('模型在问题总结里给了检索词时，法规检索用检索词查，不用口语的一句话概括', async () => {
+    const llm = scriptedLlm(JSON.stringify({ ...辞退, searchTerms: ['违法解除劳动合同', '赔偿金'] }));
+    const law = scriptedLaw([劳动合同法第八十七条]);
+    const { pipeline, summaries } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(law.requests.map((r) => r.query)).toEqual(['违法解除劳动合同 赔偿金']);
+    // 检索词不上副屏
+    expect(summaries().at(-1)?.summary).not.toHaveProperty('searchTerms');
+  });
+
+  it.each([
+    ['没给检索词', undefined],
+    ['检索词是空字符串', '  '],
+    ['检索词是空数组', []],
+    ['检索词既不是字符串也不是字符串数组', { terms: '违法解除' }],
+  ])('%s时，法规检索退回用一句话概括去查', async (_case, searchTerms) => {
+    const llm = scriptedLlm(JSON.stringify({ ...辞退, searchTerms }));
+    const law = scriptedLaw([劳动合同法第八十七条]);
+    const { pipeline } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(law.requests.map((r) => r.query)).toEqual(['连麦者被公司口头辞退，想知道能否要赔偿']);
+  });
+
+  it('检索词是一句字符串、或数组里混着认不出的项时，认得出的照常用', async () => {
+    const llm = scriptedLlm(
+      JSON.stringify({ ...辞退, searchTerms: ' 违法解除劳动合同 赔偿金 ' }),
+      JSON.stringify({ ...辞退, searchTerms: [null, '违法解除劳动合同', 3, ' ', '赔偿金'] }),
+    );
+    const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第八十七条]);
+    const { pipeline } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '老板也没给任何理由。'));
+    await pipeline.idle();
+
+    expect(law.requests.map((r) => r.query)).toEqual(['违法解除劳动合同 赔偿金', '违法解除劳动合同 赔偿金']);
+  });
+
   it('问题总结之后，副屏收到检索返回的法规原文，条文一字不改', async () => {
     const law = scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]);
     const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 42_000, law);

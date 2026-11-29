@@ -26,11 +26,12 @@ export interface Pipeline {
   idle(): Promise<void>;
 }
 
-/** 一轮三段式输出所依据的案情：总结时的对话和问题总结，编号越大越新。 */
+/** 一轮三段式输出所依据的案情：总结时的对话、问题总结和检索词，编号越大越新。 */
 interface Round {
   id: number;
   transcript: readonly TranscriptSegment[];
   summary: CaseSummary;
+  searchTerms: string;
 }
 
 export function createPipeline({ llm, law, gov, clock, emit, onError = console.error }: PipelineDeps): Pipeline {
@@ -43,10 +44,10 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
   let summaryCount = 0;
   let shownStatutesFor = 0;
   let shownGovFor = 0;
-  /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里。 */
+  /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里，检索词跟着每一轮走。 */
   const asked: string[] = [];
   let region: Region | null = null;
-  let shown: SummaryResult | null = null;
+  let shown: Omit<SummaryResult, 'searchTerms'> | null = null;
 
   function show(summary: CaseSummary, followUps: string[]) {
     shown = { summary, followUps };
@@ -78,7 +79,7 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
           // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉；问所在地不受此限，见 withRegionQuestion。
           // 加了这一条可能超过上限，再截一次
           show(summary, withRegionQuestion(withoutAsked(followUps, asked), summary.region).slice(0, MAX_FOLLOW_UPS));
-          const round = { id: (summaryCount += 1), transcript: heard, summary };
+          const round = { id: (summaryCount += 1), transcript: heard, summary, searchTerms: result.searchTerms };
           trackInFlight(searchThenConclude(round));
           trackInFlight(searchGov(round));
         } catch (error) {
@@ -98,7 +99,7 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
   async function searchThenConclude(round: Round) {
     let statutes: Statute[];
     try {
-      statutes = await searchStatutes(law, round.summary);
+      statutes = await searchStatutes(law, round.summary, round.searchTerms);
     } catch (error) {
       onError(error);
       return;

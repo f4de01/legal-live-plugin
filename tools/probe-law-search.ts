@@ -2,8 +2,9 @@
  * 法规检索的真实接口探测：用本机配置调一次法睿，列出解析出的每条法规（名称、条号、时效、效力级别、条文开头）。
  * 会联网，扣一次检索的积分。结果记在 docs/接口/通义法睿.md。
  *
- *   npm run probe:law-search [-- "检索问题"] [--raw] [--save]
+ *   npm run probe:law-search [-- "检索词"] [--case-type 案由] [--raw] [--save]
  *
+ * --case-type 拼在检索词前面的案由，默认「劳动争议」，给空字符串就不拼
  * --raw  另外打印原始返回（长字符串截短），看真实字段长什么样
  * --save 把这次的请求体和原始返回存成 tools/fixtures/farui-law-search.json，冒烟检查的假法睿就用它。
  *        请求体里没有 API Key；存之前看一眼内容，返回里不该有账号信息
@@ -17,14 +18,20 @@ const FIXTURE = new URL('./fixtures/farui-law-search.json', import.meta.url);
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { raw: { type: 'boolean', default: false }, save: { type: 'boolean', default: false } },
+  options: {
+    raw: { type: 'boolean', default: false },
+    save: { type: 'boolean', default: false },
+    'case-type': { type: 'string', default: '劳动争议' },
+  },
 });
-const query = positionals[0] ?? '公司口头辞退员工，没有给理由，员工能要求什么赔偿';
+const query = positionals[0] ?? '违法解除劳动合同 赔偿金';
+const caseType = values['case-type'].trim();
 
 const farui = loadConfig().backends.farui;
 if (!farui?.apiKey) throw new Error('配置文件里缺少 backends.farui.apiKey，先跑 bash scripts/setup-farui.sh');
 
-const body = lawSearchBody({ query, keywords: ['劳动争议'], region: null });
+const body = lawSearchBody({ query, keywords: caseType ? [caseType] : [], region: null });
+console.log(`检索问题：${String(body.query)}`);
 const started = Date.now();
 let raw: Record<string, unknown>;
 try {

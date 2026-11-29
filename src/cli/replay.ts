@@ -1,7 +1,7 @@
 /**
  * 回放一段文字剧本：按剧本里的时间把转写片段喂进核心管线，在浏览器副屏上看结果。
  *
- *   npm run replay -- scenarios/劳动-口头辞退.txt [--speed 2] [--no-open]
+ *   npm run replay -- scenarios/劳动-口头辞退.txt [--speed 2] [--no-open] [--port 0]
  */
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,8 @@ import { loadConfig } from '../config.ts';
 import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
-import { createPipeline } from '../pipeline/pipeline.ts';import { startScreenServer } from '../screen/server.ts';
+import { createPipeline } from '../pipeline/pipeline.ts';
+import { startScreenServer } from '../screen/server.ts';
 import { parseScript } from '../script/parse.ts';
 
 const { values, positionals } = parseArgs({
@@ -18,6 +19,7 @@ const { values, positionals } = parseArgs({
   options: {
     speed: { type: 'string', default: '1' },
     'no-open': { type: 'boolean', default: false },
+    port: { type: 'string' },
   },
 });
 
@@ -31,9 +33,19 @@ if (!scriptPath || !(speed > 0)) {
 const segments = parseScript(readFileSync(scriptPath, 'utf8'), scriptPath);
 const config = loadConfig();
 const llm = createLlmBackend(config);
-const law = createLawSearch(config);
+const lawSearch = createLawSearch(config);
+let lawCalls = 0;
+// 打印每次法规检索的检索词，方便对照查到的法条；积分按次扣，结束时报总次数
+const law: typeof lawSearch = {
+  search(request) {
+    lawCalls += 1;
+    console.log(`[${elapsed()}s] 法规检索（第 ${lawCalls} 次）：${request.query}（案由：${request.keywords.join('、') || '无'}）`);
+    return lawSearch.search(request);
+  },
+};
 const gov = createGovSearch(config);
-const screen = await startScreenServer(config.screen?.port);
+// --port 0 让系统挑一个空闲端口，上一次回放的副屏还开着时用
+const screen = await startScreenServer(values.port === undefined ? config.screen?.port : Number(values.port));
 
 const startedAt = Date.now();
 const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
@@ -77,7 +89,7 @@ for (const segment of segments) {
   pipeline.ingest(segment);
 }
 await pipeline.idle();
-console.log('剧本回放完毕。副屏保持打开，按 Ctrl+C 退出。');
+console.log(`剧本回放完毕，法规检索共 ${lawCalls} 次。副屏保持打开，按 Ctrl+C 退出。`);
 
 function openBrowser(url: string) {
   const [command, args] =
