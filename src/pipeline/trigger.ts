@@ -1,7 +1,10 @@
 /**
- * 触发规则：判断一句定稿的话是不是实质更新。只在本机判断，不调用大模型，
- * 寒暄、重复和口头语因此不花一次调用。
+ * 触发规则，只在本机判断、不调用大模型，寒暄、重复和口头语因此不花一次调用：
+ * - 连麦者的一句定稿的话是不是实质更新；
+ * - 律师问了哪些问题，哪些追问已经问过。
  */
+
+import type { TranscriptSegment } from './types.ts';
 
 /** 寒暄：无论什么时候说都不算案情。 */
 const GREETINGS = [
@@ -14,17 +17,17 @@ const FILLERS = ['那个', '这个', '就是说', '就是', '然后', '呃', '�
 /** 应答：单独说时只是在听，但用来回答律师的问题时就是事实（「签合同了吗？」「对」）。 */
 const ACKS = ['嗯嗯', '嗯', '对对', '对的', '对', '是的', '是', '好的', '好', '行', '没错', '明白', '知道了', '了解', '哦', '噢'];
 
-function onlyOf(tokens: readonly string[]): RegExp {
-  const alternatives = tokens.toSorted((a, b) => b.length - a.length).join('|');
-  return new RegExp(`^(?:${alternatives})+$`);
+/** 长的写在前面，「就是说」先于「就是」匹配。 */
+function anyOf(tokens: readonly string[]): string {
+  return tokens.toSorted((a, b) => b.length - a.length).join('|');
 }
 
-const SMALL_TALK = onlyOf([...GREETINGS, ...FILLERS, ...ACKS]);
-const SMALL_TALK_EXCEPT_ACKS = onlyOf([...GREETINGS, ...FILLERS]);
-const INNER_FILLERS = new RegExp([...FILLERS].toSorted((a, b) => b.length - a.length).join('|'), 'g');
+const SMALL_TALK = new RegExp(`^(?:${anyOf([...GREETINGS, ...FILLERS, ...ACKS])})+$`);
+const SMALL_TALK_EXCEPT_ACKS = new RegExp(`^(?:${anyOf([...GREETINGS, ...FILLERS])})+$`);
+const INNER_FILLERS = new RegExp(anyOf(FILLERS), 'g');
 
 /** 去掉标点、空白和省略号，只留字。 */
-export function normalize(text: string): string {
+function normalize(text: string): string {
   return text.replace(/[\p{P}\p{S}\s]/gu, '');
 }
 
@@ -44,28 +47,27 @@ function coveredBy(text: string, earlier: string): number {
 /** 八成以上的内容先前都说过，算重复。 */
 const REPEAT_THRESHOLD = 0.8;
 
-export interface CallerLine {
-  text: string;
-  /** 律师刚问了一句、连麦者还没接话，这句就是在回答。 */
-  answering: boolean;
-  /** 连麦者在这次连麦里先前说过的定稿的话。 */
-  earlier: readonly string[];
-}
-
-/** 连麦者这句话是否带来实质更新：新事实、问题转向、改口，或是对律师提问的回答。 */
-export function isSubstantive({ text, answering, earlier }: CallerLine): boolean {
-  const words = normalize(text);
+/**
+ * 定稿转写的最后一句（连麦者说的）是否带来实质更新：新事实、问题转向、改口，或是对律师提问的回答。
+ * 律师刚问了一句、连麦者接的这句就是在回答，哪怕只是「对」。
+ */
+export function isSubstantive(transcript: readonly TranscriptSegment[]): boolean {
+  const line = transcript.at(-1);
+  if (!line) return false;
+  const before = transcript.slice(0, -1);
+  const previous = before.at(-1);
+  const words = normalize(line.text);
   if (words === '' || SMALL_TALK_EXCEPT_ACKS.test(words)) return false;
-  if (answering) return true;
+  if (previous?.speaker === '律师' && isQuestion(previous.text)) return true;
   if (SMALL_TALK.test(words)) return false;
-  const content = words.replace(INNER_FILLERS, '');
-  return coveredBy(content, earlier.map(normalize).join('\n')) < REPEAT_THRESHOLD;
+  const earlier = before.filter((s) => s.speaker === line.speaker).map((s) => normalize(s.text));
+  return coveredBy(words.replace(INNER_FILLERS, ''), earlier.join('\n')) < REPEAT_THRESHOLD;
 }
 
 const QUESTION_WORDS = /吗|呢|多少|几|什么|哪|怎么|为什么|有没有|是不是|能不能|会不会|要不要|是否/;
 
 /** 律师这句是不是在提问。转写的标点不一定可靠，所以也看疑问词。 */
-export function isQuestion(text: string): boolean {
+function isQuestion(text: string): boolean {
   return /[?？]\s*$/.test(text) || QUESTION_WORDS.test(text);
 }
 
@@ -84,7 +86,7 @@ function questionKey(question: string): string {
 /** 两种问法按相邻两字算的相似度（Dice 系数）达到一半，算同一个问题。 */
 const SAME_QUESTION_THRESHOLD = 0.5;
 
-export function sameQuestion(a: string, b: string): boolean {
+function sameQuestion(a: string, b: string): boolean {
   const x = bigrams(questionKey(a));
   const y = bigrams(questionKey(b));
   if (!x.length || !y.length) return false;

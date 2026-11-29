@@ -2,8 +2,8 @@ import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
 import { checkCitations, conclude } from './conclude.ts';
 import { searchStatutes } from './statutes.ts';
-import { summarize } from './summarize.ts';
-import { isQuestion, isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
+import { summarize, type SummaryResult } from './summarize.ts';
+import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
 import type { CaseSummary, Clock, ScreenEvent, TranscriptSegment } from './types.ts';
 
 export interface PipelineDeps {
@@ -40,7 +40,7 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
   let shownStatutesFor = 0;
   /** 案情状态：律师已经问过的问题，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里。 */
   const asked: string[] = [];
-  let shown: { summary: CaseSummary; followUps: string[] } | null = null;
+  let shown: SummaryResult | null = null;
 
   function show(summary: CaseSummary, followUps: string[]) {
     shown = { summary, followUps };
@@ -116,13 +116,9 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
     ingest(segment) {
       emit({ type: 'transcript', at: clock.now(), segment });
       if (!segment.final) return;
-      const callerSaid = transcript.filter((s) => s.speaker === '连麦者').map((s) => s.text);
-      const answering = transcript.at(-1)?.speaker === '律师' && isQuestion(transcript.at(-1)?.text ?? '');
       transcript.push(segment);
       if (segment.speaker === '律师') noteAsked(questionsIn(segment.text));
-      else if (isSubstantive({ text: segment.text, answering, earlier: callerSaid })) {
-        requestSummary();
-      }
+      else if (isSubstantive(transcript)) requestSummary();
     },
     idle: async () => {
       while (running || inFlight.size > 0) {

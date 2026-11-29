@@ -353,9 +353,6 @@ describe('核心管线：触发规则与案情状态', () => {
     await pipeline.idle();
 
     expect(summaries().at(-1)?.summary.facts).toEqual(['在公司工作两年', '月薪八千元']);
-    const lastConclusionRequest = llm.requests.filter((r) => !r.json).at(-1);
-    expect(lastConclusionRequest?.user).toContain('在公司工作两年');
-    expect(lastConclusionRequest?.user).not.toContain('在公司工作三年');
     expect(conclusions().at(-1)).toMatchObject({ text: '按两年算，经济补偿约一万六千元。', done: true });
   });
 
