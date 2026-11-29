@@ -1466,25 +1466,45 @@ describe('核心管线：出错不打断与状态指示', () => {
     expect(searchStatus(events)).toEqual(['大模型后端超时：0.03 秒没有返回', '正常']);
   });
 
-  it('结论写到一半大模型后端不再吐字，按超时处理，已写出的部分留在副屏上', async () => {
+  it('结论写到一半大模型后端不再吐字，按超时处理：已写出的部分留在副屏上，标明没写完，引用照样核对', async () => {
     const llm: LlmBackend = {
       async *stream(request) {
         if (request.json) {
           yield 辞退回答;
           return;
         }
-        yield '可以主张赔偿，';
+        yield '依照《中华人民共和国劳动合同法》第四十七条，';
         await never();
       },
     };
-    const { pipeline, events, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]), undefined, 很快超时);
+    const { pipeline, events, conclusions, archived } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]), undefined, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.close();
+
+    const text = '依照《中华人民共和国劳动合同法》第四十七条，';
+    const finished = { type: 'conclusion', at: 1_000, text, done: true, interrupted: true, citations: [
+      { cited: '《中华人民共和国劳动合同法》第四十七条', start: 2, check: 'verified', statute: 劳动合同法第四十七条 },
+    ] };
+    expect(conclusions()).toEqual([{ type: 'conclusion', at: 1_000, text, done: false }, finished]);
+    expect(searchStatus(events)).toEqual(['大模型后端超时：0.03 秒没有返回']);
+    expect(archived[0]?.entries.at(-1)).toEqual(finished);
+  });
+
+  it('结论一个字还没写出来大模型后端就出错时，不上一段空结论', async () => {
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (request.json) yield 辞退回答;
+        else throw new Error('HTTP 503');
+      },
+    };
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]));
 
     pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
     await pipeline.idle();
 
-    expect(conclusions()).toEqual([{ type: 'conclusion', at: 1_000, text: '可以主张赔偿，', done: false }]);
-    expect(searchStatus(events)).toEqual(['大模型后端超时：0.03 秒没有返回']);
-    expect(events.at(-1)?.type).toBe('status');
+    expect(conclusions()).toEqual([]);
   });
 
   it('外部依赖同步抛错也只记一次出错，不让核心程序退出', async () => {

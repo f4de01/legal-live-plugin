@@ -6,8 +6,8 @@ import { searchStatutes } from './statutes.ts';
 import { regionName, type Region } from '../region.ts';
 import { withRegionQuestion } from './region.ts';
 import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
-import { createSearchStatus, type Dependency, type SearchStatus } from './status.ts';
-import { DEFAULT_TIMEOUTS_MS, timedGov, timedLaw, timedLlm } from './timeout.ts';
+import { createSearchStatus, type SearchStatus } from './status.ts';
+import { DEFAULT_TIMEOUTS_MS, timedGov, timedLaw, timedLlm, type Dependency } from './timeout.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
 import type { CallRecord, CaseSummary, Clock, RecordEntry, ScreenEvent, TranscriptSegment } from './types.ts';
 
@@ -238,6 +238,10 @@ function startCall(
     } catch (error) {
       status.failed('大模型后端', error);
       onError(error);
+      // 已写出的部分留在副屏上，但标明没写完、引用照样核对，不让它看着像还在写、引用没人核过
+      if (text && !outdated()) {
+        put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes), interrupted: true });
+      }
       return;
     }
     if (outdated()) return;

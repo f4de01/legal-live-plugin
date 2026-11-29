@@ -123,7 +123,13 @@ function renderConclusion(event) {
         ...('statute' in c ? [el('q', { textContent: c.statute.text })] : []),
       ])))
     : el('p', { className: 'empty', textContent: '结论里没有法条引用' });
-  conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), body, el('h2', { textContent: '引用核对' }), checks);
+  conclusionEl.replaceChildren(
+    el('h2', { textContent: '结论' }),
+    body,
+    ...(event.interrupted ? [el('p', { className: 'interrupted', textContent: '没写完：大模型后端中途出错，原因见顶部检索指示' })] : []),
+    el('h2', { textContent: '引用核对' }),
+    checks,
+  );
 }
 
 /** @param {EventOf<'transcript'>} event */

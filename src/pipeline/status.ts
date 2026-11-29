@@ -1,8 +1,5 @@
-import { TimeoutError } from './timeout.ts';
+import { TimeoutError, type Dependency } from './timeout.ts';
 import type { Clock, ScreenEvent } from './types.ts';
-
-/** 检索指示管着的外部依赖。 */
-export type Dependency = '大模型后端' | '法律检索' | '政府网站搜索';
 
 export interface SearchStatus {
   /** 这个依赖刚成功做完一次。 */

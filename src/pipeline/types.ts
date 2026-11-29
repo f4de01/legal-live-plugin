@@ -31,9 +31,12 @@ export type ScreenEvent =
   | { type: 'statutes'; at: number; statutes: Statute[] }
   /** 政府网站搜索的结果，副屏排在法规原文之后。pages 为空表示没搜到。 */
   | { type: 'gov'; at: number; pages: GovPage[] }
-  /** 结论：生成中每来一块就发一次，text 是到目前为止的全文；生成完再发一次 done 为 true 的，带引用核对。 */
+  /**
+   * 结论：生成中每来一块就发一次，text 是到目前为止的全文；生成完再发一次 done 为 true 的，带引用核对。
+   * 写到一半大模型后端出错或超时的，也发 done 为 true 的，带 interrupted，核对已写出的部分。
+   */
   | { type: 'conclusion'; at: number; text: string; done: false }
-  | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[] }
+  | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[]; interrupted?: true }
   /** 律师切到下一位：副屏清空，等新的一位说话。 */
   | { type: 'next-caller'; at: number }
   /**

@@ -1,7 +1,9 @@
 import type { GovSearch } from '../gov/search.ts';
 import type { LawSearch } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
-import type { Dependency } from './status.ts';
+
+/** 检索指示管着的外部依赖。 */
+export type Dependency = '大模型后端' | '法律检索' | '政府网站搜索';
 
 /**
  * 每个外部依赖等多久算超时（毫秒）。大模型后端按流式输出的每一块算：一块到下一块之间等这么久。
@@ -53,7 +55,7 @@ export function timedLlm(llm: LlmBackend, ms: number): LlmBackend {
           yield next.value;
         }
       } finally {
-        // 超时或不再要时让后端停下；不等它停完，它可能正卡着
+        // 不再要时告诉后端可以收尾；不等它，它可能正卡着。卡着的那次请求停不下来，只是不再有人等它的结果
         if (!finished) chunks.return?.().catch(() => {});
       }
     },
