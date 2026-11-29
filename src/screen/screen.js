@@ -137,7 +137,21 @@ function renderTranscript({ segment }) {
   if (pane) pane.scrollTop = pane.scrollHeight;
 }
 
-/** 切到下一位：副屏回到等连麦者说话的样子。 */
+/** @type {Record<EventOf<'status'>['stage'], HTMLElement>} */
+const indicators = { capture: byId('status-capture'), recognition: byId('status-recognition'), search: byId('status-search') };
+
+/**
+ * 状态指示变色、写原因；副屏上别的内容一概不动。
+ * @param {EventOf<'status'>} event
+ */
+function renderStatus(event) {
+  const indicator = indicators[event.stage];
+  indicator.className = `indicator ${event.ok ? 'ok' : 'error'}`;
+  const state = indicator.querySelector('.state');
+  if (state) state.textContent = event.ok ? '正常' : event.reason;
+}
+
+/** 切到下一位：副屏回到等连麦者说话的样子。状态指示不动。 */
 function renderNextCaller() {
   regionEl.textContent = '全国';
   summaryEl.replaceChildren(el('p', { className: 'empty', textContent: '等待连麦者说话…' }));
@@ -205,4 +219,5 @@ events.addEventListener('message', (message) => {
   if (event.type === 'conclusion') renderConclusion(event);
   if (event.type === 'transcript') renderTranscript(event);
   if (event.type === 'next-caller') renderNextCaller();
+  if (event.type === 'status') renderStatus(event);
 });

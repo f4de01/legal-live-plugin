@@ -83,6 +83,9 @@ const pipeline = createPipeline({
       const lines = event.statutes.map((s) => `${s.lawName}${s.article}（${s.validity}）`);
       console.log(`[${elapsed()}s] 副屏更新法规原文：${lines.length ? lines.join('；') : '未查到权威依据'}`);
     }
+    if (event.type === 'status') {
+      console.log(`[${elapsed()}s] 检索指示：${event.ok ? '恢复正常' : event.reason}`);
+    }
     if (event.type === 'conclusion' && event.done) {
       const label = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' };
       const checks = event.citations.map((c) => `${c.cited}（${label[c.check]}）`);

@@ -208,3 +208,33 @@ describe('配置页', () => {
     }
   });
 });
+
+describe('副屏服务：状态指示', () => {
+  it('切到下一位不清掉状态指示：后连上的副屏先收到每个环节当前的状态，再收到这一位的内容', async () => {
+    const screen = await startScreenServer(0);
+    const controller = new AbortController();
+    try {
+      screen.publish({ type: 'status', at: 1, stage: 'search', ok: false, reason: '法律检索出错：HTTP 500' });
+      screen.publish({ type: 'transcript', at: 2, segment: { speaker: '连麦者', atMs: 0, text: '我被辞退了。', final: true } });
+      screen.publish({ type: 'next-caller', at: 3 });
+      screen.publish({ type: 'status', at: 4, stage: 'search', ok: true });
+      screen.publish({ type: 'status', at: 5, stage: 'search', ok: false, reason: '政府网站搜索出错：HTTP 502' });
+
+      const response = await fetch(new URL('events', screen.url), { signal: controller.signal });
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let received = '';
+      // 只看管线的事件（不带 event: 的），快捷键绑定的 keys 事件不算
+      const messages = () => received.split('\n\n').filter((block) => block.startsWith('data: ')).map((block): unknown => JSON.parse(block.slice(6)));
+      while (messages().length < 2) received += decoder.decode((await reader.read()).value, { stream: true });
+
+      expect(messages()).toEqual([
+        { type: 'status', at: 5, stage: 'search', ok: false, reason: '政府网站搜索出错：HTTP 502' },
+        { type: 'next-caller', at: 3 },
+      ]);
+    } finally {
+      controller.abort();
+      await screen.close();
+    }
+  });
+});

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { ScreenEvent } from '../pipeline/types.ts';
+import type { ScreenEvent, Stage } from '../pipeline/types.ts';
 import { parseJsonObject } from '../json.ts';
 import { DEFAULT_KEYS, describeKeyBindings, parseKeyBindings, readKeyBindings, writeKeyBindings, type KeyBindings } from './keys.ts';
 
@@ -42,6 +42,8 @@ export interface ScreenOptions {
 
 export async function startScreenServer(port = 4173, actions?: LawyerActions, options: ScreenOptions = {}): Promise<ScreenServer> {
   const history: ScreenEvent[] = [];
+  /** 每个环节最新的状态指示：反映外部依赖本身，不随切到下一位清掉，后连上的副屏先收到它们。 */
+  const statuses = new Map<Stage, ScreenEvent>();
   let keys: KeyBindings = options.keysFile ? readKeyBindings(options.keysFile) : { ...DEFAULT_KEYS };
   const viewers = new Set<ServerResponse>();
   let onFirstViewer: () => void = () => {};
@@ -59,7 +61,7 @@ export async function startScreenServer(port = 4173, actions?: LawyerActions, op
         Connection: 'keep-alive',
       });
       sendKeys(res);
-      for (const event of history) send(res, event);
+      for (const event of [...statuses.values(), ...history]) send(res, event);
       viewers.add(res);
       req.on('close', () => viewers.delete(res));
       onFirstViewer();
@@ -156,7 +158,8 @@ export async function startScreenServer(port = 4173, actions?: LawyerActions, op
     publish(event) {
       // 切到下一位之后，后连上的浏览器不必再看上一位的内容，事件也不在内存里越攒越多
       if (event.type === 'next-caller') history.length = 0;
-      history.push(event);
+      if (event.type === 'status') statuses.set(event.stage, event);
+      else history.push(event);
       for (const res of viewers) send(res, event);
     },
     firstViewer: (timeoutMs) =>
