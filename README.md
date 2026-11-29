@@ -18,6 +18,9 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | 命令 | 做什么 |
 | --- | --- |
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
+| `npm run listen -- --caller 连麦者.wav --lawyer 律师.wav [--out 识别结果.txt]` | 两路录音按真实速度进本机语音识别，转写送进核心管线，副屏和回放一样；结束时打印识别延迟和处理器占用。要先 `npm run asr:models` 并在配置里加 `asr`，见 `docs/语音识别.md` |
+| `npm run asr:models` | 下载语音识别的两个模型到 `models/`（不进仓库），已有的跳过 |
+| `npm run asr:score -- <剧本> <识别结果>` | 对照剧本给识别结果打分：分说话人的错字率，热词表里法律术语认对几次 |
 | `npm run check` | 类型检查、lint、测试、冒烟检查，最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
 | `npm test` | 核心管线的测试，用替身后端和替身检索，不联网 |
 | `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网；假法睿第一次故意出错，查回放不退出、检索指示报错后恢复 |
@@ -33,7 +36,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 ## 结构
 
-- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。外部依赖出错或超时（`timeout.ts`，默认各 15 秒，大模型按流式的每一块算）时副屏已有的内容不动，只有检索的状态指示变红写明原因，下一次调用成功就恢复（`status.ts`）；采集和识别的指示等对应模块接入后由它们报，现在显示「未接入」。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
+- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。外部依赖出错或超时（`timeout.ts`，默认各 15 秒，大模型按流式的每一块算）时副屏已有的内容不动，只有检索的状态指示变红写明原因，下一次调用成功就恢复（`status.ts`）；识别的指示由 `npm run listen` 报（定稿模型出错时变红，这一句改用流式的字），采集的指示等采集模块接入后由它报，现在显示「未接入」。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
 - `src/region.ts`：地域的类型和写法，核心管线和外部接口共用。外部接口（`src/llm/`、`src/law/`、`src/gov/`）不引 `src/pipeline/`，lint 会拦。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。
@@ -41,5 +44,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 - `src/screen/`：副屏网页和本机服务，只负责把事件画出来，并把律师的两个动作（切到下一位、重新查）交给核心管线。两个动作的快捷键默认是 N 和 R，在配置页 `/settings`（回放时会打印地址）里改，存在配置文件旁边的 `keybindings.local.json`，不进仓库；副屏不用刷新就按新键生效（`keys.ts`）。网页的脚本是浏览器里的 ES 模块（`screen.js`、`settings.js`，按键写法规则在两边和 `keys.ts` 共用的 `key-rules.js`），开了 `// @ts-check`，tsc 和 eslint 都查；副屏收的事件按核心管线的 `ScreenEvent` 做类型检查。`test/screen.test.ts` 查网页用到的脚本本机服务都提供、除这两个按钮外没有别的可操作项，以及本机服务只收副屏网页自己发来的动作。
 - `src/script/`：剧本解析。
 - `src/record/`：文字记录，把每一次连麦写成本机的一份 Markdown，一场直播一个文件夹。
+- `src/asr/`：本机语音识别（sherpa-onnx）。`recognizer.ts` 每路一个识别流，流式出临时片段、一句说完用非流式模型定稿；`hotwords.ts` 读热词表 `asr/热词-法律术语.txt` 并按模型词表分词；`score.ts` 打分。识别输出不确定，不进核心管线的测试，质量用录音打分，见 `docs/语音识别.md`、`docs/接口/sherpa-onnx.md`。
+- `src/cli/session.ts`：回放和录音识别共用的接线（配置、各后端、副屏、核心管线、文字记录、打印）。`src/cli/listen.ts`：录音进识别的命令。
 - `src/cli/replay.ts`：回放命令。副屏上的「切到下一位」「重新查」在回放时照样生效，文字记录写进配置的 `records.dir`（默认仓库根目录的 `records/`，不进仓库）。
 - `tools/smoke.ts`：冒烟检查，假法睿和假 DeepSeek 搜索回放 `tools/fixtures/` 里录的真实返回。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。`tools/probe-gov-search.ts`：政府网站搜索的真实接口探测。`tools/config-check.ts`：本机配置检查。
