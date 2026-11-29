@@ -260,25 +260,31 @@ ENV_FILE=$(mktemp)
 chmod 600 "$ENV_FILE"
 trap 'rm -f "$ENV_FILE"' EXIT
 
-TOTAL_STAGES=4
+TOTAL_STAGES=5
 
 banner "通义法睿接入：开通服务、取工作空间 ID 和 AccessKey，写进本机配置"
 
 prefill_from_config
 
-stage "开通通义法睿（按量后付费）"
-say "法规检索接口要先开通法睿的按量后付费服务。只开通不调用不收费，法规检索每次 0.3 元。"
+stage "开通阿里云百炼"
+say "法睿要绑定到百炼的一个业务空间上，所以先开通百炼。"
+open_url "https://bailian.console.aliyun.com/"
+step "用阿里云主账号登录；首次进入时阅读并同意协议，会自动开通百炼，并建好「默认业务空间」。"
+step "在控制台首页把地域选成「华北2（北京）」，要和法睿的服务地址一致。"
+note "已经开通过的直接继续。刚开通的，等一两分钟再做下一步，法睿开通页才列得出这个业务空间。"
+pause "百炼开通好了按回车继续"
+
+stage "开通通义法睿（按量后付费），绑定业务空间"
+say "法规检索接口要先开通法睿的按量后付费服务，开通时要选一个百炼业务空间。只开通不调用不收费，法规检索每次 0.3 元。"
 open_url "https://common-buy.aliyun.com/?commodityCode=sfm_farui_public_cn"
-step "用阿里云主账号登录。"
-step "在打开的购买页上勾选服务协议，点「立即开通」。"
-note "已经开通过的，页面会提示已开通，直接继续。"
+step "在「业务空间」下拉框里选刚才的业务空间（如「默认业务空间」），再点右下角「立即创建」。"
+warn "下拉框是空的、页面底部报「something fail」时：刷新页面再试；还不行就点「复制 requestId」，到右上角「工单」找阿里云。"
+note "没选业务空间之前「立即创建」是灰的；没开通成功的话，后面调用会报 403 Auth.AccessDenied.WorkSpace。"
 pause "开通好了按回车继续"
 
 stage "百炼工作空间 ID"
-say "法睿的请求路径里要带阿里云百炼的工作空间 ID。"
+say "法睿的请求路径里要带开通时选的那个业务空间的 ID。"
 open_url "https://bailian.console.aliyun.com/"
-step "首次进入百炼时，阅读并同意协议，会自动开通百炼。"
-step "在控制台首页把地域选成「华北2（北京）」，要和法睿的服务地址一致。"
 step "点页面右上角的图标，在弹出的对话框里复制业务空间 ID；或在「业务空间管理」页的「业务空间ID」一列复制。"
 note "现在的业务空间 ID 形如 ws-xxxx；法睿文档里的旧示例是 llm-xxxx，两种都认。"
 note "找不到时看官方说明：https://help.aliyun.com/document_detail/611472.htm"
