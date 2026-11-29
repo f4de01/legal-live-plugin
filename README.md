@@ -11,7 +11,7 @@ npm install
 copy config.example.json config.local.json   # macOS：cp config.example.json config.local.json
 ```
 
-在 `config.local.json` 里填好 DeepSeek 的密钥和通义法睿的阿里云 AccessKey、百炼工作空间 ID。这个文件不进仓库。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源，`govSearch.backend` 选政府网站搜索源、`govSearch.domains` 列出限定的政府网站域名（DeepSeek 搜索和大模型共用 DeepSeek 的密钥）。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
+在 `config.local.json` 里填好 DeepSeek 的密钥和通义法睿的阿里云 AccessKey、百炼工作空间 ID。这个文件不进仓库。通义法睿那三项（开通服务、工作空间 ID、AccessKey）用向导一步步填：在 Git Bash 里跑 `bash scripts/setup-farui.sh`，它会打开每个网页、说清楚点哪里，最后写进 `config.local.json` 并检查一遍。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源，`govSearch.backend` 选政府网站搜索源、`govSearch.domains` 列出限定的政府网站域名（DeepSeek 搜索和大模型共用 DeepSeek 的密钥）。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
 
 ## 命令
 

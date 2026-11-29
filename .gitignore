@@ -1,3 +1,5 @@
 node_modules/
 # 本机配置文件含密钥，不进仓库；示例见 config.example.json
 config.local.json
+# scripts/setup-farui.sh 写配置前的备份，同样含密钥
+config.local.json.bak
