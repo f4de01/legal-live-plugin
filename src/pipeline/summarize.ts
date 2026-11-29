@@ -6,6 +6,8 @@ import type { CaseSummary, TranscriptSegment } from './types.ts';
 export interface SummaryResult {
   summary: CaseSummary;
   followUps: string[];
+  /** 法规检索用的检索词，空格隔开；模型没给或认不出时就是 gist。不上副屏。 */
+  searchTerms: string;
 }
 
 const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和连麦者的对话转写，可能有错字和口语，以及律师已经问过的问题。
@@ -14,6 +16,7 @@ const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和
 - facts：连麦者已经说出的关键事实（金额、时间、当事人关系、已有证据等），字符串数组，只写对话里出现过的，不要推测。连麦者改口的，以改口后的说法为准，不要保留作废的说法；连麦者回答律师提问时说的「对」「没有」等，结合律师的问题写成完整的事实。换了问题时，只写和最新问题有关的事实。
 - caseType：案由分类，如"劳动争议""婚姻家事""民间借贷""交通事故""房屋租赁""房屋买卖""消费维权"，都不合适时写最接近的案由。
 - region：连麦者所在地，{"province": 省级行政区全称, "city": 地级市全称}，如 {"province": "江苏省", "city": "苏州市"}；直辖市两项都写同一个名称，如 {"province": "上海市", "city": "上海市"}。可以是连麦者自己说的，也可以是回答律师询问时说的；改口的以最新说法为准。只知道省份时 city 写空字符串。对话里没说过所在地时写 null，不要根据口音、方言或案情推测。
+- searchTerms：拿去法规库检索的检索词，字符串数组，两到四个。用法条原文里的说法写法律概念，不写口语，如连麦者说「老板口头让我明天别来了，能要什么赔偿」，写 ["用人单位违法解除劳动合同", "经济补偿", "二倍", "赔偿金"]。不写地名，不写案由。
 - followUps：律师接下来该追问的问题，最多三条。只问在该案由下会影响结论的关键事实，不要问律师已经问过的、或连麦者已经回答过的，也不要问所在地。每条是 {"question": 问题, "priority": 重要性名次}，priority 为 1 表示最重要。
 只输出 JSON，不要其他文字。`;
 
@@ -55,12 +58,24 @@ function readFollowUp(item: unknown, index: number) {
   };
 }
 
+/** 检索词可能是数组，也可能是一句空格隔开的字符串；数组里认不出的项丢掉。 */
+function readSearchTerms(value: unknown): string {
+  const terms: unknown[] = Array.isArray(value) ? value : [value];
+  return terms
+    .filter((term) => typeof term === 'string')
+    .map((term) => term.trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
 function parseSummary(answer: string): SummaryResult {
   const raw = parseJsonObject(answer, '模型的回答');
   const followUps: unknown[] = Array.isArray(raw.followUps) ? raw.followUps : [];
+  const gist = String(raw.gist ?? '');
   return {
+    searchTerms: readSearchTerms(raw.searchTerms) || gist,
     summary: {
-      gist: String(raw.gist ?? ''),
+      gist,
       facts: Array.isArray(raw.facts) ? raw.facts.map(String) : [],
       caseType: String(raw.caseType ?? ''),
       region: readRegion(raw.region),

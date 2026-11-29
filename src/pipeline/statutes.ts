@@ -11,13 +11,13 @@ function authorityRank(statute: Statute): number {
 }
 
 /**
- * 根据问题总结生成检索请求，返回的法规原样交给副屏。
+ * 用检索词和问题总结里的案由、地域生成检索请求，返回的法规原样交给副屏。
  * 地方规定只留连麦者所在地的；没识别出地域时只留全国性规定。
  * 排序：现行有效的在前；同为现行或同为失效的，按权威来源的顺序；再相同的保持检索接口给的顺序。
  */
-export async function searchStatutes(law: LawSearch, summary: CaseSummary): Promise<Statute[]> {
+export async function searchStatutes(law: LawSearch, summary: CaseSummary, searchTerms: string): Promise<Statute[]> {
   const statutes = await law.search({
-    query: summary.gist,
+    query: searchTerms,
     keywords: summary.caseType ? [summary.caseType] : [],
     region: summary.region,
   });
