@@ -1,10 +1,11 @@
 /**
  * 法规检索的真实接口探测：用本机配置调法睿。会联网，每次检索扣 10 积分。结果记在 docs/接口/通义法睿.md。
  *
- *   npm run probe:law-search [-- "检索词" ["检索词" …]] [--raw] [--save]
+ *   npm run probe:law-search [-- "检索词" ["检索词" …]] [--province 江苏省 [--city 苏州市]] [--raw] [--save]
  *
  * 给一组检索词：列出解析出的每条法规（名称、条号、时效、效力级别、条文开头）。
- * 给几组检索词：依次检索，每组一行，只列副屏会上屏的（没识别出地域时筛掉地方规定），用来比较检索词。
+ * 给几组检索词：依次检索，每组一行，只列副屏会上屏的（按地域筛掉不属于当地的地方规定），用来比较检索词。
+ * --province / --city 按这个地域检索，和管线识别出地域后一样；不给时按「全国」。直辖市只给 --province 上海市。
  *   同一检索问题前后两次结果可能不同，比较时同一组可以写两遍。检索问题和管线一样不另拼案由，要比较拼案由的效果就写进检索词里。
  *
  * --raw  另外打印原始返回（长字符串截短），看真实字段长什么样；只能给一组检索词
@@ -16,6 +17,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { lawSearchBody, parseLawResult, postLawSearch } from '../src/law/farui.ts';
 import { appliesIn } from '../src/pipeline/region.ts';
+import type { Region } from '../src/region.ts';
 
 const FIXTURE = new URL('./fixtures/farui-law-search.json', import.meta.url);
 
@@ -24,8 +26,11 @@ const { values, positionals } = parseArgs({
   options: {
     raw: { type: 'boolean', default: false },
     save: { type: 'boolean', default: false },
+    province: { type: 'string' },
+    city: { type: 'string' },
   },
 });
+const region: Region | null = values.province ? { province: values.province, city: values.city ?? '' } : null;
 const queries = positionals.length ? positionals : ['违法解除劳动合同 赔偿金'];
 if (queries.length > 1 && (values.raw || values.save)) {
   console.error('--raw 和 --save 只能配一组检索词');
@@ -36,7 +41,7 @@ const farui = loadConfig().backends.farui;
 if (!farui?.apiKey) throw new Error('配置文件里缺少 backends.farui.apiKey，先跑 bash scripts/setup-farui.sh');
 
 for (const query of queries) {
-  const body = lawSearchBody({ query, region: null });
+  const body = lawSearchBody({ query, region });
   const started = Date.now();
   let raw: Record<string, unknown>;
   try {
@@ -68,7 +73,7 @@ for (const query of queries) {
   }
 
   if (queries.length > 1) {
-    const shown = statutes.filter((s) => appliesIn(s, null)).map((s) => `${s.lawName}${s.article}${s.inForce ? '' : `（${s.validity}）`}`);
+    const shown = statutes.filter((s) => appliesIn(s, region)).map((s) => `${s.lawName}${s.article}${s.inForce ? '' : `（${s.validity}）`}`);
     console.log(`「${String(body.query)}」${elapsed} 毫秒，解析出 ${statutes.length} 条，上屏 ${shown.length} 条：${shown.join('；') || '无'}`);
     continue;
   }
