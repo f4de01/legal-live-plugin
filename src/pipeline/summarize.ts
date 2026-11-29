@@ -15,7 +15,7 @@ const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和
 - followUps：律师接下来该追问的问题，最多三条。只问在该案由下会影响结论的关键事实，不要问律师已经问过的、或连麦者已经回答过的。每条是 {"question": 问题, "priority": 重要性名次}，priority 为 1 表示最重要。
 只输出 JSON，不要其他文字。`;
 
-function renderTranscript(segments: readonly TranscriptSegment[]): string {
+export function renderTranscript(segments: readonly TranscriptSegment[]): string {
   return segments.map((s) => `${s.speaker}：${s.text}`).join('\n');
 }
 

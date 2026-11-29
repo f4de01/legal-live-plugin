@@ -1,6 +1,6 @@
 /**
  * 冒烟检查：用本机假冒的 DeepSeek 和通义法睿接口跑一遍真实的回放命令，
- * 等副屏事件流里出现问题总结和法规原文就算通过。不联网、不花钱，npm run check 里也跑。
+ * 等副屏事件流里依次出现问题总结、法规原文和写完的结论就算通过。不联网、不花钱，npm run check 里也跑。
  * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、
  * 配置读取、副屏服务、回放命令本身。
  *
@@ -19,6 +19,9 @@ const SCRIPT = 'scenarios/劳动-口头辞退.txt';
 const WORKSPACE = 'llm-smoke';
 // 条文里带全角空格和换行，验证原样上屏
 const LAW_TEXT = '第四十七条　经济补偿按劳动者在本单位工作的年限，\n每满一年支付一个月工资的标准向劳动者支付。';
+
+/** 假冒的结论：一条引用在检索结果里，一条不在。 */
+const CONCLUSION = '能要赔偿。依照《中华人民共和国劳动合同法》第四十七条计算经济补偿；《中华人民共和国劳动法》第二十八条另有规定。';
 
 /** 假冒的通义法睿：一条已失效的排在前，一条现行有效的排在后，效力级别一条是对象一条是 JSON 字符串。 */
 const lawRequests: { path: string; headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
@@ -71,8 +74,10 @@ const fakeApis = createServer((req, res) => {
       answerLawSearch(req.url, req.headers, body, res);
       return;
     }
-    requests.push(parseJsonObject(body, "回放命令发来的请求"));
-    const answer = JSON.stringify({
+    const request = parseJsonObject(body, '回放命令发来的请求');
+    requests.push(request);
+    // 不要 JSON 的是结论请求
+    const answer = request.response_format === undefined ? CONCLUSION : JSON.stringify({
       gist: '冒烟检查的问题总结',
       facts: ['干了三年'],
       caseType: '劳动争议',
@@ -128,10 +133,10 @@ function finish(error?: string): never {
   console.log('冒烟检查通过');
   process.exit(0);
 }
-setTimeout(() => finish(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结和法规原文`), TIMEOUT_MS).unref();
+setTimeout(() => finish(`${TIMEOUT_MS / 1000} 秒内副屏没有收到问题总结、法规原文和结论`), TIMEOUT_MS).unref();
 replay.on('exit', (code) => finish(`回放命令提前退出，退出码 ${code}`));
 
-// 回放命令先打印副屏地址；连上事件流，等问题总结和法规原文
+// 回放命令先打印副屏地址；连上事件流，等问题总结、法规原文和写完的结论
 let stdout = '';
 replay.stdout.on('data', (chunk: Buffer) => {
   stdout += chunk.toString('utf8');
@@ -156,8 +161,9 @@ async function watchScreen(url: URL) {
       if (typeof event === 'object' && event !== null && 'type' in event) {
         if (event.type === 'summary') checkSummary(event);
         if (event.type === 'statutes') checkStatutes(event);
+        if (event.type === 'conclusion' && 'done' in event && event.done === true) checkConclusion(event);
       }
-      if (sawSummary && sawStatutes) finish();
+      if (sawSummary && sawStatutes && sawConclusion) finish();
     }
     buffer = buffer.slice(buffer.lastIndexOf('\n') + 1);
   }
@@ -165,6 +171,7 @@ async function watchScreen(url: URL) {
 
 let sawSummary = false;
 let sawStatutes = false;
+let sawConclusion = false;
 
 function checkSummary(event: object) {
   const text = JSON.stringify(event);
@@ -198,4 +205,15 @@ function checkStatutes(event: object) {
   if (!auth.startsWith('ACS3-HMAC-SHA256 Credential=smoke-id,')) finish(`通义法睿的请求没有签名：${auth}`);
   if (typeof request.body.query !== 'string' || !request.body.query) finish('通义法睿的请求没有带检索问题');
   sawStatutes = true;
+}
+
+function checkConclusion(event: object) {
+  if (!sawStatutes) finish('结论先于法规原文到达副屏');
+  const text = JSON.stringify(event);
+  if (!text.includes(JSON.stringify(CONCLUSION))) finish(`结论内容不对：${text}`);
+  const checks = [...text.matchAll(/"check":"([a-z-]+)"/g)].map((m) => m[1]);
+  if (checks.join(',') !== 'verified,unverified') finish(`引用核对不对：${text}`);
+  const request = requests.find((r) => r.response_format === undefined);
+  if (!JSON.stringify(request?.messages).includes('每满一年支付一个月工资')) finish('结论请求里没有带法规原文');
+  sawConclusion = true;
 }

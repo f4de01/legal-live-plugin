@@ -24,6 +24,19 @@
   .statute .level { margin-left: 8px; font-size: 13px; color: #888; }
   .statute p { margin: 0; font-size: 19px; line-height: 1.7; white-space: pre-wrap; }
   .no-basis { color: #ffb46a; font-size: 20px; }
+  .conclusion-text { font-size: 24px; line-height: 1.7; margin: 0; white-space: pre-wrap; }
+  .conclusion-text.writing::after { content: '▍'; color: #666; }
+  .cite { border-radius: 3px; padding: 0 2px; }
+  .cite.verified { color: #9fd3a8; border-bottom: 2px solid #3d6b45; }
+  .cite.not-in-force, .cite.unverified { background: #d9534f; color: #fff; }
+  .cite .mark { font-size: 14px; font-weight: bold; margin-left: 4px; padding: 0 6px; border-radius: 3px; background: #fff; color: #d9534f; vertical-align: 2px; }
+  .citation-check { margin: 14px 0 0; padding: 0; list-style: none; font-size: 16px; color: #bbb; }
+  .citation-check li { margin: 0 0 10px; padding-left: 10px; border-left: 3px solid #3d6b45; }
+  .citation-check li.not-in-force, .citation-check li.unverified { border-left-color: #d9534f; }
+  .citation-check .status { font-weight: bold; margin-right: 8px; }
+  .citation-check li.verified .status { color: #9fd3a8; }
+  .citation-check li.not-in-force .status, .citation-check li.unverified .status { color: #ff8a80; }
+  .citation-check q { display: block; margin-top: 4px; color: #999; white-space: pre-wrap; quotes: none; }
   .line { margin: 0 0 10px; line-height: 1.5; }
   .line b { font-weight: normal; color: #888; margin-right: 6px; }
   .line.律师 b { color: #6aa0ff; }
@@ -34,6 +47,7 @@
 <main>
   <div id="summary"><p class="empty">等待连麦者说话…</p></div>
   <section id="statutes"></section>
+  <section id="conclusion"></section>
 </main>
 <aside>
   <h2 style="margin-top:0">转写</h2>
@@ -44,6 +58,7 @@
   const summaryEl = document.getElementById('summary');
   const transcriptEl = document.getElementById('transcript');
   const statutesEl = document.getElementById('statutes');
+  const conclusionEl = document.getElementById('conclusion');
 
   const el = (tag, props = {}, children = []) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -80,6 +95,38 @@
           ]))
         : [el('p', { className: 'no-basis', textContent: '未查到权威依据' })]),
     );
+    // 旧结论依据的是上一版法规，换了法规就撤下
+    conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), el('p', { className: 'empty', textContent: '正在写结论…' }));
+  }
+
+  const CHECK_LABEL = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' };
+
+  /** 生成中原样显示；生成完把每处引用按核对结果标出来，并在下面列出核对结果和原文。 */
+  function renderConclusion({ text, done, citations }) {
+    const body = el('p', { className: done ? 'conclusion-text' : 'conclusion-text writing' });
+    if (!done) {
+      body.textContent = text;
+      conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), body);
+      return;
+    }
+    let at = 0;
+    for (const c of citations) {
+      body.append(text.slice(at, c.start), el('span', { className: `cite ${c.check}` }, [
+        c.cited,
+        // 已失效的写检索给的效力原文，已修订的不会被说成已失效
+        ...(c.check === 'verified' ? [] : [el('span', { className: 'mark', textContent: c.statute ? c.statute.validity : CHECK_LABEL[c.check] })]),
+      ]));
+      at = c.start + c.cited.length;
+    }
+    body.append(text.slice(at));
+    const checks = citations.length
+      ? el('ul', { className: 'citation-check' }, citations.map((c) => el('li', { className: c.check }, [
+          el('span', { className: 'status', textContent: CHECK_LABEL[c.check] }),
+          c.statute ? `${c.statute.lawName} ${c.statute.article}（${c.statute.validity}）` : `${c.cited}：本次检索结果里没有，不能照念`,
+          ...(c.statute ? [el('q', { textContent: c.statute.text })] : []),
+        ])))
+      : el('p', { className: 'empty', textContent: '结论里没有法条引用' });
+    conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), body, el('h2', { textContent: '引用核对' }), checks);
   }
 
   function renderTranscript({ segment }) {
@@ -96,6 +143,7 @@
     const event = JSON.parse(message.data);
     if (event.type === 'summary') renderSummary(event);
     if (event.type === 'statutes') renderStatutes(event);
+    if (event.type === 'conclusion') renderConclusion(event);
     if (event.type === 'transcript') renderTranscript(event);
   };
 </script>

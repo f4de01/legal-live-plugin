@@ -1,5 +1,6 @@
-import type { LawSearch } from '../law/search.ts';
+import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
+import { checkCitations, conclude } from './conclude.ts';
 import { searchStatutes } from './statutes.ts';
 import { summarize } from './summarize.ts';
 import type { CaseSummary, Clock, ScreenEvent, TranscriptSegment } from './types.ts';
@@ -20,11 +21,19 @@ export interface Pipeline {
   idle(): Promise<void>;
 }
 
+/** 一轮三段式输出所依据的案情：总结时的对话和问题总结，编号越大越新。 */
+interface Round {
+  id: number;
+  transcript: readonly TranscriptSegment[];
+  summary: CaseSummary;
+}
+
 export function createPipeline({ llm, law, clock, emit, onError = console.error }: PipelineDeps): Pipeline {
   const transcript: TranscriptSegment[] = [];
   let running: Promise<void> | null = null;
   let stale = false;
-  const searches = new Set<Promise<void>>();
+  /** 在途的检索和结论生成。 */
+  const inFlight = new Set<Promise<void>>();
   /** 每次总结编一个号；法规只在比副屏上那版新时才上屏，晚到的旧结果丢掉。 */
   let summaryCount = 0;
   let shownStatutesFor = 0;
@@ -37,9 +46,10 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
       while (stale) {
         stale = false;
         try {
-          const { summary, followUps } = await summarize(llm, [...transcript]);
+          const heard = [...transcript];
+          const { summary, followUps } = await summarize(llm, heard);
           emit({ type: 'summary', at: clock.now(), summary, followUps });
-          requestStatutes(summary, (summaryCount += 1));
+          trackInFlight(searchThenConclude({ id: (summaryCount += 1), transcript: heard, summary }));
         } catch (error) {
           onError(error);
         }
@@ -48,20 +58,40 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
     })();
   }
 
-  /** 法规检索不挡下一次总结；结果原样上屏，不经大模型。 */
-  function requestStatutes(summary: CaseSummary, forSummary: number) {
-    const search = (async () => {
-      try {
-        const statutes = await searchStatutes(law, summary);
-        if (forSummary <= shownStatutesFor) return;
-        shownStatutesFor = forSummary;
-        emit({ type: 'statutes', at: clock.now(), statutes });
-      } catch (error) {
-        onError(error);
+  function trackInFlight(work: Promise<void>) {
+    inFlight.add(work);
+    void work.finally(() => inFlight.delete(work));
+  }
+
+  /** 法规检索不挡下一次总结；结果原样上屏，不经大模型。上屏之后接着生成这一轮的结论。 */
+  async function searchThenConclude(round: Round) {
+    let statutes: Statute[];
+    try {
+      statutes = await searchStatutes(law, round.summary);
+    } catch (error) {
+      onError(error);
+      return;
+    }
+    if (round.id <= shownStatutesFor) return;
+    shownStatutesFor = round.id;
+    emit({ type: 'statutes', at: clock.now(), statutes });
+    await writeConclusion(round, statutes);
+  }
+
+  /** 结论边生成边上屏；更新一轮的法规上屏之后，这一轮的结论不再上屏。 */
+  async function writeConclusion(round: Round, statutes: Statute[]) {
+    const outdated = () => round.id < shownStatutesFor;
+    try {
+      let text = '';
+      for await (text of conclude(llm, { ...round, statutes })) {
+        if (outdated()) return;
+        emit({ type: 'conclusion', at: clock.now(), text, done: false });
       }
-    })();
-    searches.add(search);
-    void search.finally(() => searches.delete(search));
+      if (outdated()) return;
+      emit({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) });
+    } catch (error) {
+      onError(error);
+    }
   }
 
   return {
@@ -72,9 +102,9 @@ export function createPipeline({ llm, law, clock, emit, onError = console.error 
       if (segment.speaker === '连麦者') requestSummary();
     },
     idle: async () => {
-      while (running || searches.size > 0) {
+      while (running || inFlight.size > 0) {
         await running;
-        await Promise.all(searches);
+        await Promise.all(inFlight);
       }
     },
   };

@@ -1,18 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
-import type { LlmBackend } from '../src/llm/backend.ts';
+import type { LlmBackend, LlmRequest } from '../src/llm/backend.ts';
 import type { LawSearch, Statute } from '../src/law/search.ts';
 import type { ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 
-/** 替身后端：按顺序吐出预先写好的回答，每个回答切成几块模拟流式输出。 */
-function scriptedLlm(...answers: string[]): LlmBackend {
-  return {
-    async *stream() {
-      const answer = answers.shift();
+const 默认结论 = '可以主张赔偿，具体看工作年限和工资。';
+
+/**
+ * 替身后端：按顺序吐出预先写好的回答，每个回答切成几块模拟流式输出。
+ * 要 JSON 的请求（问题总结）用 answers，不要 JSON 的请求（结论）用 concluding() 给的回答，没给就答默认结论。
+ */
+function scriptedLlm(...answers: string[]) {
+  const conclusions: string[] = [];
+  const requests: LlmRequest[] = [];
+  const llm = {
+    requests,
+    concluding(...more: string[]) {
+      conclusions.push(...more);
+      return llm;
+    },
+    async *stream(request: LlmRequest) {
+      requests.push(request);
+      const answer = request.json ? answers.shift() : (conclusions.shift() ?? 默认结论);
       if (answer === undefined) throw new Error('替身后端没有更多回答');
       for (let i = 0; i < answer.length; i += 7) yield answer.slice(i, i + 7);
     },
-  };
+  } satisfies LlmBackend & Record<string, unknown>;
+  return llm;
 }
 
 function fixedClock(at: number) {
@@ -48,7 +62,8 @@ function setup(llm: LlmBackend, at = 1_000, law: LawSearch = scriptedLaw(...Arra
   });
   const summaries = () => events.filter((e) => e.type === 'summary');
   const statutes = () => events.filter((e) => e.type === 'statutes');
-  return { pipeline, events, summaries, statutes, errors };
+  const conclusions = () => events.filter((e) => e.type === 'conclusion');
+  return { pipeline, events, summaries, statutes, conclusions, errors };
 }
 
 const 劳动合同法第四十七条: Statute = {
@@ -287,20 +302,221 @@ describe('核心管线：法规原文', () => {
     expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第四十七条]]);
   });
 
-  it('法规原文不经大模型：检索前后大模型只被调用来做问题总结', async () => {
-    let llmCalls = 0;
-    const llm: LlmBackend = {
-      async *stream() {
-        llmCalls += 1;
-        yield 辞退回答;
+  it('法规原文不经大模型：法规上屏之前，大模型只被调用来做问题总结', async () => {
+    const llm = scriptedLlm(辞退回答);
+    let llmCallsWhenShown = 0;
+    const events: ScreenEvent[] = [];
+    const pipeline = createPipeline({
+      llm,
+      law: scriptedLaw([劳动合同法第八十七条]),
+      clock: fixedClock(1_000),
+      emit: (e) => {
+        if (e.type === 'statutes') llmCallsWhenShown = llm.requests.length;
+        events.push(e);
       },
-    };
-    const { pipeline, statutes } = setup(llm, 1_000, scriptedLaw([劳动合同法第八十七条]));
+    });
 
     pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
     await pipeline.idle();
 
-    expect(llmCalls).toBe(1);
-    expect(statutes().at(-1)?.statutes[0]?.text).toBe(劳动合同法第八十七条.text);
+    expect(llmCallsWhenShown).toBe(1);
+    const shown = events.find((e) => e.type === 'statutes');
+    expect(shown?.statutes[0]?.text).toBe(劳动合同法第八十七条.text);
+  });
+});
+
+describe('核心管线：结论与引用核对', () => {
+  it('法规原文之后，结论边生成边上屏，引用全部命中时都标为核对通过并附原文', async () => {
+    const 结论 =
+      '能要赔偿。你在公司干了三年、月薪八千，老板口头辞退又没给理由，属于违法解除。' +
+      '依照《中华人民共和国劳动合同法》第八十七条，可以按《中华人民共和国劳动合同法》第四十七条的标准加倍，约四万八千元。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const law = scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]);
+    const { pipeline, events, conclusions } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，月薪八千，昨天老板口头说让我明天别来了。'));
+    await pipeline.idle();
+
+    const shown = conclusions();
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown.slice(0, -1).every((e) => !e.done && 结论.startsWith(e.text))).toBe(true);
+    expect(shown.at(-1)).toEqual({
+      type: 'conclusion',
+      at: 1_000,
+      text: 结论,
+      done: true,
+      citations: [
+        {
+          cited: '《中华人民共和国劳动合同法》第八十七条',
+          start: 结论.indexOf('《中华人民共和国劳动合同法》第八十七条'),
+          check: 'verified',
+          statute: 劳动合同法第八十七条,
+        },
+        {
+          cited: '《中华人民共和国劳动合同法》第四十七条',
+          start: 结论.indexOf('《中华人民共和国劳动合同法》第四十七条'),
+          check: 'verified',
+          statute: 劳动合同法第四十七条,
+        },
+      ],
+    });
+    expect(events.map((e) => e.type).filter((t) => t !== 'transcript').filter((t, i, all) => t !== all[i - 1])).toEqual([
+      'summary',
+      'statutes',
+      'conclusion',
+    ]);
+  });
+
+  it('引用了检索结果之外的法条时，结论里保留这条引用，标为未核实', async () => {
+    const 结论 =
+      '能要赔偿。依照《中华人民共和国劳动合同法》第八十七条可以要求赔偿金；' +
+      '另据《中华人民共和国劳动法》第二十八条，还可以主张经济补偿。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.text).toBe(结论);
+    expect(final?.done && final.citations).toEqual([
+      { cited: '《中华人民共和国劳动合同法》第八十七条', start: 结论.indexOf('《中华人民共和国劳动合同法》'), check: 'verified', statute: 劳动合同法第八十七条 },
+      { cited: '《中华人民共和国劳动法》第二十八条', start: 结论.indexOf('《中华人民共和国劳动法》'), check: 'unverified' },
+    ]);
+  });
+
+  it('同一部法规引用了检索结果里没有的条号，也算未核实', async () => {
+    const 结论 = '能要赔偿，依照《中华人民共和国劳动合同法》第四十八条。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.done && final.citations.map((c) => c.check)).toEqual(['unverified']);
+  });
+
+  it('引用了检索结果标明已失效的法规时，标为已失效并附原文', async () => {
+    const 结论 = '公司不能随意辞退。《国营企业辞退违纪职工暂行规定》第二条只允许辞退违纪职工。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条, 已失效的条例]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.done && final.citations).toEqual([
+      { cited: '《国营企业辞退违纪职工暂行规定》第二条', start: 结论.indexOf('《'), check: 'not-in-force', statute: 已失效的条例 },
+    ]);
+  });
+
+  it('引用的法规名称省掉「中华人民共和国」、条号写成阿拉伯数字，仍能核对通过', async () => {
+    const 结论 = '能要赔偿，依照《劳动合同法》第 87 条。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.done && final.citations).toEqual([
+      { cited: '《劳动合同法》第 87 条', start: 结论.indexOf('《'), check: 'verified', statute: 劳动合同法第八十七条 },
+    ]);
+  });
+
+  it('写结论时，模型拿到连麦者的原话和本次检索返回的法规原文', async () => {
+    const llm = scriptedLlm(辞退回答);
+    const { pipeline } = setup(llm, 1_000, scriptedLaw([劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我在装修公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+
+    const request = llm.requests.at(-1);
+    expect(request?.json).toBe(false);
+    expect(request?.user).toContain('我在装修公司干了三年，老板口头让我别来了。');
+    expect(request?.user).toContain(劳动合同法第八十七条.text);
+  });
+
+  it('结论还没写完、案情更新后新的法规已上屏时，旧结论不再上屏', async () => {
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+    let conclusionCalls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (request.json) {
+          yield 辞退回答;
+          return;
+        }
+        conclusionCalls += 1;
+        if (conclusionCalls === 1) {
+          yield '旧结论开头';
+          await firstHeld;
+          yield '旧结论结尾';
+          return;
+        }
+        yield '新结论';
+      },
+    };
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseFirst();
+    await pipeline.idle();
+
+    const texts = conclusions().map((e) => e.text);
+    expect(texts.at(-1)).toBe('新结论');
+    expect(texts).not.toContain('旧结论开头旧结论结尾');
+  });
+
+  it('结论生成出错时，副屏上已有的法规原文保持不动，管线继续工作', async () => {
+    let conclusionCalls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (request.json) {
+          yield 辞退回答;
+          return;
+        }
+        conclusionCalls += 1;
+        if (conclusionCalls === 1) throw new Error('模型断线');
+        yield 默认结论;
+      },
+    };
+    const { pipeline, statutes, conclusions, errors } = setup(
+      llm,
+      1_000,
+      scriptedLaw([劳动合同法第四十七条], [劳动合同法第四十七条]),
+    );
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(errors).toHaveLength(1);
+    expect(statutes()).toHaveLength(2);
+    expect(conclusions().at(-1)).toMatchObject({ text: 默认结论, done: true });
+  });
+
+  it('连写的条号、「该法第X条」、不带书名号的检索结果法规名，也逐条核对', async () => {
+    const 结论 =
+      '能要赔偿。依照《劳动合同法》第八十七条、第四十七条，可以要求双倍；该法第四十八条另有规定。' +
+      '中华人民共和国劳动合同法第四十七条按工作年限计算。';
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条, 劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const final = conclusions().at(-1);
+    expect(final?.done && final.citations.map(({ cited, start, check }) => ({ cited, start, check }))).toEqual([
+      { cited: '《劳动合同法》第八十七条', start: 结论.indexOf('《'), check: 'verified' },
+      { cited: '第四十七条', start: 结论.indexOf('第四十七条'), check: 'verified' },
+      { cited: '该法第四十八条', start: 结论.indexOf('该法'), check: 'unverified' },
+      { cited: '中华人民共和国劳动合同法第四十七条', start: 结论.indexOf('中华人民共和国'), check: 'verified' },
+    ]);
   });
 });
