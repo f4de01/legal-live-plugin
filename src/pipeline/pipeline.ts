@@ -26,9 +26,9 @@ export interface Pipeline {
   ingest(segment: TranscriptSegment): void;
   /** 律师切到下一位：副屏清空，之后的转写片段从全新的案情状态开始处理。一次连麦只在这里结束，系统不自行判断。 */
   nextCaller(): void;
-  /** 律师要求重新查副屏上的分析：按同一份案情重新检索法规、重新写结论，替换掉原来的。副屏上还没有分析时什么也不做。 */
+  /** 律师要求重新查副屏上的分析：按同一份案情重新检索法规、重新写结论，替换掉原来的。副屏上还没有分析、或新的问题总结正在做时什么也不做。 */
   recheck(): void;
-  /** 直播结束：归档当前这一次连麦，之后不再处理。 */
+  /** 直播结束：归档当前这一次连麦，之后的转写片段和动作都不再处理。 */
   close(): void;
   /** 等手上所有的处理做完。 */
   idle(): Promise<void>;
@@ -52,6 +52,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
   /** 所有一次连麦在途的处理，切到下一位之后上一位的也算，idle 都要等。 */
   const inFlight = new Set<Promise<void>>();
   let call = startCall(deps, inFlight);
+  let closed = false;
   const endCall = () => {
     const record = call.end();
     if (record) archive(record);
@@ -61,11 +62,15 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     ingest: (segment) => call.ingest(segment),
     recheck: () => call.recheck(),
     nextCaller() {
+      if (closed) return;
       endCall();
       call = startCall(deps, inFlight);
       emit({ type: 'next-caller', at: clock.now() });
     },
-    close: endCall,
+    close() {
+      closed = true;
+      endCall();
+    },
     idle: async () => {
       while (inFlight.size > 0) await Promise.all(inFlight);
     },
@@ -209,6 +214,7 @@ function startCall(
 
   return {
     ingest(segment) {
+      if (ended) return;
       put({ type: 'transcript', at: clock.now(), segment });
       if (!segment.final) return;
       transcript.push(segment);
@@ -216,7 +222,8 @@ function startCall(
       else if (isSubstantive(transcript)) requestSummary();
     },
     recheck() {
-      if (ended || !latest) return;
+      // 新的问题总结正在做时不另查旧案情：新一轮出来本来就会重新检索、重新写结论
+      if (ended || !latest || running) return;
       entries.push({ type: 'recheck', at: clock.now() });
       // 编一个新号：重新查的结果比原来那版新，原来那版还在写的结论就此不再上屏
       trackInFlight(searchThenConclude({ ...latest, id: (summaryCount += 1) }));

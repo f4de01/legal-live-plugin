@@ -57,7 +57,7 @@ function clockTime(at: number): string {
   return `${pad(d.getHours())}时${pad(d.getMinutes())}分`;
 }
 
-function seconds(at: number): string {
+function timeOfDay(at: number): string {
   const d = new Date(at);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
@@ -69,7 +69,7 @@ export function renderRecord(record: CallRecord, index: number): string {
   const lines = [
     `# 第${index}位连麦者`,
     '',
-    `${day(record.startedAt)} ${seconds(record.startedAt)} 到 ${seconds(record.endedAt)}`,
+    `${day(record.startedAt)} ${timeOfDay(record.startedAt)} 到 ${timeOfDay(record.endedAt)}`,
     '',
   ];
   for (const entry of record.entries) lines.push(...renderEntry(entry), '');
@@ -80,7 +80,7 @@ export function renderRecord(record: CallRecord, index: number): string {
 const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`);
 
 function renderEntry(entry: RecordEntry): string[] {
-  const at = `\`${seconds(entry.at)}\``;
+  const at = `\`${timeOfDay(entry.at)}\``;
   switch (entry.type) {
     case 'transcript':
       return [`${at} **${entry.segment.speaker}**：${entry.segment.text}`];

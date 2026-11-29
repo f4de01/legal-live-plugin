@@ -1128,6 +1128,36 @@ describe('核心管线：重新查', () => {
     expect(llm.requests.filter((r) => r.json)).toHaveLength(1);
   });
 
+  it('新的问题总结正在做时按重新查，不另查一遍旧案情：新一轮本来就会重新检索和写结论', async () => {
+    let releaseSecond!: () => void;
+    const secondHeld = new Promise<void>((resolve) => (releaseSecond = resolve));
+    let summaryCalls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (!request.json) {
+          yield 默认结论;
+          return;
+        }
+        summaryCalls += 1;
+        if (summaryCalls === 2) await secondHeld;
+        yield 辞退回答;
+      },
+    };
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条], [已失效的条例]);
+    const { pipeline, statutes } = setup(llm, 1_000, law);
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年，月薪八千。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    pipeline.recheck();
+    releaseSecond();
+    await pipeline.idle();
+
+    expect(law.calls).toBe(2);
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第八十七条]);
+  });
+
   it('副屏上还没有分析时，重新查什么也不做', async () => {
     const law = scriptedLaw([劳动合同法第四十七条]);
     const { pipeline, events } = setup(scriptedLlm(), 1_000, law);
@@ -1154,7 +1184,7 @@ describe('核心管线：重新查', () => {
   });
 });
 
-describe('核心管线：文字归档', () => {
+describe('核心管线：文字记录', () => {
   const 苏州指南: GovPage = { title: '苏州市劳动仲裁办事指南', url: 'https://hrss.suzhou.gov.cn/a.html', snippet: '提交仲裁申请书。' };
 
   it('切到下一位时，上一位的转写、追问和分析按先后写成一份记录，律师要求过的重新查也记下', async () => {
@@ -1248,6 +1278,22 @@ describe('核心管线：文字归档', () => {
 
     pipeline.close();
 
+    expect(archived).toHaveLength(1);
+  });
+
+  it('直播结束之后，切到下一位和新的转写片段都不再处理', async () => {
+    const { pipeline, events, archived } = setup(scriptedLlm(辞退回答, 辞退回答));
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+    pipeline.close();
+    const before = events.length;
+
+    pipeline.nextCaller();
+    pipeline.ingest(said('连麦者', 0, '我朋友借了我五万块不还。'));
+    pipeline.close();
+    await pipeline.idle();
+
+    expect(events.slice(before)).toEqual([]);
     expect(archived).toHaveLength(1);
   });
 
