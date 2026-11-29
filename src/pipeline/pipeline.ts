@@ -3,10 +3,11 @@ import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
 import { checkCitations, conclude } from './conclude.ts';
 import { searchStatutes } from './statutes.ts';
-import { regionName, withRegionQuestion } from './region.ts';
+import { regionName, type Region } from '../region.ts';
+import { withRegionQuestion } from './region.ts';
 import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
-import type { CaseSummary, Clock, Region, ScreenEvent, TranscriptSegment } from './types.ts';
+import type { CaseSummary, Clock, ScreenEvent, TranscriptSegment } from './types.ts';
 
 export interface PipelineDeps {
   llm: LlmBackend;

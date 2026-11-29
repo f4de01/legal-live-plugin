@@ -1,6 +1,6 @@
 /** 法律检索：可替换的接口。通义法睿是第一个实现，以后接元典。 */
 
-import type { Region } from '../pipeline/types.ts';
+import type { Region } from '../region.ts';
 
 /** 检索请求：由核心管线根据案情生成。 */
 export interface LawSearchRequest {

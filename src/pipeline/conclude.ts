@@ -1,6 +1,6 @@
 import type { Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
-import { regionName } from './region.ts';
+import { regionName } from '../region.ts';
 import { renderTranscript } from './summarize.ts';
 import type { CaseSummary, Citation, TranscriptSegment } from './types.ts';
 

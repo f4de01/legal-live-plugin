@@ -1,25 +1,15 @@
 /**
- * 地域：连麦者所在的省和市，完全由系统从对话里识别，没有手动设置入口。
- * 没识别出时为 null，只查全国性规定，并把问所在地排为追问第一条。
+ * 地域的规则：完全由系统从对话里识别，没有手动设置入口。
+ * 没识别出时为 null，只查全国性规定，并把问所在地排为追问第一条。地域的类型和写法在 src/region.ts。
  */
 
 import { isRecord } from '../json.ts';
 import type { Statute } from '../law/search.ts';
+import { regionPlaces, type Region } from '../region.ts';
 import { withoutAsked } from './trigger.ts';
-import type { Region } from './types.ts';
 
 /** 没识别出地域时，排在追问第一条的问题。 */
 export const ASK_REGION = '您在哪个城市？';
-
-/** 副屏地域标签上的写法，如「江苏省苏州市」「上海市」；没识别出时为「全国」。 */
-export function regionName(region: Region | null): string {
-  return region ? regionPlaces(region).join('') : '全国';
-}
-
-/** 地域里的地名，省在前、市在后，去掉空的和重复的（直辖市只留一个）。 */
-export function regionPlaces(region: Region): string[] {
-  return [...new Set([region.province, region.city].filter(Boolean))];
-}
 
 /** 认得出的地域：{province, city} 对象，或只写了一个地名的字符串；都没有算没识别出。 */
 export function readRegion(value: unknown): Region | null {

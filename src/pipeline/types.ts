@@ -2,6 +2,7 @@
 
 import type { GovPage } from '../gov/search.ts';
 import type { Statute } from '../law/search.ts';
+import type { Region } from '../region.ts';
 
 export type Speaker = '连麦者' | '律师';
 
@@ -11,12 +12,6 @@ export interface TranscriptSegment {
   atMs: number;
   text: string;
   final: boolean;
-}
-
-/** 地域：连麦者所在的省和市，如 { province: '江苏省', city: '苏州市' }；直辖市两项同名。只说了一级时另一项为空字符串。 */
-export interface Region {
-  province: string;
-  city: string;
 }
 
 /** 问题总结：一句话概括、已知关键事实、案由分类、地域（没识别出时为 null）。 */
