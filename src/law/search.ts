@@ -4,7 +4,7 @@ import type { Region } from '../region.ts';
 
 /** 检索请求：由核心管线根据案情生成。 */
 export interface LawSearchRequest {
-  /** 检索词，空格隔开，如「违法解除劳动合同 赔偿金」；大模型没给时是问题总结里那句话。 */
+  /** 检索词，空格隔开，如「违法解除劳动合同 赔偿金」。 */
   query: string;
   /** 案由等关键词，可以为空。 */
   keywords: string[];

@@ -33,14 +33,14 @@ if (!scriptPath || !(speed > 0)) {
 const segments = parseScript(readFileSync(scriptPath, 'utf8'), scriptPath);
 const config = loadConfig();
 const llm = createLlmBackend(config);
-const lawSearch = createLawSearch(config);
+const law = createLawSearch(config);
 let lawCalls = 0;
 // 打印每次法规检索的检索词，方便对照查到的法条；积分按次扣，结束时报总次数
-const law: typeof lawSearch = {
+const loggedLaw: typeof law = {
   search(request) {
     lawCalls += 1;
     console.log(`[${elapsed()}s] 法规检索（第 ${lawCalls} 次）：${request.query}（案由：${request.keywords.join('、') || '无'}）`);
-    return lawSearch.search(request);
+    return law.search(request);
   },
 };
 const gov = createGovSearch(config);
@@ -51,7 +51,7 @@ const startedAt = Date.now();
 const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
 const pipeline = createPipeline({
   llm,
-  law,
+  law: loggedLaw,
   gov,
   clock: { now: () => Date.now() },
   emit: (event) => {
