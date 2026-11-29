@@ -208,12 +208,198 @@ describe('核心管线：问题总结和追问', () => {
 
     pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
     await pipeline.idle();
-    pipeline.ingest(said('连麦者', 3_000, '嗯。'));
+    pipeline.ingest(said('连麦者', 3_000, '老板没给理由。'));
     await pipeline.idle();
     pipeline.ingest(said('连麦者', 6_000, '干了三年。'));
     await pipeline.idle();
 
     expect(summaries()).toHaveLength(2);
+  });
+});
+
+describe('核心管线：触发规则与案情状态', () => {
+  it('寒暄和口头语不刷新副屏，也不调用大模型和检索', async () => {
+    const llm = scriptedLlm(辞退回答);
+    const law = scriptedLaw([]);
+    const { pipeline, summaries, statutes } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('律师', 0, '好，下一位连麦的朋友，你好，能听到吗？'));
+    pipeline.ingest(said('连麦者', 2_000, '喂？喂，律师，听得到吧？'));
+    pipeline.ingest(said('连麦者', 4_000, '能听到能听到，律师您好。'));
+    pipeline.ingest(said('连麦者', 6_000, '嗯……那个，呃。'));
+    await pipeline.idle();
+
+    expect(llm.requests).toHaveLength(0);
+    expect(law.calls).toBe(0);
+    expect(summaries()).toHaveLength(0);
+    expect(statutes()).toHaveLength(0);
+  });
+
+  it('连麦者重复已经说过的内容时，副屏不刷新，也不调用大模型和检索', async () => {
+    const llm = scriptedLlm(辞退回答);
+    const law = scriptedLaw([]);
+    const { pipeline, summaries } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '就是老板口头让我别来了嘛。'));
+    pipeline.ingest(said('连麦者', 8_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(llm.requests.filter((r) => r.json)).toHaveLength(1);
+    expect(law.calls).toBe(1);
+    expect(summaries()).toHaveLength(1);
+  });
+
+  it('律师提问后，连麦者哪怕只答一个「对」，也算实质更新', async () => {
+    const llm = scriptedLlm(辞退回答, 辞退回答);
+    const { pipeline } = setup(llm);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '签了书面劳动合同吗？'));
+    pipeline.ingest(said('连麦者', 7_000, '对。'));
+    await pipeline.idle();
+
+    expect(llm.requests.filter((r) => r.json)).toHaveLength(2);
+    expect(llm.requests.at(-1)?.user).toContain('对。');
+  });
+
+  it('律师问了副屏上的一条追问，这条马上从追问里消失，不等大模型', async () => {
+    const llm = scriptedLlm(辞退回答);
+    const { pipeline, summaries } = setup(llm);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '你们签了书面劳动合同吗？'));
+    await pipeline.idle();
+
+    expect(llm.requests.filter((r) => r.json)).toHaveLength(1);
+    expect(summaries().map((e) => e.followUps)).toEqual([
+      ['有没有签书面劳动合同？', '公司给出的辞退理由是什么？'],
+      ['公司给出的辞退理由是什么？'],
+    ]);
+  });
+
+  it('模型又给出律师已经问过的问题时，这条不出现在追问里', async () => {
+    const 再问一遍 = JSON.stringify({
+      gist: '连麦者被公司口头辞退，想知道能否要赔偿',
+      facts: ['在公司工作三年', '没有签书面劳动合同'],
+      caseType: '劳动争议',
+      followUps: [
+        { question: '月薪是多少？', priority: 1 },
+        { question: '公司给出的辞退理由是什么？', priority: 2 },
+      ],
+    });
+    const { pipeline, summaries } = setup(scriptedLlm(辞退回答, 再问一遍));
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '你一个月工资多少？月薪多少？'));
+    pipeline.ingest(said('连麦者', 7_000, '合同一直没签过。'));
+    await pipeline.idle();
+
+    expect(summaries().at(-1)?.followUps).toEqual(['公司给出的辞退理由是什么？']);
+  });
+
+  it('大模型做问题总结时拿到律师问过的问题', async () => {
+    const llm = scriptedLlm(辞退回答, 辞退回答);
+    const { pipeline } = setup(llm);
+
+    pipeline.ingest(said('律师', 0, '你在哪个城市？'));
+    pipeline.ingest(said('连麦者', 2_000, '在苏州，我被公司辞退了。'));
+    await pipeline.idle();
+
+    expect(llm.requests[0]?.user).toContain('你在哪个城市？');
+  });
+
+  it('连麦者回答了一条追问后，这条从追问消失，答案进入已知事实', async () => {
+    // 模型第二次仍把这条列为追问，副屏也不该再显示
+    const 答了合同 = JSON.stringify({
+      gist: '连麦者被公司口头辞退，想知道能否要赔偿',
+      facts: ['在公司工作三年', '月薪八千元', '没有签书面劳动合同'],
+      caseType: '劳动争议',
+      followUps: [
+        { question: '有没有签书面劳动合同？', priority: 1 },
+        { question: '公司给出的辞退理由是什么？', priority: 2 },
+      ],
+    });
+    const { pipeline, summaries } = setup(scriptedLlm(辞退回答, 答了合同));
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，月薪八千，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '有没有签书面劳动合同？'));
+    pipeline.ingest(said('连麦者', 7_000, '没签，一直没签。'));
+    await pipeline.idle();
+
+    const last = summaries().at(-1);
+    expect(last?.summary.facts).toContain('没有签书面劳动合同');
+    expect(last?.followUps).toEqual(['公司给出的辞退理由是什么？']);
+  });
+
+  it('连麦者改口后，总结和结论以更正后的事实为准', async () => {
+    const 改口后 = JSON.stringify({
+      gist: '连麦者被公司口头辞退，想知道能否要赔偿',
+      facts: ['在公司工作两年', '月薪八千元'],
+      caseType: '劳动争议',
+      followUps: [],
+    });
+    const llm = scriptedLlm(辞退回答, 改口后).concluding('旧结论', '按两年算，经济补偿约一万六千元。');
+    const { pipeline, summaries, conclusions } = setup(llm);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，月薪八千，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 6_000, '不对不对，我记错了，是两年，前年进的公司。'));
+    await pipeline.idle();
+
+    expect(summaries().at(-1)?.summary.facts).toEqual(['在公司工作两年', '月薪八千元']);
+    const lastConclusionRequest = llm.requests.filter((r) => !r.json).at(-1);
+    expect(lastConclusionRequest?.user).toContain('在公司工作两年');
+    expect(lastConclusionRequest?.user).not.toContain('在公司工作三年');
+    expect(conclusions().at(-1)).toMatchObject({ text: '按两年算，经济补偿约一万六千元。', done: true });
+  });
+
+  it('连麦者换了一个问题时，总结、法规和结论都切换到新问题', async () => {
+    const 借钱 = JSON.stringify({
+      gist: '连麦者借给朋友五万元未还，问能否起诉',
+      facts: ['借出五万元', '没有借条'],
+      caseType: '民间借贷',
+      followUps: [{ question: '有没有转账记录？', priority: 1 }],
+    });
+    const 民法典第六百七十五条: Statute = {
+      lawName: '中华人民共和国民法典',
+      article: '第六百七十五条',
+      text: '借款人应当按照约定的期限返还借款。',
+      validity: '现行有效',
+      inForce: true,
+      level: '法律',
+    };
+    const llm = scriptedLlm(辞退回答, 借钱).concluding('能要赔偿。', '可以起诉要求还款。');
+    const law = scriptedLaw([劳动合同法第四十七条], [民法典第六百七十五条]);
+    const { pipeline, summaries, statutes, conclusions } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 20_000, '对了律师，还有个事，我借给朋友五万块，没打借条，他一直不还。'));
+    await pipeline.idle();
+
+    expect(summaries().at(-1)?.summary.caseType).toBe('民间借贷');
+    expect(statutes().at(-1)?.statutes).toEqual([民法典第六百七十五条]);
+    expect(conclusions().at(-1)).toMatchObject({ text: '可以起诉要求还款。', done: true });
+  });
+
+  it('连麦者一段话还没说完、案情已有实质更新时，检索就已发起', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条], []);
+    const { pipeline } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    pipeline.ingest({ speaker: '连麦者', atMs: 4_000, text: '我就想问', final: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(law.calls).toBe(1);
+
+    pipeline.ingest(said('连麦者', 6_000, '我就想问能不能要赔偿。'));
+    await pipeline.idle();
   });
 });
 
