@@ -3,10 +3,19 @@
     "backend": "deepseek",
     "model": "deepseek-flash"
   },
+  "lawSearch": {
+    "backend": "farui"
+  },
   "backends": {
     "deepseek": {
       "apiKey": "在这里填 DeepSeek 的 API 密钥",
       "baseUrl": "https://api.deepseek.com"
+    },
+    "farui": {
+      "accessKeyId": "在这里填阿里云的 AccessKey ID",
+      "accessKeySecret": "在这里填阿里云的 AccessKey Secret",
+      "workspaceId": "在这里填阿里云百炼的工作空间 ID，形如 llm-xxxx",
+      "endpoint": "https://farui.cn-beijing.aliyuncs.com"
     }
   },
   "screen": {

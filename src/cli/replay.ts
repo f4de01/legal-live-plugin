@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.ts';
+import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
 import { createPipeline } from '../pipeline/pipeline.ts';
 import { startScreenServer } from '../screen/server.ts';
@@ -30,16 +31,22 @@ if (!scriptPath || !(speed > 0)) {
 const segments = parseScript(readFileSync(scriptPath, 'utf8'), scriptPath);
 const config = loadConfig();
 const llm = createLlmBackend(config);
+const law = createLawSearch(config);
 const screen = await startScreenServer(config.screen?.port);
 
 const startedAt = Date.now();
 const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
 const pipeline = createPipeline({
   llm,
+  law,
   clock: { now: () => Date.now() },
   emit: (event) => {
     screen.publish(event);
     if (event.type === 'summary') console.log(`[${elapsed()}s] 副屏更新问题总结：${event.summary.gist}`);
+    if (event.type === 'statutes') {
+      const lines = event.statutes.map((s) => `${s.lawName}${s.article}（${s.validity}）`);
+      console.log(`[${elapsed()}s] 副屏更新法规原文：${lines.length ? lines.join('；') : '未查到权威依据'}`);
+    }
   },
   onError: (error) => console.error(`[${elapsed()}s] 出错，副屏保持不动：`, error instanceof Error ? error.message : error),
 });

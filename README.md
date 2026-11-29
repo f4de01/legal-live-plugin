@@ -11,7 +11,7 @@ npm install
 copy config.example.json config.local.json   # macOS：cp config.example.json config.local.json
 ```
 
-在 `config.local.json` 里填好 DeepSeek 的密钥。这个文件不进仓库。`llm.backend` 和 `llm.model` 选大模型后端和模型。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
+在 `config.local.json` 里填好 DeepSeek 的密钥和通义法睿的阿里云 AccessKey、百炼工作空间 ID。这个文件不进仓库。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
 
 ## 命令
 
@@ -19,8 +19,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | --- | --- |
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
 | `npm run check` | 提交前跑这一条：类型检查、lint、测试、冒烟检查 |
-| `npm test` | 核心管线的测试，用替身后端，不联网 |
-| `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 跑一遍回放命令，不联网 |
+| `npm test` | 核心管线的测试，用替身后端和替身检索，不联网 |
+| `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网 |
 
 剧本格式见 `scenarios/README.md`。
 
@@ -28,6 +28,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 - `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件。自动化测试只在这里做（`test/pipeline.test.ts`）。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
+- `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现。
 - `src/screen/`：副屏网页和本机服务，只负责把事件画出来。
 - `src/script/`：剧本解析。
 - `src/cli/replay.ts`：回放命令。
