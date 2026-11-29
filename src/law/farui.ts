@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isRecord, parseJsonObject } from '../json.ts';
-import { regionName, regionPlaces } from '../pipeline/region.ts';
+import { regionName, regionPlaces } from '../region.ts';
 import { acs3Authorization, sha256Hex } from './acs3.ts';
 import type { LawSearch, LawSearchRequest, Statute } from './search.ts';
 

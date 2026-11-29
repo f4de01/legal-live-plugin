@@ -24,10 +24,10 @@ try {
   const vitest = (...args: string[]) =>
     spawnSync(process.execPath, [join(root, 'node_modules/vitest/vitest.mjs'), ...args], { cwd: worktree, encoding: 'utf8' });
 
-  // 基准版本自己有哪些测试
-  const baseList = join(dir, 'base-list.json');
-  if (existsSync(join(worktree, 'test'))) vitest('list', `--json=${baseList}`);
-  const baseNames = new Set(existsSync(baseList) ? namesIn(JSON.parse(readFileSync(baseList, 'utf8'))) : []);
+  // 基准版本自己有哪些测试。用 run 而不用 list：list 不展开 it.each 的名字（留着 %s），和下面 run 的结果对不上
+  const baseReport = join(dir, 'base-report.json');
+  if (existsSync(join(worktree, 'test'))) vitest('run', '--reporter=json', `--outputFile=${baseReport}`);
+  const baseNames = new Set(existsSync(baseReport) ? testResults(JSON.parse(readFileSync(baseReport, 'utf8'))).map((r) => r.name) : []);
 
   // 换上当前的测试文件，在基准版本的代码上跑
   rmSync(join(worktree, 'test'), { recursive: true, force: true });
@@ -49,12 +49,7 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-/** vitest list --json：[{ name: "描述 > 测试名", file }]。 */
-function namesIn(list: unknown): string[] {
-  return Array.isArray(list) ? list.flatMap((item) => (isRecord(item) && typeof item.name === 'string' ? [item.name] : [])) : [];
-}
-
-/** vitest 的 json 报告：testResults[].assertionResults[]，fullName 用空格连接，这里改成和 list 一样用「 > 」。 */
+/** vitest 的 json 报告：testResults[].assertionResults[]，名字写成「描述 > 测试名」。 */
 function testResults(report: unknown): { name: string; status: string }[] {
   if (!isRecord(report) || !Array.isArray(report.testResults)) return [];
   return report.testResults.flatMap((file) => {

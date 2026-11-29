@@ -9,7 +9,7 @@
 import { loadConfig } from '../src/config.ts';
 import { postSearch, searchQuery } from '../src/gov/deepseek.ts';
 import { isRecord } from '../src/json.ts';
-import type { Region } from '../src/pipeline/types.ts';
+import type { Region } from '../src/region.ts';
 
 const PROBES: { query: string; region: Region }[] = [
   { query: '工伤认定需要什么材料', region: { province: '江苏省', city: '苏州市' } },

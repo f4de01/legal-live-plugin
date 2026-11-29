@@ -1,5 +1,5 @@
 import { isRecord, parseJsonObject } from '../json.ts';
-import { regionName } from '../pipeline/region.ts';
+import { regionName } from '../region.ts';
 import type { GovPage, GovSearch, GovSearchRequest } from './search.ts';
 
 export interface DeepSeekSearchOptions {

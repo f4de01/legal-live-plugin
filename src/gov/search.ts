@@ -4,7 +4,7 @@
  * 限定的政府网站域名由配置文件给出。
  */
 
-import type { Region } from '../pipeline/types.ts';
+import type { Region } from '../region.ts';
 
 /** 搜索请求：由核心管线根据案情生成。 */
 export interface GovSearchRequest {

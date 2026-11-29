@@ -17,6 +17,16 @@ export default tseslint.config(
     },
   },
   {
+    // 外部接口（大模型后端、法律检索、政府网站搜索）是核心管线的依赖，不反过来依赖管线；两边共用的类型放在 src/ 下的中立模块，如 src/region.ts
+    files: ['src/llm/**/*.ts', 'src/law/**/*.ts', 'src/gov/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [{ group: ['**/pipeline/*'], message: '外部接口不依赖核心管线；共用的类型和函数挪到 src/ 下的中立模块，如 src/region.ts。' }] },
+      ],
+    },
+  },
+  {
     files: ['src/screen/**/*.js', 'eslint.config.js'],
     languageOptions: { globals: { document: 'readonly', EventSource: 'readonly' } },
   },
