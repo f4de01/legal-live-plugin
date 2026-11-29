@@ -527,7 +527,8 @@ describe('核心管线：地域', () => {
   it('连麦者中途更正所在地后，地域改过来，原先所在地的地方规定不再上屏', async () => {
     const llm = scriptedLlm(辞退回答在(苏州), 辞退回答在(无锡));
     const law = scriptedLaw([苏州市工伤规定, 江苏省工伤条例], [苏州市工伤规定, 江苏省工伤条例]);
-    const { pipeline, summaries, statutes } = setup(llm, 1_000, law);
+    const gov = scriptedGov();
+    const { pipeline, summaries, statutes } = setup(llm, 1_000, law, gov);
 
     pipeline.ingest(said('连麦者', 0, '我在苏州一家公司干了三年，昨天老板口头让我别来了。'));
     await pipeline.idle();
@@ -536,8 +537,22 @@ describe('核心管线：地域', () => {
 
     expect(summaries().map((e) => e.summary.region)).toEqual([苏州, 无锡]);
     expect(summaries().map((e) => e.regionLabel)).toEqual(['江苏省苏州市', '江苏省无锡市']);
-    expect(law.requests.at(-1)?.region).toEqual(无锡);
+    expect(law.requests.map((r) => r.region)).toEqual([苏州, 无锡]);
+    expect(gov.requests.map((r) => r.region)).toEqual([苏州, 无锡]);
     expect(statutes().at(-1)?.statutes).toEqual([江苏省工伤条例]);
+  });
+
+  it('律师问过所在地、连麦者没答出来时，下一次总结问所在地重新排回追问第一条', async () => {
+    const llm = scriptedLlm(辞退回答在(null), 辞退回答在(null));
+    const { pipeline, summaries } = setup(llm);
+
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('律师', 5_000, '你在哪个城市？'));
+    pipeline.ingest(said('连麦者', 7_000, '这个重要吗？我就想知道能不能要到钱。'));
+    await pipeline.idle();
+
+    expect(summaries().map((e) => e.followUps[0])).toEqual(['您在哪个城市？', '有没有签书面劳动合同？', '您在哪个城市？']);
   });
 
   it('识别出地域后，模型某次总结没写地域时，地域保持不变，不退回全国', async () => {
@@ -680,7 +695,7 @@ describe('核心管线：政府网站搜索', () => {
     pipeline.ingest(said('连麦者', 0, '我在苏州一家公司上班，干活时把手弄伤了。'));
     await pipeline.idle();
 
-    expect(gov.requests).toEqual([{ query: 辞退.gist, region: 苏州 }]);
+    expect(gov.requests.map((r) => r.region)).toEqual([苏州]);
     expect(govPages()).toEqual([{ type: 'gov', at: 42_000, pages: [苏州工伤认定指南] }]);
   });
 

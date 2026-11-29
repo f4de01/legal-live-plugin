@@ -10,9 +10,7 @@ import { loadConfig } from '../config.ts';
 import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
-import { createPipeline } from '../pipeline/pipeline.ts';
-import { regionName } from '../pipeline/region.ts';
-import { startScreenServer } from '../screen/server.ts';
+import { createPipeline } from '../pipeline/pipeline.ts';import { startScreenServer } from '../screen/server.ts';
 import { parseScript } from '../script/parse.ts';
 
 const { values, positionals } = parseArgs({
@@ -47,7 +45,7 @@ const pipeline = createPipeline({
   emit: (event) => {
     screen.publish(event);
     if (event.type === 'summary') {
-      console.log(`[${elapsed()}s] 副屏更新问题总结：${event.summary.gist}（地域：${regionName(event.summary.region)}）`);
+      console.log(`[${elapsed()}s] 副屏更新问题总结：${event.summary.gist}（地域：${event.regionLabel}）`);
     }
     if (event.type === 'gov') {
       const lines = event.pages.map((page) => `${page.title} ${page.url}`);

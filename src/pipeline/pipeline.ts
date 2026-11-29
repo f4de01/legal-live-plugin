@@ -74,8 +74,9 @@ export function createPipeline({ llm, law, gov, clock, emit, onError = console.e
           region = result.summary.region ?? region;
           const summary = { ...result.summary, region };
           const { followUps } = result;
-          // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉
-          show(summary, withoutAsked(withRegionQuestion(followUps, summary.region), asked).slice(0, MAX_FOLLOW_UPS));
+          // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉；问所在地不受此限，见 withRegionQuestion。
+          // 加了这一条可能超过上限，再截一次
+          show(summary, withRegionQuestion(withoutAsked(followUps, asked), summary.region).slice(0, MAX_FOLLOW_UPS));
           const round = { id: (summaryCount += 1), transcript: heard, summary };
           trackInFlight(searchThenConclude(round));
           trackInFlight(searchGov(round));

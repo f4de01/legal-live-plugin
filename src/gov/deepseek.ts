@@ -19,19 +19,29 @@ const COUNT = 5;
  * 用 site: 运算符把查询限定在配置的域名内，多个域名用 OR 连接；返回里不在这些域名下的链接再在本地丢掉。
  * 接口细节和真实调用的结果见 docs/接口/DeepSeek搜索.md。
  */
-export function createDeepSeekGovSearch({ apiKey, domains, baseUrl = 'https://api.deepseek.com' }: DeepSeekSearchOptions): GovSearch {
+export function createDeepSeekGovSearch(options: DeepSeekSearchOptions): GovSearch {
   return {
     async search(request: GovSearchRequest) {
-      const response = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/tools/search`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ query: searchQuery(request, domains), count: COUNT }),
-      });
-      const text = await response.text();
-      if (!response.ok) throw new Error(`DeepSeek 搜索返回 ${response.status}：${text.slice(0, 300)}`);
-      return parsePages(parseJsonObject(text, 'DeepSeek 搜索的返回'), domains);
+      const raw = await postSearch(options, searchQuery(request, options.domains), COUNT);
+      return parsePages(raw, options.domains);
     },
   };
+}
+
+/** 发一次搜索，返回接口的原始 JSON。探测工具也用它看未经域名过滤的结果。 */
+export async function postSearch(
+  { apiKey, baseUrl = 'https://api.deepseek.com' }: Pick<DeepSeekSearchOptions, 'apiKey' | 'baseUrl'>,
+  query: string,
+  count: number,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/tools/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ query, count }),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`DeepSeek 搜索返回 ${response.status}：${text.slice(0, 300)}`);
+  return parseJsonObject(text, 'DeepSeek 搜索的返回');
 }
 
 /** 地名、问题、site: 限定拼成一条查询；超长时截短问题，site: 限定保持完整。 */

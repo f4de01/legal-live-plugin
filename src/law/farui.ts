@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isRecord, parseJsonObject } from '../json.ts';
+import { regionName, regionPlaces } from '../pipeline/region.ts';
 import { acs3Authorization, sha256Hex } from './acs3.ts';
 import type { LawSearch, LawSearchRequest, Statute } from './search.ts';
 
@@ -30,12 +31,12 @@ export function createFaRuiLawSearch({
     async search(request: LawSearchRequest) {
       const url = new URL(`/${encodeURIComponent(workspaceId)}/farui/search/law/query`, endpoint);
       // 法睿没有按地域筛选的参数，地名放进检索问题和关键词里；不属于当地的地方规定由核心管线筛掉
-      const places = request.region ? [request.region.province, request.region.city].filter((p, i, all) => p && all.indexOf(p) === i) : [];
+      const places = request.region ? regionPlaces(request.region) : [];
       const keywords = [...request.keywords, ...places];
       const body = JSON.stringify({
         appId: 'farui',
         workspaceId,
-        query: places.length ? `${places.join('')} ${request.query}` : request.query,
+        query: request.region ? `${regionName(request.region)} ${request.query}` : request.query,
         ...(keywords.length ? { queryKeywords: keywords } : {}),
         pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
       });

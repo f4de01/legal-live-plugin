@@ -13,9 +13,12 @@ export const ASK_REGION = '您在哪个城市？';
 
 /** 副屏地域标签上的写法，如「江苏省苏州市」「上海市」；没识别出时为「全国」。 */
 export function regionName(region: Region | null): string {
-  if (!region) return '全国';
-  const { province, city } = region;
-  return province === city ? province : `${province}${city}`;
+  return region ? regionPlaces(region).join('') : '全国';
+}
+
+/** 地域里的地名，省在前、市在后，去掉空的和重复的（直辖市只留一个）。 */
+export function regionPlaces(region: Region): string[] {
+  return [...new Set([region.province, region.city].filter(Boolean))];
 }
 
 /** 认得出的地域：{province, city} 对象，或只写了一个地名的字符串；都没有算没识别出。 */
@@ -47,12 +50,13 @@ function isLocal(statute: Statute): boolean {
 export function appliesIn(statute: Statute, region: Region | null): boolean {
   if (!isLocal(statute)) return true;
   if (!region) return false;
-  return [region.province, region.city]
-    .map(placeCore)
-    .some((place) => place.length > 0 && statute.lawName.includes(place));
+  return regionPlaces(region).some((place) => statute.lawName.includes(placeCore(place)));
 }
 
-/** 没识别出地域时把问所在地排到第一条，模型自己写的同类问题不重复出现。 */
+/**
+ * 没识别出地域时把问所在地排到第一条，模型自己写的同类问题不重复出现。
+ * 律师问过也照样排上：律师一问就先从副屏撤下，但连麦者没答出所在地的话，下一次总结时它又回来。
+ */
 export function withRegionQuestion(followUps: readonly string[], region: Region | null): string[] {
   return region ? [...followUps] : [ASK_REGION, ...withoutAsked(followUps, [ASK_REGION])];
 }
