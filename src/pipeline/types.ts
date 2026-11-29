@@ -31,11 +31,26 @@ export type ScreenEvent =
   | { type: 'statutes'; at: number; statutes: Statute[] }
   /** 政府网站搜索的结果，副屏排在法规原文之后。pages 为空表示没搜到。 */
   | { type: 'gov'; at: number; pages: GovPage[] }
-  /** 结论：生成中每来一块就发一次，text 是到目前为止的全文；生成完再发一次 done 为 true 的，带引用核对。 */
+  /**
+   * 结论：生成中每来一块就发一次，text 是到目前为止的全文；生成完再发一次 done 为 true 的，带引用核对。
+   * 写到一半大模型后端出错或超时的，也发 done 为 true 的，带 interrupted，核对已写出的部分。
+   */
   | { type: 'conclusion'; at: number; text: string; done: false }
-  | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[] }
+  | { type: 'conclusion'; at: number; text: string; done: true; citations: Citation[]; interrupted?: true }
   /** 律师切到下一位：副屏清空，等新的一位说话。 */
-  | { type: 'next-caller'; at: number };
+  | { type: 'next-caller'; at: number }
+  /**
+   * 状态指示变了：恢复正常，或出了错（reason 写明哪个外部依赖出了什么错，供律师念给工程师听）。
+   * 只在变化时发；不清屏、不挡内容，切到下一位也不重置，不写进文字记录。
+   */
+  | { type: 'status'; at: number; stage: Stage; ok: true }
+  | { type: 'status'; at: number; stage: Stage; ok: false; reason: string };
+
+/**
+ * 副屏顶部三个状态指示对应的环节：采集（两路声音）、识别（语音转文字）、检索（转写之后的一切外部依赖：大模型后端、法律检索、政府网站搜索）。
+ * 核心管线只报检索；采集和识别由各自的模块报。
+ */
+export type Stage = 'capture' | 'recognition' | 'search';
 
 /** 一次连麦的文字记录：这一位在副屏上出现过的内容和律师的动作，按先后排。只有文字，没有音频。 */
 export interface CallRecord {

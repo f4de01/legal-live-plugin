@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPipeline } from '../src/pipeline/pipeline.ts';
+import { createPipeline, type PipelineDeps } from '../src/pipeline/pipeline.ts';
 import type { LlmBackend, LlmRequest } from '../src/llm/backend.ts';
 import type { LawSearch, LawSearchRequest, Statute } from '../src/law/search.ts';
 import type { GovPage, GovSearch, GovSearchRequest } from '../src/gov/search.ts';
@@ -69,6 +69,7 @@ function setup(
   at = 1_000,
   law: LawSearch = scriptedLaw(...Array.from({ length: 10 }, () => [])),
   gov: GovSearch = scriptedGov(),
+  timeoutsMs?: PipelineDeps['timeoutsMs'],
 ) {
   const events: ScreenEvent[] = [];
   const errors: unknown[] = [];
@@ -77,6 +78,7 @@ function setup(
     llm,
     law,
     gov,
+    timeoutsMs,
     clock: fixedClock(at),
     emit: (e) => events.push(e),
     onError: (error) => errors.push(error),
@@ -1169,7 +1171,7 @@ describe('核心管线：重新查', () => {
     expect(events).toEqual([]);
   });
 
-  it('重新查的检索出错时，副屏上原来的法规和结论保持不动', async () => {
+  it('重新查的检索出错时，副屏上原来的法规和结论保持不动，只有检索指示变色', async () => {
     const law = scriptedLaw([劳动合同法第四十七条]);
     const { pipeline, events, errors } = setup(scriptedLlm(辞退回答), 1_000, law);
     pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
@@ -1180,7 +1182,7 @@ describe('核心管线：重新查', () => {
     await pipeline.idle();
 
     expect(errors).toHaveLength(1);
-    expect(events.slice(before)).toEqual([]);
+    expect(events.slice(before).map((e) => e.type)).toEqual(['status']);
   });
 });
 
@@ -1319,6 +1321,17 @@ describe('核心管线：文字记录', () => {
     expect(archived.map((r) => r.entries.map((e) => e.type))).toEqual([['transcript', 'summary', 'gov'], ['transcript']]);
   });
 
+  it('状态指示不写进文字记录', async () => {
+    const law = scriptedLaw(); // 没有结果可给，替身会报错
+    const { pipeline, archived, events } = setup(scriptedLlm(辞退回答), 1_000, law);
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+    pipeline.close();
+
+    expect(events.some((e) => e.type === 'status')).toBe(true);
+    expect(archived[0]?.entries.map((e) => e.type)).toEqual(['transcript', 'summary', 'gov']);
+  });
+
   it('连麦者一句话都没说就切走的，不留空记录', async () => {
     const { pipeline, archived } = setup(scriptedLlm());
     pipeline.ingest(said('律师', 0, '下一位朋友，你好。'));
@@ -1327,5 +1340,242 @@ describe('核心管线：文字记录', () => {
     pipeline.close();
 
     expect(archived).toEqual([]);
+  });
+});
+
+/** 副屏上检索指示收到的每一次变化，只看状态和原因。 */
+function searchStatus(events: ScreenEvent[]) {
+  return events.flatMap((e) => (e.type === 'status' && e.stage === 'search' ? [e.ok ? '正常' : e.reason] : []));
+}
+
+describe('核心管线：出错不打断与状态指示', () => {
+  it('法律检索出错时，检索指示变色并写明原因，副屏上已有的问题总结和法规不动', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条]); // 第二次检索没有结果可给，替身会报错
+    const { pipeline, events } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    const before = events.filter((e) => e.type !== 'status');
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    const reasons = searchStatus(events);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toContain('法律检索');
+    expect(reasons[0]).toContain('替身检索没有更多结果');
+    // 出错之后副屏只多了新一轮的转写、问题总结和政府网站搜索结果，没有清屏、没有撤下法规
+    const after = events.filter((e) => e.type !== 'status').slice(before.length);
+    expect(after.map((e) => e.type)).toEqual(['transcript', 'summary', 'gov']);
+  });
+
+  it('法律检索恢复后，下一句话照常出法规和结论，检索指示自己恢复正常', async () => {
+    let calls = 0;
+    const law: LawSearch = {
+      search() {
+        calls += 1;
+        return calls === 1 ? Promise.reject(new Error('getaddrinfo ENOTFOUND')) : Promise.resolve([劳动合同法第四十七条]);
+      },
+    };
+    const { pipeline, events, statutes, conclusions } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['法律检索出错：getaddrinfo ENOTFOUND', '正常']);
+    expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第四十七条]]);
+    expect(conclusions().filter((e) => e.done)).toHaveLength(1);
+  });
+
+  it('两个依赖同时出错时，检索指示两个都写；一个恢复后只剩另一个', async () => {
+    let lawCalls = 0;
+    const law: LawSearch = {
+      search() {
+        lawCalls += 1;
+        return lawCalls === 1 ? Promise.reject(new Error('HTTP 500')) : Promise.resolve([劳动合同法第四十七条]);
+      },
+    };
+    const gov: GovSearch = { search: () => Promise.reject(new Error('HTTP 502')) };
+    const { pipeline, events } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law, gov);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(searchStatus(events).at(-1)).toBe('政府网站搜索出错：HTTP 502');
+    expect(searchStatus(events)).toContainEqual(expect.stringMatching(/法律检索出错：HTTP 500.*政府网站搜索出错：HTTP 502|政府网站搜索出错：HTTP 502.*法律检索出错：HTTP 500/));
+  });
+
+  it('大模型后端恢复后，下一句话照常出问题总结，检索指示自己恢复正常', async () => {
+    let calls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        calls += 1;
+        if (calls === 1) throw new Error('连接被重置');
+        yield request.json ? 辞退回答 : 默认结论;
+      },
+    };
+    const { pipeline, events, summaries } = setup(llm);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(summaries()).toHaveLength(1);
+    expect(searchStatus(events)).toEqual(['大模型后端出错：连接被重置', '正常']);
+  });
+
+  /** 会超时的替身：永远不返回。 */
+  const never = <T,>() => new Promise<T>(() => {});
+  const 很快超时 = { 大模型后端: 30, 法律检索: 30, 政府网站搜索: 30 };
+
+  it('法律检索一直不返回时按超时处理：检索指示写明超时，政府网站搜索结果照常上屏，管线不卡住', async () => {
+    const law: LawSearch = { search: () => never() };
+    const gov = scriptedGov([苏州工伤认定指南]);
+    const { pipeline, events, govPages, errors } = setup(scriptedLlm(辞退回答), 1_000, law, gov, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['法律检索超时：0.03 秒没有返回']);
+    expect(govPages()).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('问题总结时大模型后端一直不返回，按超时处理；恢复后下一句话照常出问题总结', async () => {
+    let calls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        calls += 1;
+        if (calls === 1) await never();
+        yield request.json ? 辞退回答 : 默认结论;
+      },
+    };
+    const { pipeline, events, summaries } = setup(llm, 1_000, undefined, undefined, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    expect(summaries()).toEqual([]);
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(summaries()).toHaveLength(1);
+    expect(searchStatus(events)).toEqual(['大模型后端超时：0.03 秒没有返回', '正常']);
+  });
+
+  it('结论写到一半大模型后端不再吐字，按超时处理：已写出的部分留在副屏上，标明没写完，引用照样核对', async () => {
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (request.json) {
+          yield 辞退回答;
+          return;
+        }
+        yield '依照《中华人民共和国劳动合同法》第四十七条，';
+        await never();
+      },
+    };
+    const { pipeline, events, conclusions, archived } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]), undefined, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.close();
+
+    const text = '依照《中华人民共和国劳动合同法》第四十七条，';
+    const finished = { type: 'conclusion', at: 1_000, text, done: true, interrupted: true, citations: [
+      { cited: '《中华人民共和国劳动合同法》第四十七条', start: 2, check: 'verified', statute: 劳动合同法第四十七条 },
+    ] };
+    expect(conclusions()).toEqual([{ type: 'conclusion', at: 1_000, text, done: false }, finished]);
+    expect(searchStatus(events)).toEqual(['大模型后端超时：0.03 秒没有返回']);
+    expect(archived[0]?.entries.at(-1)).toEqual(finished);
+  });
+
+  it('结论一个字还没写出来大模型后端就出错时，不上一段空结论', async () => {
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (request.json) yield 辞退回答;
+        else throw new Error('HTTP 503');
+      },
+    };
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(conclusions()).toEqual([]);
+  });
+
+  it('外部依赖同步抛错也只记一次出错，不让核心程序退出', async () => {
+    const law: LawSearch = {
+      search() {
+        throw new Error('配置里没有 API Key');
+      },
+    };
+    const gov: GovSearch = {
+      search() {
+        throw new Error('配置里没有密钥');
+      },
+    };
+    const { pipeline, events, summaries } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law, gov);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(summaries()).toHaveLength(2);
+    const last = searchStatus(events).at(-1);
+    expect(last).toContain('法律检索出错：配置里没有 API Key');
+    expect(last).toContain('政府网站搜索出错：配置里没有密钥');
+  });
+
+  it('政府网站搜索出错时，检索指示写明是政府网站搜索', async () => {
+    const gov: GovSearch = { search: () => Promise.reject(new Error('HTTP 502')) };
+    const { pipeline, events } = setup(scriptedLlm(辞退回答), 1_000, scriptedLaw([劳动合同法第四十七条]), gov);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['政府网站搜索出错：HTTP 502']);
+  });
+
+  it('问题总结时大模型后端出错，检索指示写明是大模型后端，副屏上已有的内容不动', async () => {
+    let calls = 0;
+    const llm: LlmBackend = {
+      async *stream() {
+        calls += 1;
+        if (calls === 1) yield 辞退回答;
+        else if (calls === 2) yield 默认结论;
+        else throw new Error('连接被重置');
+      },
+    };
+    const { pipeline, events } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]));
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+    const before = events.length;
+
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['大模型后端出错：连接被重置']);
+    expect(events.slice(before).map((e) => e.type)).toEqual(['transcript', 'status']);
+  });
+
+  it('写结论时大模型后端出错，检索指示写明是大模型后端，已上屏的法规不动', async () => {
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (request.json) yield 辞退回答;
+        else throw new Error('请求超出限额');
+      },
+    };
+    const { pipeline, events, statutes } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(statutes()).toHaveLength(1);
+    expect(searchStatus(events)).toEqual(['大模型后端出错：请求超出限额']);
   });
 });

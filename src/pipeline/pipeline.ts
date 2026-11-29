@@ -1,4 +1,4 @@
-import type { GovSearch } from '../gov/search.ts';
+import type { GovPage, GovSearch } from '../gov/search.ts';
 import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
 import { checkCitations, conclude } from './conclude.ts';
@@ -6,6 +6,8 @@ import { searchStatutes } from './statutes.ts';
 import { regionName, type Region } from '../region.ts';
 import { withRegionQuestion } from './region.ts';
 import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
+import { createSearchStatus, type SearchStatus } from './status.ts';
+import { DEFAULT_TIMEOUTS_MS, timedGov, timedLaw, timedLlm, type Dependency } from './timeout.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
 import type { CallRecord, CaseSummary, Clock, RecordEntry, ScreenEvent, TranscriptSegment } from './types.ts';
 
@@ -15,8 +17,10 @@ export interface PipelineDeps {
   gov: GovSearch;
   clock: Clock;
   emit: (event: ScreenEvent) => void;
-  /** 外部依赖出错时调用；副屏上已有的内容保持不动。 */
+  /** 外部依赖出错或超时时调用；副屏上已有的内容保持不动，只有检索指示变色。 */
   onError?: (error: unknown) => void;
+  /** 各外部依赖的超时（毫秒），没给的用 DEFAULT_TIMEOUTS_MS。 */
+  timeoutsMs?: Partial<Record<Dependency, number>>;
   /** 一次连麦结束时（切到下一位或直播结束）收到它的文字记录；连麦者一句话没说的不给。 */
   archive?: (record: CallRecord) => void;
 }
@@ -47,11 +51,21 @@ interface Round {
   searchTerms: string;
 }
 
-export function createPipeline(deps: PipelineDeps): Pipeline {
+export function createPipeline(given: PipelineDeps): Pipeline {
+  const timeouts = { ...DEFAULT_TIMEOUTS_MS, ...given.timeoutsMs };
+  // 一直不返回的依赖按超时算出错，后面的处理照常进行
+  const deps: PipelineDeps = {
+    ...given,
+    llm: timedLlm(given.llm, timeouts.大模型后端),
+    law: timedLaw(given.law, timeouts.法律检索),
+    gov: timedGov(given.gov, timeouts.政府网站搜索),
+  };
   const { clock, emit, archive = () => {} } = deps;
   /** 所有一次连麦在途的处理，切到下一位之后上一位的也算，idle 都要等。 */
   const inFlight = new Set<Promise<void>>();
-  let call = startCall(deps, inFlight);
+  /** 检索指示反映的是外部依赖本身好不好，不随切到下一位重置。 */
+  const status = createSearchStatus(clock, emit);
+  let call = startCall(deps, inFlight, status);
   let closed = false;
   const endCall = () => {
     const record = call.end();
@@ -64,7 +78,7 @@ export function createPipeline(deps: PipelineDeps): Pipeline {
     nextCaller() {
       if (closed) return;
       endCall();
-      call = startCall(deps, inFlight);
+      call = startCall(deps, inFlight, status);
       emit({ type: 'next-caller', at: clock.now() });
     },
     close() {
@@ -84,6 +98,7 @@ function recordEntryOf(event: ScreenEvent): RecordEntry | null {
     case 'conclusion':
       return event.done ? event : null;
     case 'next-caller':
+    case 'status':
       return null;
     default:
       return event;
@@ -94,6 +109,7 @@ function recordEntryOf(event: ScreenEvent): RecordEntry | null {
 function startCall(
   { llm, law, gov, clock, emit, onError = console.error }: PipelineDeps,
   inFlight: Set<Promise<void>>,
+  status: SearchStatus,
 ): Call {
   /** 切到下一位之后，这一位晚到的结果不上屏，也不再为它发起检索和结论生成。 */
   let ended = false;
@@ -142,7 +158,14 @@ function startCall(
         stale = false;
         try {
           const heard = [...transcript];
-          const result = await summarize(llm, { transcript: heard, asked: [...asked] });
+          let result: SummaryResult;
+          try {
+            result = await summarize(llm, { transcript: heard, asked: [...asked] });
+            status.ok('大模型后端');
+          } catch (error) {
+            status.failed('大模型后端', error);
+            throw error;
+          }
           if (ended) break;
           // 所在地说过一次就算数：模型这次没写地域时沿用上次的，改口才换
           region = result.summary.region ?? region;
@@ -174,7 +197,9 @@ function startCall(
     let statutes: Statute[];
     try {
       statutes = await searchStatutes(law, round.summary, round.searchTerms);
+      status.ok('法律检索');
     } catch (error) {
+      status.failed('法律检索', error);
       onError(error);
       return;
     }
@@ -186,30 +211,41 @@ function startCall(
 
   /** 政府网站搜索和法规检索同时发起，互不等待；结果原样上屏，晚到的旧结果丢掉。 */
   async function searchGov(round: Round) {
+    let pages: GovPage[];
     try {
-      const pages = await gov.search({ query: round.summary.gist, region: round.summary.region });
-      if (round.id <= shownGovFor) return;
-      shownGovFor = round.id;
-      put({ type: 'gov', at: clock.now(), pages });
+      pages = await gov.search({ query: round.summary.gist, region: round.summary.region });
+      status.ok('政府网站搜索');
     } catch (error) {
+      status.failed('政府网站搜索', error);
       onError(error);
+      return;
     }
+    if (round.id <= shownGovFor) return;
+    shownGovFor = round.id;
+    put({ type: 'gov', at: clock.now(), pages });
   }
 
   /** 结论边生成边上屏；更新一轮的法规上屏之后，这一轮的结论不再上屏。 */
   async function writeConclusion(round: Round, statutes: Statute[]) {
     const outdated = () => ended || round.id < shownStatutesFor;
+    let text = '';
     try {
-      let text = '';
       for await (text of conclude(llm, { ...round, statutes })) {
         if (outdated()) return;
         put({ type: 'conclusion', at: clock.now(), text, done: false });
       }
-      if (outdated()) return;
-      put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) });
+      status.ok('大模型后端');
     } catch (error) {
+      status.failed('大模型后端', error);
       onError(error);
+      // 已写出的部分留在副屏上，但标明没写完、引用照样核对，不让它看着像还在写、引用没人核过
+      if (text && !outdated()) {
+        put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes), interrupted: true });
+      }
+      return;
     }
+    if (outdated()) return;
+    put({ type: 'conclusion', at: clock.now(), text, done: true, citations: checkCitations(text, statutes) });
   }
 
   return {

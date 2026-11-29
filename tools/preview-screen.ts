@@ -90,6 +90,8 @@ const pipeline = createPipeline({
 pipeline.ingest({ speaker: '律师', atMs: 0, text: '你好，请说。', final: true });
 pipeline.ingest({ speaker: '连麦者', atMs: 3_000, text: '我在装修公司干了三年，月薪八千，老板口头让我明天别来了。', final: true });
 await pipeline.idle();
+// 出错时的检索指示：替身都不出错，这一条手写，只为看样式
+events.push({ type: 'status', at: 0, stage: 'search', ok: false, reason: '政府网站搜索超时：15 秒没有返回' });
 
 const screenFile = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
 const page = screenFile('index.html');

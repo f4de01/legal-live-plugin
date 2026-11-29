@@ -123,7 +123,13 @@ function renderConclusion(event) {
         ...('statute' in c ? [el('q', { textContent: c.statute.text })] : []),
       ])))
     : el('p', { className: 'empty', textContent: '结论里没有法条引用' });
-  conclusionEl.replaceChildren(el('h2', { textContent: '结论' }), body, el('h2', { textContent: '引用核对' }), checks);
+  conclusionEl.replaceChildren(
+    el('h2', { textContent: '结论' }),
+    body,
+    ...(event.interrupted ? [el('p', { className: 'interrupted', textContent: '没写完：大模型后端中途出错，原因见顶部检索指示' })] : []),
+    el('h2', { textContent: '引用核对' }),
+    checks,
+  );
 }
 
 /** @param {EventOf<'transcript'>} event */
@@ -137,7 +143,21 @@ function renderTranscript({ segment }) {
   if (pane) pane.scrollTop = pane.scrollHeight;
 }
 
-/** 切到下一位：副屏回到等连麦者说话的样子。 */
+/** @type {Record<EventOf<'status'>['stage'], HTMLElement>} */
+const indicators = { capture: byId('status-capture'), recognition: byId('status-recognition'), search: byId('status-search') };
+
+/**
+ * 状态指示变色、写原因；副屏上别的内容一概不动。
+ * @param {EventOf<'status'>} event
+ */
+function renderStatus(event) {
+  const indicator = indicators[event.stage];
+  indicator.className = `indicator ${event.ok ? 'ok' : 'error'}`;
+  const state = indicator.querySelector('.state');
+  if (state) state.textContent = event.ok ? '正常' : event.reason;
+}
+
+/** 切到下一位：副屏回到等连麦者说话的样子。状态指示不动。 */
 function renderNextCaller() {
   regionEl.textContent = '全国';
   summaryEl.replaceChildren(el('p', { className: 'empty', textContent: '等待连麦者说话…' }));
@@ -205,4 +225,5 @@ events.addEventListener('message', (message) => {
   if (event.type === 'conclusion') renderConclusion(event);
   if (event.type === 'transcript') renderTranscript(event);
   if (event.type === 'next-caller') renderNextCaller();
+  if (event.type === 'status') renderStatus(event);
 });

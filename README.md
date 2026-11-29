@@ -33,7 +33,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 ## 结构
 
-- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
+- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。外部依赖出错或超时（`timeout.ts`，默认各 15 秒，大模型按流式的每一块算）时副屏已有的内容不动，只有检索的状态指示变红写明原因，下一次调用成功就恢复（`status.ts`）；采集和识别的指示等对应模块接入后由它们报，现在显示「未接入」。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
 - `src/region.ts`：地域的类型和写法，核心管线和外部接口共用。外部接口（`src/llm/`、`src/law/`、`src/gov/`）不引 `src/pipeline/`，lint 会拦。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。

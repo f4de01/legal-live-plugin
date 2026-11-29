@@ -109,7 +109,7 @@ function renderEntry(entry: RecordEntry): string[] {
       ];
     case 'conclusion':
       return [
-        `${at} **结论**`,
+        `${at} **结论**${entry.interrupted ? '（没写完：大模型后端中途出错）' : ''}`,
         '',
         ...quote(entry.text),
         '',
