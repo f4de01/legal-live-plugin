@@ -26,6 +26,17 @@ export function parseScript(text: string, source = '剧本'): TranscriptSegment[
   return segments;
 }
 
+/** 把转写片段写成剧本格式，一段一行，时间精确到秒；录音识别的结果这样写下来，拿去和剧本对照打分。 */
+export function formatScript(segments: readonly TranscriptSegment[]): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const time = (atMs: number) => {
+    const total = Math.floor(atMs / 1000);
+    const [h, m, s] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+    return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  };
+  return segments.map((s) => `${time(s.atMs)} ${s.speaker}：${s.text}\n`).join('');
+}
+
 function isSpeaker(value: string | undefined): value is Speaker {
   return value === "连麦者" || value === "律师";
 }

@@ -9,6 +9,9 @@
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "replay": "tsx src/cli/replay.ts",
+    "listen": "tsx src/cli/listen.ts",
+    "asr:models": "tsx tools/asr-models.ts",
+    "asr:score": "tsx tools/asr-score.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
@@ -32,5 +35,8 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "sherpa-onnx-node": "^2.0.3"
   }
 }

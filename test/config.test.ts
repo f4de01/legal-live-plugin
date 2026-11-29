@@ -1,4 +1,8 @@
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseJsonObject } from '../src/json.ts';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.ts';
 import { createGovSearch } from '../src/gov/create.ts';
@@ -13,5 +17,37 @@ describe('配置示例', () => {
     expect(() => createLlmBackend(config)).not.toThrow();
     expect(() => createLawSearch(config)).not.toThrow();
     expect(() => createGovSearch(config)).not.toThrow();
+  });
+
+  it('语音识别的模型目录和热词表按配置文件所在目录解析，指向仓库里的法律术语热词表', () => {
+    const config = loadConfig(fileURLToPath(new URL('../config.example.json', import.meta.url)));
+
+    expect(config.asr?.hotwords).toBe(fileURLToPath(new URL('../asr/热词-法律术语.txt', import.meta.url)));
+    expect(config.asr?.streamingModel).toBe(fileURLToPath(new URL('../models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30', import.meta.url)));
+    expect(existsSync(config.asr?.hotwords ?? '')).toBe(true);
+  });
+});
+
+describe('配置：语音识别', () => {
+  const write = (asr: unknown) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'legal-live-config-')), 'config.json');
+    const example = parseJsonObject(readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'), '配置示例');
+    writeFileSync(path, JSON.stringify({ ...example, asr }));
+    return path;
+  };
+
+  it('没写 asr 时照样读得通：剧本回放用不到语音识别', () => {
+    expect(loadConfig(write(undefined)).asr).toBeUndefined();
+  });
+
+  it('热词加分没写时取默认值', () => {
+    const config = loadConfig(write({ streamingModel: 's', offlineModel: 'o', hotwords: 'h.txt' }));
+
+    expect(config.asr?.hotwordsScore).toBeGreaterThan(0);
+  });
+
+  it('缺模型目录或热词表时说清楚缺哪一项', () => {
+    expect(() => loadConfig(write({ streamingModel: 's', hotwords: 'h.txt' }))).toThrow(/asr\.offlineModel/);
+    expect(() => loadConfig(write({ streamingModel: 's', offlineModel: 'o' }))).toThrow(/asr\.hotwords/);
   });
 });

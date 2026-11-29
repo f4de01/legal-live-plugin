@@ -25,5 +25,11 @@
   },
   "records": {
     "dir": "records"
+  },
+  "asr": {
+    "streamingModel": "models/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
+    "offlineModel": "models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03",
+    "hotwords": "asr/热词-法律术语.txt",
+    "hotwordsScore": 1.5
   }
 }

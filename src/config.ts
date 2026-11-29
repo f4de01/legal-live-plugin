@@ -40,7 +40,22 @@ export interface Config {
   records: {
     dir: string;
   };
+  /**
+   * 本机语音识别（sherpa-onnx）。剧本回放用不到，可以不写；路径都按配置文件所在目录解析，模型由 npm run asr:models 下载。
+   * streamingModel 是边说边出字的流式模型，offlineModel 是一句话说完后重新识别定稿的模型，两个都是 transducer 模型的目录。
+   */
+  asr?: {
+    streamingModel: string;
+    offlineModel: string;
+    /** 法律术语热词表，一行一个术语。 */
+    hotwords: string;
+    /** 热词加分，越大越容易认成热词，也越容易把不是热词的话硬认成热词。 */
+    hotwordsScore: number;
+  };
 }
+
+/** 热词加分的默认值，sherpa-onnx 文档的示例值。 */
+const DEFAULT_HOTWORDS_SCORE = 1.5;
 
 export function configPath(): string {
   const fromEnv = process.env.LEGAL_LIVE_CONFIG;
@@ -93,6 +108,11 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
       : fileURLToPath(new URL('../records/', import.meta.url));
   const str = (value: unknown) => (typeof value === 'string' ? value : '');
   const optionalStr = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  const asr = isRecord(raw.asr) ? raw.asr : undefined;
+  const asrPath = (field: string) => {
+    const value = asr?.[field];
+    return typeof value === 'string' && value.trim() ? resolve(dirname(path), value.trim()) : fail(`缺少 asr.${field}，示例见 config.example.json`);
+  };
 
   return {
     llm: { backend, model },
@@ -110,5 +130,11 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
     },
     screen: { port: typeof screen?.port === 'number' ? screen.port : undefined },
     records: { dir: recordsDir },
+    asr: asr && {
+      streamingModel: asrPath('streamingModel'),
+      offlineModel: asrPath('offlineModel'),
+      hotwords: asrPath('hotwords'),
+      hotwordsScore: typeof asr.hotwordsScore === 'number' && asr.hotwordsScore > 0 ? asr.hotwordsScore : DEFAULT_HOTWORDS_SCORE,
+    },
   };
 }

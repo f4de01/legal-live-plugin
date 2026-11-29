@@ -132,13 +132,20 @@ function renderConclusion(event) {
   );
 }
 
+/**
+ * 每路声音正在说的那一句（临时片段），定稿时就地换成定稿的字。语音识别保证同一路一句定稿之前不出下一句的临时片段。
+ * @type {Partial<Record<EventOf<'transcript'>['segment']['speaker'], HTMLElement>>}
+ */
+const speaking = {};
+
 /** @param {EventOf<'transcript'>} event */
 function renderTranscript({ segment }) {
-  if (!segment.final) return;
-  transcriptEl.append(el('p', { className: `line ${segment.speaker}` }, [
-    el('b', { textContent: segment.speaker }),
-    segment.text,
-  ]));
+  const { speaker } = segment;
+  const line = speaking[speaker] ?? transcriptEl.appendChild(el('p'));
+  line.className = segment.final ? `line ${speaker}` : `line ${speaker} temp`;
+  line.replaceChildren(el('b', { textContent: speaker }), segment.text);
+  if (segment.final) delete speaking[speaker];
+  else speaking[speaker] = line;
   const pane = transcriptEl.parentElement;
   if (pane) pane.scrollTop = pane.scrollHeight;
 }
@@ -165,6 +172,7 @@ function renderNextCaller() {
   govEl.replaceChildren();
   conclusionEl.replaceChildren();
   transcriptEl.replaceChildren();
+  for (const speaker of /** @type {const} */ (['连麦者', '律师'])) delete speaking[speaker];
 }
 
 /**
