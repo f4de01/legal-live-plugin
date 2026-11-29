@@ -41,7 +41,7 @@ let lawCalls = 0;
 const loggedLaw: typeof law = {
   search(request) {
     lawCalls += 1;
-    console.log(`[${elapsed()}s] 法规检索（第 ${lawCalls} 次）：${request.query}（案由：${request.keywords.join('、') || '无'}）`);
+    console.log(`[${elapsed()}s] 法规检索（第 ${lawCalls} 次）：${request.query}`);
     return law.search(request);
   },
 };

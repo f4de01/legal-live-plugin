@@ -586,6 +586,18 @@ describe('核心管线：法规原文', () => {
     expect(summaries().at(-1)?.summary).not.toHaveProperty('searchTerms');
   });
 
+  it('案由不拼进检索请求：只带检索词和地域', async () => {
+    // #19 实测：劳动案拼上「劳动争议」只查到仲裁程序规定，不拼才查到劳动合同法第八十七条
+    const llm = scriptedLlm(JSON.stringify({ ...辞退, searchTerms: ['用人单位违法解除劳动合同', '赔偿金'] }));
+    const law = scriptedLaw([劳动合同法第八十七条]);
+    const { pipeline } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州一家公司干了三年，昨天老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(law.requests).toEqual([{ query: '用人单位违法解除劳动合同 赔偿金', region: 苏州 }]);
+  });
+
   it.each([
     ['没给检索词', undefined],
     ['检索词全是空格', '  '],
