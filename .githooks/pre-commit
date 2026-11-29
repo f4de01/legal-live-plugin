@@ -1,0 +1,3 @@
+#!/bin/sh
+# 提交前跑 npm run check；这是仓库唯一的把关（没有 CI）。
+exec npm run check

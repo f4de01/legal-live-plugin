@@ -1,5 +1,6 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { isRecord, parseJsonObject } from '../json.ts';
+import { acs3Authorization, sha256Hex } from './acs3.ts';
 import type { LawSearch, LawSearchRequest, Statute } from './search.ts';
 
 export interface FaRuiOptions {
@@ -17,7 +18,7 @@ const PAGE_SIZE = 10;
 
 /**
  * 通义法睿的法规检索（阿里云 OpenAPI FaRui RunSearchLawQuery），用 AccessKey 按 ACS3-HMAC-SHA256 签名。
- * 文档：https://help.aliyun.com/zh/model-studio/api-farui-2024-06-28-runsearchlawquery
+ * 字段对应、文档里的矛盾和真实调用的结果，改这个文件前先看 docs/接口/通义法睿.md。
  */
 export function createFaRuiLawSearch({
   accessKeyId,
@@ -44,11 +45,6 @@ export function createFaRuiLawSearch({
   };
 }
 
-function sha256Hex(data: string): string {
-  return createHash('sha256').update(data, 'utf8').digest('hex');
-}
-
-/** 阿里云 OpenAPI V3 签名：https://help.aliyun.com/zh/sdk/product-overview/v3-request-structure-and-signature */
 function signedHeaders({
   url,
   body,
@@ -69,16 +65,14 @@ function signedHeaders({
     'x-acs-signature-nonce': randomUUID(),
     'x-acs-content-sha256': sha256Hex(body),
   };
-  const names = Object.keys(headers).sort();
-  const canonicalHeaders = names.map((name) => `${name}:${headers[name]?.trim() ?? ''}\n`).join('');
-  const signedNames = names.join(';');
-  const canonicalRequest = ['POST', url.pathname, '', canonicalHeaders, signedNames, headers['x-acs-content-sha256']].join('\n');
-  const stringToSign = `ACS3-HMAC-SHA256\n${sha256Hex(canonicalRequest)}`;
-  const signature = createHmac('sha256', accessKeySecret).update(stringToSign, 'utf8').digest('hex');
-  return {
-    ...headers,
-    Authorization: `ACS3-HMAC-SHA256 Credential=${accessKeyId},SignedHeaders=${signedNames},Signature=${signature}`,
-  };
+  const authorization = acs3Authorization({
+    method: 'POST',
+    canonicalUri: url.pathname,
+    headers,
+    accessKeyId,
+    accessKeySecret,
+  });
+  return { ...headers, Authorization: authorization };
 }
 
 /** 文档说返回可能是 SSE，示例却是一个 JSON 对象；两种都认，SSE 取最后一个带内容的 data 行。 */
