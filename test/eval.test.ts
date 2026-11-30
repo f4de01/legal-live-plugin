@@ -287,7 +287,7 @@ describe('评测：两次结果并排比较', () => {
     expect(table).toContain('| 追问命中 | 1/2 | 1/2 | 0 |');
   });
 
-  it('两次的剧本相同时，输出和逐表照搬记分表一样，不加开头说明', () => {
+  it('两次的剧本相同时，输出和逐表照搬记分表一样，不加开头说明（回归保护）', () => {
     const before = saved('a', [scenario('甲', [2_000], 0), scenario('乙', [4_000], 1)]);
     const after = saved('b', [scenario('甲', [3_000], 2), scenario('乙', [5_000], 0)]);
 
