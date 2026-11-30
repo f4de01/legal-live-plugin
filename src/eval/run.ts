@@ -58,11 +58,12 @@ export function summarizeRun(results: readonly ScenarioResult[]): RunSummary {
     const all = results.flatMap(pick);
     return { hit: all.filter(Boolean).length, of: all.length };
   };
+  const rounds = results.map((r) => r.rounds);
   return {
     latency: {
-      summary: distribution(results, 'summary'),
-      statutes: distribution(results, 'statutes'),
-      conclusionStart: distribution(results, 'conclusionStart'),
+      summary: distribution(rounds, 'summary'),
+      statutes: distribution(rounds, 'statutes'),
+      conclusionStart: distribution(rounds, 'conclusionStart'),
     },
     citations: {
       total: sum((r) => r.citations.total),
@@ -237,11 +238,15 @@ function scorecard(summary: RunSummary, results: readonly ScenarioResult[]): Sco
   return [{ title: SUITE_TITLE, rows: suite }, ...perScenario];
 }
 
-function distribution(results: readonly ScenarioResult[], stage: Stage): Distribution {
+/**
+ * 一段输出的耗时分布。each 是各段剧本（实时直播时只有一段）的轮次，「没上屏」只在同一段里往后看。
+ * 评测汇总和 live 退出时报的耗时共用。
+ */
+export function distribution(each: readonly (readonly RoundTiming[])[], stage: Stage): Distribution {
   const { field, targetMs } = STAGE_INFO[stage];
   const shown: number[] = [];
   let missed = 0;
-  for (const { rounds } of results) {
+  for (const rounds of each) {
     rounds.forEach((round, i) => {
       const ms = round[field];
       if (ms !== null) shown.push(ms);
@@ -251,15 +256,12 @@ function distribution(results: readonly ScenarioResult[], stage: Stage): Distrib
       else if (rounds.slice(i + 1).every((later) => later[field] === null)) missed += 1;
     });
   }
-  const sorted = shown.toSorted((a, b) => a - b);
+  return { targetMs, ...spread(shown), missed, withinTarget: shown.filter((ms) => ms <= targetMs).length };
+}
+
+/** 一组毫秒数的条数、中位、九成分位、最长；分位数按最近秩，没有数时为 null。 */
+export function spread(values: readonly number[]): { count: number; p50: number | null; p90: number | null; max: number | null } {
+  const sorted = values.toSorted((a, b) => a - b);
   const rank = (p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] ?? null;
-  return {
-    targetMs,
-    count: sorted.length,
-    missed,
-    p50: rank(0.5),
-    p90: rank(0.9),
-    max: sorted.at(-1) ?? null,
-    withinTarget: sorted.filter((ms) => ms <= targetMs).length,
-  };
+  return { count: sorted.length, p50: rank(0.5), p90: rank(0.9), max: sorted.at(-1) ?? null };
 }

@@ -227,7 +227,8 @@ function tallyCitations(events: readonly ScreenEvent[]): CitationTally {
   return tally;
 }
 
-function roundTimings(observed: readonly Observed[]): RoundTiming[] {
+/** 按轮算三段耗时，按轮次号排。评测一段剧本、实时直播（live 退出时报耗时）共用。 */
+export function roundTimings(observed: readonly Observed[]): RoundTiming[] {
   const rounds = new Map<number, RoundTiming>();
   for (const { event, round } of observed) {
     if (!round) continue;
