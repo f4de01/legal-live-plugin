@@ -2,6 +2,7 @@
  * 新测试在旧代码上跑：把当前的测试文件放到基准版本（默认 main）的代码上跑一遍，
  * 列出这次新加、却在旧代码上也通过的测试。它们挡得住回归，但证明不了这次新加的行为。
  * 名字里（含所在的 describe）带「（回归保护）」的算有意为之，其余的有一条就退出码 1：工单分支合进 main 前的把关。
+ * 在旧代码上失败的新测试会再串行跑一遍，重跑通过的算在旧代码上也通过（失败是机器忙、超时，不是证明）。
  *
  *   npm run tests:on-base [-- <基准，默认 main>]
  */
@@ -48,9 +49,24 @@ try {
   spawnSync(process.execPath, [vitestEntry, 'run', '--reporter=json', `--outputFile=${currentReport}`], { cwd: root, encoding: 'utf8' });
   if (!existsSync(currentReport)) throw new Error('vitest 没有写出当前代码上的结果');
   const statusOnBase = new Map(results.map((r) => [r.name, r.status]));
-  const fresh = testResults(JSON.parse(readFileSync(currentReport, 'utf8')))
-    .filter((r) => !baseNames.has(r.name))
-    .map((r) => ({ name: r.name, status: statusOnBase.get(r.name) ?? 'not-run' }));
+  const freshNames = testResults(JSON.parse(readFileSync(currentReport, 'utf8')))
+    .map((r) => r.name)
+    .filter((name) => !baseNames.has(name));
+
+  // 在旧代码上失败的新测试，所在文件单独串行再跑一遍，两次都失败才算变红：
+  // 机器忙时（几个代理同时跑 vitest）靠计时的测试会超时，误算成「证明了新行为」（#41 回顾）
+  const redFiles = [...new Set(results.filter((r) => freshNames.includes(r.name) && r.status === 'failed').map((r) => r.file))];
+  if (redFiles.length) {
+    const retryReport = join(dir, 'retry-report.json');
+    vitest('run', '--no-file-parallelism', '--reporter=json', `--outputFile=${retryReport}`, ...redFiles);
+    if (!existsSync(retryReport)) throw new Error('vitest 没有写出重跑的结果');
+    const retried = testResults(JSON.parse(readFileSync(retryReport, 'utf8')));
+    if (!retried.length) throw new Error(`重跑没有跑到任何测试：${redFiles.join('、')}`);
+    for (const r of retried) {
+      if (r.status === 'passed' && statusOnBase.get(r.name) === 'failed') statusOnBase.set(r.name, 'passed');
+    }
+  }
+  const fresh = freshNames.map((name) => ({ name, status: statusOnBase.get(name) ?? 'not-run' }));
   const passing = fresh.filter((r) => r.status === 'passed');
   const guards = passing.filter((r) => r.name.includes(REGRESSION_GUARD));
   const unexplained = passing.filter((r) => !r.name.includes(REGRESSION_GUARD));
@@ -73,15 +89,16 @@ try {
   rmSync(dir, { recursive: true, force: true });
 }
 
-/** vitest 的 json 报告：testResults[].assertionResults[]，名字写成「描述 > 测试名」。 */
-function testResults(report: unknown): { name: string; status: string }[] {
+/** vitest 的 json 报告：testResults[].assertionResults[]，名字写成「描述 > 测试名」，file 是测试文件的绝对路径。 */
+function testResults(report: unknown): { name: string; status: string; file: string }[] {
   if (!isRecord(report) || !Array.isArray(report.testResults)) return [];
   return report.testResults.flatMap((file) => {
     if (!isRecord(file) || !Array.isArray(file.assertionResults)) return [];
+    const path = typeof file.name === 'string' ? file.name : '';
     return file.assertionResults.flatMap((test) => {
       if (!isRecord(test) || typeof test.title !== 'string' || typeof test.status !== 'string') return [];
       const ancestors = Array.isArray(test.ancestorTitles) ? test.ancestorTitles.map(String) : [];
-      return [{ name: [...ancestors, test.title].join(' > '), status: test.status }];
+      return [{ name: [...ancestors, test.title].join(' > '), status: test.status, file: path }];
     });
   });
 }

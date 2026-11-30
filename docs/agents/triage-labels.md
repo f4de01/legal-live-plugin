@@ -21,3 +21,7 @@ Edit the "Label in our tracker" column to match whatever vocabulary you actually
 `ready-for-agent` 的票，验收里只能放代理在本机做得到的条目。需要真实凭据、律师的 Mac、或律师本人判断的验收，分诊时拆成一张 `ready-for-human` 子票，挂在原票下面。原票做完就照 CLAUDE.md 合并、关票，不等子票。
 
 实现中途才发现这种条目时，代理自己开子票，把条目连同要确认的事项移过去，然后照常合并、关票。
+
+## 补覆盖的测试写明「（回归保护）」
+
+验收里要的新测试，如果它要证明的行为改动前就成立（只是以前没测到），在验收条目里写明这条测试名要带「（回归保护）」。实现的代理照写，`npm run tests:on-base` 一次通过，不用等它报出来再补（见 CODING_STANDARDS.md「新测试要证明新行为」）。#41 的「stop() 后不补静音」就是这种。
