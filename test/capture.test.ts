@@ -1,0 +1,177 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import { startCapture, type Capture } from '../src/capture/capture.ts';
+import type { Speaker } from '../src/pipeline/types.ts';
+
+const FAKE = fileURLToPath(new URL('./fixtures/fake-capture.mjs', import.meta.url));
+
+type Action =
+  | { audio: 'caller' | 'lawyer'; samples: number[] }
+  | { status: unknown }
+  | { raw: number[] }
+  | { stderr: string }
+  | { wait: number }
+  | { exit: number };
+
+const dirs: string[] = [];
+const captures: Capture[] = [];
+afterEach(async () => {
+  await Promise.all(captures.splice(0).map((capture) => capture.stop()));
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+/** 起一个照剧本跑的采集小工具替身，记下交出来的音频和采集指示。 */
+function run(runs: Action[][], { command = process.execPath, restartDelayMs = 50 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'capture-test-'));
+  dirs.push(dir);
+  const script = join(dir, 'script.json');
+  writeFileSync(script, JSON.stringify(runs));
+  const audio: { speaker: Speaker; samples: number[]; sampleRate: number }[] = [];
+  const statuses: (string | null)[] = [];
+  const capture = startCapture({
+    command,
+    args: [FAKE, script],
+    restartDelayMs,
+    buildHint: '先跑 npm run capture:build',
+    onAudio(speaker, samples, sampleRate) {
+      audio.push({ speaker, samples: [...samples], sampleRate });
+    },
+    onStatus(problem) {
+      statuses.push(problem);
+    },
+  });
+  captures.push(capture);
+  return { audio, statuses, capture };
+}
+
+async function until(check: () => boolean, ms = 5000) {
+  const deadline = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('等超时了');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+describe('采集：读采集小工具的两路声音', () => {
+  it('连麦者和律师两路的音频分开交出，16 位样本换成 [-1, 1]', async () => {
+    const { audio } = run([[
+      { audio: 'caller', samples: [16384, -32768] },
+      { audio: 'lawyer', samples: [8192] },
+    ]]);
+    await until(() => audio.length === 2);
+    expect(audio).toEqual([
+      { speaker: '连麦者', samples: [0.5, -1], sampleRate: 16000 },
+      { speaker: '律师', samples: [0.25], sampleRate: 16000 },
+    ]);
+  });
+
+  it('一帧分几次到达也能拼回来', async () => {
+    // 类型 1、长度 4（两个样本：16384、8192），拆在头部中间和正文中间
+    const { audio } = run([[
+      { raw: [1, 4, 0] },
+      { wait: 30 },
+      { raw: [0, 0, 0, 0x40] },
+      { wait: 30 },
+      { raw: [0, 0x20] },
+    ]]);
+    await until(() => audio.length === 1);
+    expect(audio[0]?.samples).toEqual([0.5, 0.25]);
+  });
+});
+
+describe('采集：状态指示', () => {
+  it('两路都报正常之前，指示写着在启动；都正常后恢复正常', async () => {
+    const { statuses } = run([[
+      { wait: 50 },
+      { status: { channel: 'caller', ok: true, message: '在采 直播伴侣.exe' } },
+      { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
+    ]]);
+    await until(() => statuses.at(-1) === null);
+    expect(statuses[0]).toContain('启动');
+  });
+
+  it('一路出错时指示写明是哪一路、小工具给的原因和处理办法', async () => {
+    const { statuses } = run([[
+      { status: { channel: 'caller', ok: false, message: '找不到直播伴侣进程：先打开直播伴侣' } },
+      { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
+    ]]);
+    // 律师一路的正常报上来以后，指示里只剩连麦者一路
+    await until(() => statuses.length > 0 && !statuses.at(-1)?.includes('律师'));
+    const problem = statuses.at(-1) ?? '';
+    expect(problem).toContain('连麦者');
+    expect(problem).toContain('找不到直播伴侣进程：先打开直播伴侣');
+  });
+
+  it('出错的那一路恢复后指示变回正常', async () => {
+    const { statuses } = run([[
+      { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: false, message: '直播伴侣退出了' } },
+      { wait: 50 },
+      { status: { channel: 'caller', ok: true, message: '在采 直播伴侣.exe' } },
+    ]]);
+    await until(() => statuses.at(-1) === null);
+    expect(statuses.some((s) => s?.includes('直播伴侣退出了'))).toBe(true);
+  });
+});
+
+describe('采集：小工具退出或起不来', () => {
+  it('小工具退出时指示写明退出了和它最后说的话，过一会儿自己重启，恢复后指示变回正常', async () => {
+    const { statuses } = run([
+      [
+        { status: { channel: 'caller', ok: true, message: '在采' } },
+        { status: { channel: 'lawyer', ok: true, message: '在采' } },
+        { stderr: '采集线程崩了：0x88890004' },
+        { exit: 3 },
+      ],
+      [
+        { status: { channel: 'caller', ok: true, message: '在采' } },
+        { status: { channel: 'lawyer', ok: true, message: '在采' } },
+      ],
+    ]);
+    await until(() => statuses.filter((s) => s === null).length === 2);
+    const exited = statuses.find((s) => s?.includes('退出')) ?? '';
+    expect(exited).toContain('3');
+    expect(exited).toContain('0x88890004');
+    expect(exited).toContain('重启');
+  });
+
+  it('小工具退出时两路各补一段静音，让说到一半的那句话定稿', async () => {
+    const { audio } = run([[{ audio: 'caller', samples: [16384] }, { exit: 1 }], []]);
+    await until(() => audio.length >= 3);
+    const silence = audio.slice(1);
+    expect(silence.map((a) => a.speaker).sort()).toEqual(['律师', '连麦者']);
+    for (const { samples } of silence) {
+      expect(samples.length).toBeGreaterThanOrEqual(16000);
+      expect(samples.every((s) => s === 0)).toBe(true);
+    }
+  });
+
+  it('小工具起不来时指示写明原因和怎么编译，过一会儿再试', async () => {
+    const { statuses } = run([[]], { command: join(tmpdir(), 'no-such-capture-tool.exe') });
+    await until(() => statuses.some((s) => s?.includes('npm run capture:build')));
+    expect(statuses.at(-1)).toContain('no-such-capture-tool.exe');
+  });
+
+  it('小工具的输出乱了时指示写明，重启它', async () => {
+    const { statuses } = run([
+      [{ raw: [9, 0, 0, 0, 0] }],
+      [
+        { status: { channel: 'caller', ok: true, message: '在采' } },
+        { status: { channel: 'lawyer', ok: true, message: '在采' } },
+      ],
+    ]);
+    await until(() => statuses.at(-1) === null);
+    expect(statuses.some((s) => s?.includes('输出格式不对'))).toBe(true);
+  });
+
+  it('停下以后不再重启', async () => {
+    const { statuses, capture } = run([[{ wait: 20 }, { exit: 1 }]], { restartDelayMs: 100 });
+    await capture.stop();
+    const seen = statuses.length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(statuses).toHaveLength(seen);
+  });
+});

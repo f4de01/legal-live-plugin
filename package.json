@@ -10,6 +10,8 @@
     "prepare": "git config core.hooksPath .githooks",
     "replay": "tsx src/cli/replay.ts",
     "listen": "tsx src/cli/listen.ts",
+    "live": "tsx src/cli/live.ts",
+    "capture:build": "capture\\windows\\build.cmd",
     "asr:models": "tsx tools/asr-models.ts",
     "asr:score": "tsx tools/asr-score.ts",
     "typecheck": "tsc --noEmit",

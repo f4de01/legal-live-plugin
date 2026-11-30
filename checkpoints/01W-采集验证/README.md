@@ -51,4 +51,4 @@ Windows 11 Pro 25H2（build 26200），直播伴侣 13.4.2（SDK 13.4.5.8），�
 
 ## 复用
 
-`VerifyCapture.cs` 里的 `ProcessLoopback`（按进程采成 16kHz 单声道 16 位 PCM）和 `AudioSessions` 两节，之后由 Windows 实时两路采集工具复用。代码只用 C# 5 和 .NET Framework 4.x，换到新版 .NET 也能直接编译。
+按进程采集（`ProcessLoopback`，采成 16kHz 单声道 16 位 PCM）和音频设备接口已挪到 `capture/windows/WindowsAudio.cs`，与 Windows 实时两路采集工具（#26，见 `docs/采集.md`）共用，`verify-capture.cmd` 把它一起编进来。代码只用 C# 5 和 .NET Framework 4.x，换到新版 .NET 也能直接编译。

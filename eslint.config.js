@@ -34,8 +34,8 @@ export default tseslint.config(
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
   {
-    // Claude Code 的钩子脚本，由 node 直接跑
-    files: ['.claude/hooks/**/*.mjs'],
+    // Claude Code 的钩子脚本、测试里当子进程跑的替身，由 node 直接跑
+    files: ['.claude/hooks/**/*.mjs', 'test/fixtures/**/*.mjs'],
     languageOptions: { sourceType: 'module', globals: globals.node },
   },
 );

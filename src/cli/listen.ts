@@ -1,6 +1,6 @@
 /**
  * 录音文件进识别：把两路录音（一路连麦者、一路律师）按真实速度喂给本机语音识别，转写片段送进核心管线，在浏览器副屏上看结果。
- * 除了实时采集，整条链路都能在 Windows 上这样验证。
+ * 实时两路采集见 npm run live（src/cli/live.ts）。
  *
  *   npm run listen -- --caller 连麦者.wav --lawyer 律师.wav [--out 识别结果.txt] [--no-open] [--port 0]
  *
@@ -16,7 +16,7 @@ import { createRecognizer } from '../asr/recognizer.ts';
 import { loadConfig } from '../config.ts';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { formatScript } from '../script/parse.ts';
-import { endSession, startSession } from './session.ts';
+import { endSession, startSession, statusIndicator } from './session.ts';
 
 const { values } = parseArgs({
   options: {
@@ -46,22 +46,13 @@ if (!asr) {
 const recognizer = createRecognizer(asr);
 const open = !values['no-open'];
 const session = await startSession({ port: values.port, open });
-const { pipeline, screen, elapsed } = session;
+const { pipeline, elapsed } = session;
 for (const [model, skipped] of [['流式模型', recognizer.skippedHotwords.streaming], ['定稿模型', recognizer.skippedHotwords.offline]] as const) {
   // 没挂上的术语照样认得出来，只是没有热词加分
   if (skipped.length) console.warn(`热词表里 ${skipped.length} 个术语${model}的词表拼不出来，没挂上：${skipped.join('、')}`);
 }
 
-/** 识别指示：只在变化时发。 */
-let recognitionProblem: string | null | undefined;
-function reportRecognition(problem: string | null) {
-  if (problem === recognitionProblem) return;
-  recognitionProblem = problem;
-  screen.publish(problem === null
-    ? { type: 'status', at: Date.now(), stage: 'recognition', ok: true }
-    : { type: 'status', at: Date.now(), stage: 'recognition', ok: false, reason: problem });
-  if (problem !== null) console.error(`[${elapsed()}s] 识别指示：${problem}`);
-}
+const reportRecognition = statusIndicator(session, 'recognition', '识别');
 reportRecognition(null);
 
 /** 延迟：片段给出的时刻减去它在录音里对应的时刻（按真实速度喂，录音第 atMs 毫秒在 feedStart + atMs 时喂进去）。 */
