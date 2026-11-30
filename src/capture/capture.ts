@@ -193,7 +193,7 @@ function readLevel(level: unknown): Indicator['level'] | null {
   return level === 'ok' || level === 'warning' || level === 'error' ? level : null;
 }
 
-function readLevelFromOk(ok: unknown): 'ok' | 'error' | null {
+function readLevelFromOk(ok: unknown): Extract<Indicator['level'], 'ok' | 'error'> | null {
   const flag = typeof ok === 'string' ? ok.trim().toLowerCase() : ok;
   if (flag === true || flag === 'true') return 'ok';
   if (flag === false || flag === 'false') return 'error';

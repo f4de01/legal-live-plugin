@@ -168,7 +168,7 @@ describe('采集：状态指示', () => {
     expect(indicators).toContainEqual({ level: 'error', reason: '连麦者一路：找不到直播伴侣进程' });
   });
 
-  it('级别和 ok 都认不出的状态帧丢掉，指示不变', async () => {
+  it('级别和 ok 都认不出的状态帧丢掉，指示不变（回归保护）', async () => {
     const { indicators } = run([[
       { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
       { status: { channel: 'caller', ok: true, message: '在采 直播伴侣.exe' } },
@@ -267,7 +267,7 @@ describe('采集：小工具退出或起不来', () => {
     expect(statuses).toHaveLength(seen);
   });
 
-  it('停下以后小工具随之退出，不补静音、不报状态', async () => {
+  it('停下以后小工具随之退出，不补静音、不报状态（回归保护）', async () => {
     const { audio, statuses, capture } = run([[{ audio: 'caller', samples: [16384] }, { wait: 10000 }]], {
       restartDelayMs: 50,
     });
