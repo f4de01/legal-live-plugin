@@ -134,12 +134,12 @@ function renderConclusion(event) {
 }
 
 /**
- * 转写区现在的每一行（按句子编号放，见 transcript.js）。
+ * 转写区现在的每一行（按片段编号放，见 transcript.js）。
  * @type {readonly import('../pipeline/types.ts').TranscriptSegment[]}
  */
 let transcriptLines = [];
 
-/** @param {ScreenEvent} event */
+/** @param {EventOf<'transcript' | 'next-caller'>} event */
 function renderTranscript(event) {
   const lines = transcriptAfter(transcriptLines, event);
   if (lines === transcriptLines) return;
@@ -164,8 +164,12 @@ function renderStatus(event) {
   if (state) state.textContent = event.ok ? '正常' : event.reason;
 }
 
-/** 切到下一位：副屏回到等连麦者说话的样子。状态指示不动。 */
-function renderNextCaller() {
+/**
+ * 切到下一位：副屏回到等连麦者说话的样子。状态指示不动。
+ * @param {EventOf<'next-caller'>} event
+ */
+function renderNextCaller(event) {
+  renderTranscript(event);
   regionEl.textContent = '全国';
   summaryEl.replaceChildren(el('p', { className: 'empty', textContent: '等待连麦者说话…' }));
   statutesEl.replaceChildren();
@@ -229,7 +233,7 @@ events.addEventListener('message', (message) => {
   if (event.type === 'statutes') renderStatutes(event);
   if (event.type === 'gov') renderGov(event);
   if (event.type === 'conclusion') renderConclusion(event);
-  renderTranscript(event);
-  if (event.type === 'next-caller') renderNextCaller();
+  if (event.type === 'transcript') renderTranscript(event);
+  if (event.type === 'next-caller') renderNextCaller(event);
   if (event.type === 'status') renderStatus(event);
 });

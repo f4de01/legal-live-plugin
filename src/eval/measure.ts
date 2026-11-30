@@ -3,10 +3,9 @@
  * 并和剧本头部写的预期对照。不调接口，只看事件。
  */
 import type { Statute } from '../law/search.ts';
-import { checkCitations, sameLawName } from '../pipeline/conclude.ts';
 import { questionsIn } from '../pipeline/trigger.ts';
 import type { Citation, RoundInfo, ScreenEvent } from '../pipeline/types.ts';
-import type { ExpectedStatute, ScriptExpectations } from '../script/expectations.ts';
+import { checkExpectedStatute, type ExpectedStatute, type ScriptExpectations } from '../script/expectations.ts';
 
 /** 回放时 emit 收到的一条：事件，和它所属的那一轮（转写片段没有）。 */
 export interface Observed {
@@ -133,19 +132,13 @@ function screenShown(events: readonly ScreenEvent[]): ScreenShown {
 }
 
 function checkStatute(expected: ExpectedStatute, events: readonly ScreenEvent[]): ExpectationCheck['statutes'][number] {
-  const retrieved = events.some((e) => e.type === 'statutes' && e.statutes.some((s) => sameStatute(expected, s)));
+  const found = (statutes: readonly Statute[]) => checkExpectedStatute(expected, statutes).verdict !== 'missing';
+  const retrieved = events.some((e) => e.type === 'statutes' && found(e.statutes));
   const cited = events.some(
-    (e) => e.type === 'conclusion' && e.done && e.citations.some((c) => c.check === 'verified' && sameStatute(expected, c.statute)),
+    (e) => e.type === 'conclusion' && e.done && found(e.citations.flatMap((c) => (c.check === 'verified' ? [c.statute] : []))),
   );
   const name = expected.lawName.replace(/《/g, '〈').replace(/》/g, '〉');
   return { expected: `《${name}》${expected.article}`, retrieved, cited };
-}
-
-function sameStatute(expected: ExpectedStatute, statute: Statute): boolean {
-  if (!expected.article) return sameLawName(expected.lawName, statute.lawName);
-  // 不加外层书名号：名称里套着《》的，带外层书名号时 checkCitations 认不出这处引用
-  const [citation] = checkCitations(`${expected.lawName}${expected.article}`, [{ ...statute, inForce: true }]);
-  return citation?.check === 'verified';
 }
 
 function checkFollowUp(expected: string, events: readonly ScreenEvent[]): FollowUpCheck {

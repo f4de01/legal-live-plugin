@@ -90,7 +90,6 @@ export function checkExpectedStatute(
     if (!hit) return { verdict: 'missing' };
     return { verdict: hit.inForce ? 'ok' : 'not-in-force', statute: hit };
   }
-  // 不加外层书名号：名称里套着《》的（如婚姻家庭编解释），带外层书名号时 checkCitations 认不出这处引用
   const [citation] = checkCitations(`${expected.lawName}${expected.article}`, statutes);
   if (!citation || citation.check === 'unverified') return { verdict: 'missing' };
   return { verdict: citation.check === 'verified' ? 'ok' : 'not-in-force', statute: citation.statute };

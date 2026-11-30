@@ -122,13 +122,13 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
        * 流式结果偶尔回退成空串，已上屏的临时片段也得有定稿替换它。
        */
       let heard: { text: string; result: OnlineRecognizerResult } | null = null;
-      /** 排着队等定稿的句子数；不为 0 时新一句的临时片段先压着，只留最新的。 */
+      /** 排着队等定稿的片段数；不为 0 时新一句的临时片段先压着，只留最新的。 */
       let queued = 0;
       let heldTemp: TranscriptSegment | null = null;
       let finals: Promise<void> = Promise.resolve();
-      /** 正在说的这一句的编号：临时片段和它的定稿用同一个，断句后换下一个。 */
-      let sentence = 1;
-      const sentenceId = () => `${speaker}-${sentence}`;
+      /** 正在说的这一句的片段编号：临时片段和它的定稿用同一个，断句后换下一个。 */
+      let segmentNo = 1;
+      const segmentId = () => `${speaker}-${segmentNo}`;
 
       /** 最后一个字在这一路音频里的秒数。 */
       const lastWordAt = (result: OnlineRecognizerResult) => result.start_time + (result.timestamps.at(-1) ?? 0);
@@ -146,8 +146,8 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         audio = audio.slice(Math.max(0, to - kept));
         kept = Math.max(kept, to);
         const atMs = Math.round(lastWordAt(result) * 1000);
-        const id = sentenceId();
-        sentence += 1;
+        const id = segmentId();
+        segmentNo += 1;
         queued += 1;
         heldTemp = null;
         finals = finals.then(async () => {
@@ -178,7 +178,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         const text = tidy(result.text);
         if (text && text !== heard?.text) {
           heard = { text, result };
-          showTemp({ id: sentenceId(), speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
+          showTemp({ id: segmentId(), speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
         }
       }
 

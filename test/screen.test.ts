@@ -51,7 +51,7 @@ describe('副屏网页', () => {
   });
 });
 
-describe('副屏转写区：按句子编号放片段', () => {
+describe('副屏转写区：按片段编号放转写片段', () => {
   const temp = (id: string, speaker: TranscriptSegment['speaker'], text: string): TranscriptSegment => ({ id, speaker, atMs: 0, text, final: false });
   const final = (id: string, speaker: TranscriptSegment['speaker'], text: string): TranscriptSegment => ({ id, speaker, atMs: 0, text, final: true });
   const shown = (lines: readonly TranscriptSegment[]) => lines.map((l) => `${l.speaker}${l.final ? '' : '（灰）'}：${l.text}`);
@@ -73,7 +73,7 @@ describe('副屏转写区：按句子编号放片段', () => {
     expect(shown(lines)).toEqual(['连麦者：我在苏州。', '律师：你说。', '连麦者（灰）：上班']);
   });
 
-  it('重连后服务端从头重发这一位的历史，已显示的句子原样覆盖，不重复', () => {
+  it('重连后服务端从头重发这一位的历史，已显示的片段原样覆盖，不重复', () => {
     const history = [temp('c1', '连麦者', '我被'), final('c1', '连麦者', '我被辞退了。'), temp('l1', '律师', '签')];
     const before = play(history);
     expect(play(history, before)).toEqual(before);
@@ -84,7 +84,7 @@ describe('副屏转写区：按句子编号放片段', () => {
     expect(play([], before)).toEqual(before);
   });
 
-  it('切到下一位清空转写，新连麦者的句子照常显示', () => {
+  it('切到下一位清空转写，新连麦者的转写照常显示', () => {
     const lines = play(['next-caller', temp('c1', '连麦者', '我'), final('c1', '连麦者', '我欠了钱。')], play([final('c1', '连麦者', '我被辞退了。')]));
     expect(shown(lines)).toEqual(['连麦者：我欠了钱。']);
   });
