@@ -1,7 +1,7 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Speaker, TranscriptSegment } from '../src/pipeline/types.ts';
 
 /**
@@ -54,15 +54,18 @@ vi.mock('sherpa-onnx-node', () => ({
 
 const { createRecognizer } = await import('../src/asr/recognizer.ts');
 
+const root = mkdtempSync(join(tmpdir(), 'recognizer-test-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
 function modelDir() {
-  const dir = mkdtempSync(join(tmpdir(), 'recognizer-test-'));
+  const dir = mkdtempSync(join(root, 'model-'));
   for (const name of ['encoder.onnx', 'decoder.onnx', 'joiner.onnx']) writeFileSync(join(dir, name), '');
   writeFileSync(join(dir, 'tokens.txt'), '');
   return dir;
 }
 
 function makeRecognizer() {
-  const hotwords = join(mkdtempSync(join(tmpdir(), 'recognizer-test-')), 'hotwords.txt');
+  const hotwords = join(root, 'hotwords.txt');
   writeFileSync(hotwords, '');
   return createRecognizer({ streamingModel: modelDir(), offlineModel: modelDir(), hotwords, hotwordsScore: 1 });
 }
@@ -75,11 +78,13 @@ function open(recognizer: ReturnType<typeof makeRecognizer>, speaker: Speaker) {
   const samples = new Float32Array(1600);
   return {
     segments,
-    say(text: string) {
+    /** 说一句并等它定稿：上一句定稿前，下一句的临时片段会先压着。 */
+    async say(text: string) {
       stream.text = text;
       channel.accept(samples, 16000);
       stream.endpoint = true;
       channel.accept(samples, 16000);
+      await new Promise((resolve) => setTimeout(resolve, 0));
     },
     finish: () => channel.finish(),
   };
@@ -87,33 +92,50 @@ function open(recognizer: ReturnType<typeof makeRecognizer>, speaker: Speaker) {
 
 const ids = (segments: TranscriptSegment[]) => [...new Set(segments.map((s) => s.id))];
 
+/** 每个编号底下的片段是不是正好一条临时片段、接着一条定稿。 */
+const pairedById = (segments: TranscriptSegment[]) =>
+  ids(segments).map((id) => segments.filter((s) => s.id === id).map((s) => s.final));
+
 describe('识别器的片段编号', () => {
   beforeEach(() => {
     fake.streams.length = 0;
   });
 
-  it('同一句的临时片段和定稿编号相同（回归保护）', async () => {
+  it('同一路里每一句的临时片段和定稿编号相同，不同句编号不同（回归保护）', async () => {
     const line = open(makeRecognizer(), '连麦者');
-    line.say('我被公司辞退了');
+    await line.say('我被公司辞退了');
+    await line.say('没有签劳动合同');
     await line.finish();
-    expect(line.segments.map((s) => s.final)).toEqual([false, true]);
-    expect(ids(line.segments)).toHaveLength(1);
+    expect(pairedById(line.segments)).toEqual([
+      [false, true],
+      [false, true],
+    ]);
   });
 
   it('同一个说话人先后开两路，两路的片段编号不重复', async () => {
     const recognizer = makeRecognizer();
     const first = open(recognizer, '连麦者');
-    first.say('我被公司辞退了');
-    first.say('没有签劳动合同');
+    await first.say('我被公司辞退了');
+    await first.say('没有签劳动合同');
     await first.finish();
     const second = open(recognizer, '连麦者');
-    second.say('工资也没结');
+    await second.say('工资也没结');
     await second.finish();
     const firstIds = ids(first.segments);
-    const secondIds = ids(second.segments);
     expect(firstIds).toHaveLength(2);
-    expect(secondIds).toHaveLength(1);
-    expect(secondIds.filter((id) => firstIds.includes(id))).toEqual([]);
+    expect(pairedById(second.segments)).toEqual([[false, true]]);
+    expect(ids(second.segments).filter((id) => firstIds.includes(id))).toEqual([]);
+  });
+
+  it('同一个说话人同时开着两路，两路的片段编号不重复', async () => {
+    const recognizer = makeRecognizer();
+    const first = open(recognizer, '连麦者');
+    const second = open(recognizer, '连麦者');
+    await first.say('我被公司辞退了');
+    await second.say('工资也没结');
+    await Promise.all([first.finish(), second.finish()]);
+    const firstIds = ids(first.segments);
+    expect(ids(second.segments).filter((id) => firstIds.includes(id))).toEqual([]);
   });
 
   // 改动前编号就带说话人，两个说话人本来不撞；工单验收要求写下来防以后改坏
@@ -121,9 +143,9 @@ describe('识别器的片段编号', () => {
     const recognizer = makeRecognizer();
     const caller = open(recognizer, '连麦者');
     const lawyer = open(recognizer, '律师');
-    caller.say('我被公司辞退了');
-    lawyer.say('您在哪个城市');
-    caller.say('没有签劳动合同');
+    await caller.say('我被公司辞退了');
+    await lawyer.say('您在哪个城市');
+    await caller.say('没有签劳动合同');
     await Promise.all([caller.finish(), lawyer.finish()]);
     const callerIds = ids(caller.segments);
     expect(ids(lawyer.segments).filter((id) => callerIds.includes(id))).toEqual([]);
@@ -132,7 +154,7 @@ describe('识别器的片段编号', () => {
   it('编号里看得出说话人（回归保护）', async () => {
     const recognizer = makeRecognizer();
     const lawyer = open(recognizer, '律师');
-    lawyer.say('您在哪个城市');
+    await lawyer.say('您在哪个城市');
     await lawyer.finish();
     expect(lawyer.segments[0]?.id).toContain('律师');
   });

@@ -114,7 +114,10 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
    * 编号也不会和之前的撞上，副屏不会把旧的一句当成要替换的那一句。
    */
   let segmentCount = 0;
-  const nextSegmentId = (speaker: Speaker) => `${speaker}-${(segmentCount += 1)}`;
+  const nextSegmentId = (speaker: Speaker) => {
+    segmentCount += 1;
+    return `${speaker}-${segmentCount}`;
+  };
 
   return {
     skippedHotwords,
