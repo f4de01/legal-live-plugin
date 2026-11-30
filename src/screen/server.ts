@@ -27,7 +27,7 @@ const page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const settingsPage = readFileSync(new URL('./settings.html', import.meta.url), 'utf8');
 /** 两个网页的脚本（浏览器里的 ES 模块），和网页一样启动时读进内存。 */
 const scripts = new Map(
-  ['screen.js', 'settings.js', 'key-rules.js'].map((name) => [`/${name}`, readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')]),
+  ['screen.js', 'settings.js', 'key-rules.js', 'transcript.js'].map((name) => [`/${name}`, readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')]),
 );
 
 const ACTIONS: Record<string, keyof LawyerActions> = {

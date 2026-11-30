@@ -26,7 +26,7 @@ const 预期: ScriptExpectations = {
 };
 
 function said(at: number, speaker: Speaker, text: string): Observed {
-  return { event: { type: 'transcript', at, segment: { speaker, atMs: at, text, final: true } } };
+  return { event: { type: 'transcript', at, segment: { id: `${speaker}@${at}`, speaker, atMs: at, text, final: true } } };
 }
 function summary(at: number, round: RoundInfo, followUps: string[] = [], s: CaseSummary = 辞退, regionLabel = '全国'): Observed {
   return { event: { type: 'summary', at, summary: s, regionLabel, followUps }, round };

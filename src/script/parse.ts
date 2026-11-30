@@ -3,7 +3,7 @@ import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 /**
  * 解析文字剧本。格式见 scenarios/README.md：
  *   00:05 连麦者：律师你好……
- * 空行和以 # 开头的行忽略。剧本里的每一行都当作定稿片段。
+ * 空行和以 # 开头的行忽略。剧本里的每一行都当作定稿片段，句子编号是它在剧本里的行号。
  */
 export function parseScript(text: string, source = '剧本'): TranscriptSegment[] {
   const segments: TranscriptSegment[] = [];
@@ -21,7 +21,7 @@ export function parseScript(text: string, source = '剧本'): TranscriptSegment[
     if (previous && atMs < previous.atMs) {
       throw new Error(`${source} 第 ${index + 1} 行的时间早于上一行：${line}`);
     }
-    segments.push({ speaker, atMs, text: content.trim(), final: true });
+    segments.push({ id: `第${index + 1}行`, speaker, atMs, text: content.trim(), final: true });
   });
   return segments;
 }
