@@ -1,0 +1,176 @@
+/**
+ * 实时采集：把采集小工具当子进程跑，从它的标准输出读两路声音（连麦者、律师）和它报的状态，交给语音识别和采集指示。
+ * 小工具退出或起不来时，采集指示写明原因，过一会儿自己重启。
+ *
+ * 采集小工具在 Windows 上是 capture/windows/ 的 C# 程序，在 Mac 上是 Swift 程序（#13）；核心程序只认下面的输出格式，
+ * 换平台只换子进程。标准输出是一串帧，每帧：1 字节类型、4 字节小端的长度、正文。
+ *   - 类型 1：连麦者一路的音频；类型 2：律师一路的音频。正文是 16kHz、单声道、16 位小端的 PCM。
+ *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "message": 字符串 }。
+ *     ok 为 false 时 message 写明原因和处理办法，原样上副屏；为 true 时 message 说在采什么，只打印。
+ *   - 认不出的类型跳过这一帧；长度超过 1MB 的算输出乱了，重启小工具。
+ * 标准错误是给人看的日志，原样转到本程序的标准错误。
+ * 参数：`--process <进程名>`，连麦者一路采哪个开播软件（配置 capture.processName）。
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import { isRecord } from '../json.ts';
+import type { Speaker } from '../pipeline/types.ts';
+
+export const SAMPLE_RATE = 16000;
+
+export interface CaptureOptions {
+  command: string;
+  args: string[];
+  onAudio(speaker: Speaker, samples: Float32Array, sampleRate: number): void;
+  /** 采集指示：null 是两路都正常，否则是原因。只在变化时给。 */
+  onStatus(problem: string | null): void;
+  /** 小工具报的状态和日志，给工程师在终端里看。 */
+  onLog?(line: string): void;
+  /** 小工具退出后等多久重启。 */
+  restartDelayMs?: number;
+  /** 小工具起不来时告诉工程师怎么办，如怎么编译。 */
+  buildHint?: string;
+}
+
+export interface Capture {
+  /** 停下小工具，不再重启。 */
+  stop(): Promise<void>;
+}
+
+const KIND_CALLER = 1;
+const KIND_LAWYER = 2;
+const KIND_STATUS = 3;
+const HEADER = 5;
+/** 一帧最长多少字节：超过的不是小工具写的帧，输出乱了。 */
+const MAX_FRAME = 1 << 20;
+/** 小工具停下时每路补的静音（秒）：长过识别器判断一句说完要的尾静音，说到一半的那句就会定稿，不在副屏上一直是临时的。 */
+const FLUSH_SECONDS = 1.5;
+const CHANNELS = { caller: '连麦者', lawyer: '律师' } as const satisfies Record<string, Speaker>;
+type Channel = keyof typeof CHANNELS;
+
+export function startCapture(options: CaptureOptions): Capture {
+  const restartDelayMs = options.restartDelayMs ?? 2000;
+  const log = options.onLog ?? ((line: string) => console.error(line));
+  /** 每一路最近一次报的状态：null 是正常，还没报过的是 undefined。 */
+  const channels: Record<Channel, string | null | undefined> = { caller: undefined, lawyer: undefined };
+  let shown: string | null | undefined;
+  const report = (problem: string | null) => {
+    if (problem === shown) return;
+    shown = problem;
+    options.onStatus(problem);
+  };
+  const reportChannels = () => {
+    const problems = (['caller', 'lawyer'] as const).flatMap((channel) => {
+      const state = channels[channel];
+      if (state === null) return [];
+      return [`${CHANNELS[channel]}一路${state === undefined ? '正在启动' : `：${state}`}`];
+    });
+    report(problems.length ? problems.join('；') : null);
+  };
+
+  let stopped = false;
+  let child: ChildProcess | null = null;
+  let restartTimer: NodeJS.Timeout | undefined;
+  /** 小工具停了：两路都补一段静音，说到一半的那句话定稿。 */
+  const flush = () => {
+    const silence = new Float32Array(Math.round(SAMPLE_RATE * FLUSH_SECONDS));
+    for (const speaker of Object.values(CHANNELS)) options.onAudio(speaker, silence, SAMPLE_RATE);
+  };
+
+  function launch() {
+    channels.caller = undefined;
+    channels.lawyer = undefined;
+    // 重启时指示上留着上次的退出原因，等小工具报了状态再换；一直起不来、反复崩时原因不会被「正在启动」盖掉
+    if (shown === undefined) reportChannels();
+    let lastWords = '';
+    let pending = Buffer.alloc(0);
+    let ended = false;
+    const current = spawn(options.command, options.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    child = current;
+
+    /** 这一次运行结束了（退出、起不来或输出乱了）：报出来，补静音，过一会儿重启。 */
+    const end = (problem: string) => {
+      if (ended) return;
+      ended = true;
+      if (child === current) child = null;
+      if (current.exitCode === null) current.kill();
+      if (stopped) return;
+      flush();
+      report(`${problem}，${Math.round(restartDelayMs / 1000)} 秒后重启`);
+      restartTimer = setTimeout(launch, restartDelayMs);
+    };
+
+    current.on('error', (error) => {
+      end(`起不了采集小工具 ${options.command}：${error.message}${options.buildHint ? `。${options.buildHint}` : ''}`);
+    });
+    // 用 close 不用 exit：等标准错误读完，最后那句话才拿得到
+    current.on('close', (code, signal) => {
+      const how = code === null ? `被信号 ${signal ?? ''} 终止` : `退出码 ${code}`;
+      end(`采集小工具退出了（${how}）${lastWords ? `：${lastWords}` : ''}`);
+    });
+    current.stderr?.setEncoding('utf8');
+    current.stderr?.on('data', (text: string) => {
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        lastWords = line.trim();
+        log(`采集小工具：${lastWords}`);
+      }
+    });
+    current.stdout?.on('data', (chunk: Buffer) => {
+      if (ended) return;
+      pending = Buffer.concat([pending, chunk]);
+      while (pending.length >= HEADER) {
+        const kind = pending.readUInt8(0);
+        const length = pending.readUInt32LE(1);
+        if (length > MAX_FRAME) {
+          end(`采集小工具的输出格式不对（类型 ${kind}、长度 ${length}），小工具和核心程序的版本可能对不上`);
+          return;
+        }
+        if (pending.length < HEADER + length) break;
+        const body = pending.subarray(HEADER, HEADER + length);
+        pending = pending.subarray(HEADER + length);
+        // 认不出的类型（新版小工具多报的东西）跳过这一帧
+        if (kind !== KIND_CALLER && kind !== KIND_LAWYER && kind !== KIND_STATUS) continue;
+        if (kind === KIND_STATUS) {
+          const status = readStatus(body);
+          // 不打印：小工具在标准错误里已经说过一遍
+          if (!status) continue;
+          channels[status.channel] = status.ok ? null : status.message;
+          reportChannels();
+        } else {
+          const samples = new Float32Array(body.length >> 1);
+          for (let i = 0; i < samples.length; i++) samples[i] = body.readInt16LE(i * 2) / 32768;
+          options.onAudio(kind === KIND_CALLER ? CHANNELS.caller : CHANNELS.lawyer, samples, SAMPLE_RATE);
+        }
+      }
+    });
+  }
+
+  launch();
+  return {
+    async stop() {
+      stopped = true;
+      clearTimeout(restartTimer);
+      const running = child;
+      if (!running || running.exitCode !== null) return;
+      await new Promise<void>((resolve) => {
+        running.once('exit', () => resolve());
+        running.kill();
+      });
+    },
+  };
+}
+
+/** 状态帧：认不出的整帧丢掉（小工具的日志在标准错误里，丢一帧状态最多让指示晚一次变）。 */
+function readStatus(body: Buffer): { channel: Channel; ok: boolean; message: string } | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(body.toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || typeof value.ok !== 'boolean') return null;
+  const channel = value.channel === 'caller' || value.channel === 'lawyer' ? value.channel : null;
+  if (!channel) return null;
+  const message = typeof value.message === 'string' && value.message.trim() ? value.message.trim() : '出错了，小工具没写原因';
+  return { channel, ok: value.ok, message };
+}

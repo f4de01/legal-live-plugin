@@ -52,7 +52,16 @@ export interface Config {
     /** 热词加分，越大越容易认成热词，也越容易把不是热词的话硬认成热词；0 是不加分，和挂热词对比时用。 */
     hotwordsScore: number;
   };
+  /**
+   * 实时采集（npm run live）：processName 是开播软件主程序的进程名，连麦者一路采它连同子进程树播放的声音。
+   * 没写时是直播伴侣的 直播伴侣.exe（检查点 1W，#25）。
+   */
+  capture: {
+    processName: string;
+  };
 }
+
+const DEFAULT_CAPTURE_PROCESS = '直播伴侣.exe';
 
 /** 热词加分的默认值，sherpa-onnx 文档的示例值。 */
 const DEFAULT_HOTWORDS_SCORE = 1.5;
@@ -109,6 +118,7 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
   const str = (value: unknown) => (typeof value === 'string' ? value : '');
   const optionalStr = (value: unknown) => (typeof value === 'string' ? value : undefined);
   const asr = isRecord(raw.asr) ? raw.asr : undefined;
+  const capture = isRecord(raw.capture) ? raw.capture : undefined;
   const asrPath = (field: string) => {
     const value = asr?.[field];
     return typeof value === 'string' && value.trim() ? resolve(dirname(path), value.trim()) : fail(`缺少 asr.${field}，示例见 config.example.json`);
@@ -135,6 +145,9 @@ function readConfig(raw: Record<string, unknown>, path: string): Config {
       offlineModel: asrPath('offlineModel'),
       hotwords: asrPath('hotwords'),
       hotwordsScore: typeof asr.hotwordsScore === 'number' && asr.hotwordsScore >= 0 ?asr.hotwordsScore : DEFAULT_HOTWORDS_SCORE,
+    },
+    capture: {
+      processName: typeof capture?.processName === 'string' && capture.processName.trim() ? capture.processName.trim() : DEFAULT_CAPTURE_PROCESS,
     },
   };
 }

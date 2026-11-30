@@ -7,6 +7,8 @@ config.local.json.bak
 records/
 # 语音识别模型，几百 MB，npm run asr:models 下载
 models/
+# Windows 采集小工具编出来的程序，npm run capture:build（或 npm run live 自动）生成
+capture/windows/bin/
 # 律师在配置页改的快捷键绑定，本机的事
 keybindings.local.json
 # 并行代理的工作副本

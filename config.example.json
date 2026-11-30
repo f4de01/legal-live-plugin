@@ -31,5 +31,8 @@
     "offlineModel": "models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03",
     "hotwords": "asr/热词-法律术语.txt",
     "hotwordsScore": 1.5
+  },
+  "capture": {
+    "processName": "直播伴侣.exe"
   }
 }

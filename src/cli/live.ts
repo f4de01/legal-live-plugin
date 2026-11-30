@@ -1,0 +1,76 @@
+/**
+ * 实时两路进识别：一条命令起采集小工具、本机语音识别、核心管线和副屏。连麦者一路是开播软件（配置 capture.processName，
+ * 默认直播伴侣）连同子进程树播放的声音，律师一路是默认麦克风；转写片段送进核心管线，副屏上看结果，「采集」指示反映小工具的状态。
+ *
+ *   npm run live [-- --no-open] [--port 0]
+ *
+ * 只供工程师在 Windows 上开发测试（#26），律师的 Mac 上换成 Swift 写的同形态小工具（#13）。
+ * 采集小工具（capture/windows/）还没编译、或源码比编出来的程序新时，先自动编译。按 Ctrl+C 退出并写下文字记录。
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { createRecognizer } from '../asr/recognizer.ts';
+import { startCapture } from '../capture/capture.ts';
+import { loadConfig } from '../config.ts';
+import type { Speaker } from '../pipeline/types.ts';
+import { startSession, statusIndicator } from './session.ts';
+
+const { values } = parseArgs({
+  options: {
+    'no-open': { type: 'boolean', default: false },
+    port: { type: 'string' },
+  },
+});
+
+if (process.platform !== 'win32') {
+  console.error('实时采集目前只有 Windows 版（capture/windows/），Mac 版见 #13。不采集时可以用 npm run listen 喂录音、npm run replay 回放剧本。');
+  process.exit(1);
+}
+
+const captureDir = fileURLToPath(new URL('../../capture/windows/', import.meta.url));
+const tool = `${captureDir}bin\\live-capture.exe`;
+buildIfStale();
+
+const config = loadConfig();
+if (!config.asr) {
+  console.error('配置文件里没有 asr，照 config.example.json 补上，模型用 npm run asr:models 下载。');
+  process.exit(1);
+}
+const recognizer = createRecognizer(config.asr);
+const open = !values['no-open'];
+const session = await startSession({ port: values.port, open });
+const { pipeline, elapsed } = session;
+
+const reportRecognition = statusIndicator(session, 'recognition', '识别');
+reportRecognition(null);
+const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
+  连麦者: recognizer.channel('连麦者', { onSegment: (segment) => pipeline.ingest(segment), onFinalized: reportRecognition }),
+  律师: recognizer.channel('律师', { onSegment: (segment) => pipeline.ingest(segment), onFinalized: reportRecognition }),
+};
+
+const capture = startCapture({
+  command: tool,
+  args: ['--process', config.capture.processName],
+  buildHint: '先跑 npm run capture:build 编译采集小工具',
+  onAudio: (speaker, samples, sampleRate) => channels[speaker].accept(samples, sampleRate),
+  onStatus: statusIndicator(session, 'capture', '采集'),
+  onLog: (line) => console.log(`[${elapsed()}s] ${line}`),
+});
+// 退出（Ctrl+C）时带走采集小工具
+process.on('exit', () => void capture.stop());
+console.log(`实时采集中：连麦者一路采 ${config.capture.processName} 连子进程树，律师一路采默认麦克风。按 Ctrl+C 退出并写下文字记录。`);
+
+/** 采集小工具没编译、或源码改过了：用 Windows 自带的 C# 编译器重新编一遍。 */
+function buildIfStale() {
+  const sources = ['LiveCapture.cs', 'WindowsAudio.cs', 'build.cmd'].map((name) => `${captureDir}${name}`);
+  const builtAt = existsSync(tool) ? statSync(tool).mtimeMs : 0;
+  if (sources.every((source) => statSync(source).mtimeMs <= builtAt)) return;
+  console.log('采集小工具要（重新）编译 …');
+  const result = spawnSync('cmd', ['/c', `${captureDir}build.cmd`], { stdio: 'inherit' });
+  if (result.status !== 0) {
+    console.error('采集小工具编译失败，看上面的错误；也可以单独跑 npm run capture:build。');
+    process.exit(1);
+  }
+}

@@ -12,7 +12,7 @@ if not exist "%CSC%" (
 )
 set "BUILD=%TEMP%\verify-capture-w"
 if not exist "%BUILD%" mkdir "%BUILD%"
-"%CSC%" /nologo /codepage:65001 /optimize+ /out:"%BUILD%\VerifyCapture.exe" /r:System.Management.dll "%~dp0VerifyCapture.cs"
+"%CSC%" /nologo /codepage:65001 /optimize+ /out:"%BUILD%\VerifyCapture.exe" /r:System.Management.dll "%~dp0VerifyCapture.cs" "%~dp0..\..\capture\windows\WindowsAudio.cs"
 if errorlevel 1 (
   echo Compile failed, see the errors above.
   exit /b 1

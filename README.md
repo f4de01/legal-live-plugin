@@ -19,6 +19,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | --- | --- |
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
 | `npm run listen -- --caller 连麦者.wav --lawyer 律师.wav [--out 识别结果.txt]` | 两路录音按真实速度进本机语音识别，转写送进核心管线，副屏和回放一样；结束时打印识别延迟和处理器占用。要先 `npm run asr:models` 并在配置里加 `asr`，见 `docs/语音识别.md` |
+| `npm run live [-- --no-open] [--port 0]` | 只在 Windows 上：一条命令起采集小工具、本机语音识别、核心管线和副屏，连麦者一路采直播伴侣（配置 `capture.processName`）连子进程树播放的声音，律师一路采默认麦克风。小工具没编译或源码改过时自动编译。供工程师开发测试，见 `docs/采集.md` |
+| `npm run capture:build` | 用 Windows 自带的 C# 编译器编出采集小工具 `capture/windows/bin/live-capture.exe`（不进仓库），不用装 SDK、不用 Docker |
 | `npm run asr:models` | 下载语音识别的两个模型到 `models/`（不进仓库），已有的跳过 |
 | `npm run asr:score -- <剧本> <识别结果>` | 对照剧本给识别结果打分：分说话人的错字率，热词表里法律术语认对几次 |
 | `npm run check` | 类型检查、lint、测试、冒烟检查，最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
@@ -36,7 +38,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 
 ## 结构
 
-- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。外部依赖出错或超时（`timeout.ts`，默认各 15 秒，大模型按流式的每一块算）时副屏已有的内容不动，只有检索的状态指示变红写明原因，下一次调用成功就恢复（`status.ts`）；识别的指示由 `npm run listen` 报（定稿模型出错时变红，这一句改用流式的字），采集的指示等采集模块接入后由它报，现在显示「未接入」。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
+- `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。外部依赖出错或超时（`timeout.ts`，默认各 15 秒，大模型按流式的每一块算）时副屏已有的内容不动，只有检索的状态指示变红写明原因，下一次调用成功就恢复（`status.ts`）；识别的指示由 `npm run listen`、`npm run live` 报（定稿模型出错时变红，这一句改用流式的字），采集的指示由 `npm run live` 报（`src/capture/`），回放和录音识别时显示「未接入」。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
 - `src/region.ts`：地域的类型和写法，核心管线和外部接口共用。外部接口（`src/llm/`、`src/law/`、`src/gov/`）不引 `src/pipeline/`，lint 会拦。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。
@@ -45,6 +47,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 - `src/script/`：剧本解析。
 - `src/record/`：文字记录，把每一次连麦写成本机的一份 Markdown，一场直播一个文件夹。
 - `src/asr/`：本机语音识别（sherpa-onnx）。`recognizer.ts` 每路一个识别流，流式出临时片段、一句说完用非流式模型定稿；`hotwords.ts` 读热词表 `asr/热词-法律术语.txt` 并按模型词表分词；`score.ts` 打分。识别输出不确定，不进核心管线的测试，质量用录音打分，见 `docs/语音识别.md`、`docs/接口/sherpa-onnx.md`。
-- `src/cli/session.ts`：回放和录音识别共用的接线（配置、各后端、副屏、核心管线、文字记录、打印）。`src/cli/listen.ts`：录音进识别的命令。
+- `src/capture/`：实时采集。把采集小工具当子进程跑，读它标准输出里的两路音频和状态（帧格式写在 `capture.ts` 开头），小工具退出、起不来或输出乱了时采集指示写明原因、两路补一段静音让说到一半的话定稿、过一会儿重启。测试用一个照帧格式写的 Node 替身（`test/capture.test.ts`、`test/fixtures/fake-capture.mjs`）。
+- `capture/windows/`：Windows 采集小工具（C#，只用 .NET Framework 4.x 自带的编译器）。`WindowsAudio.cs` 是按进程采集和麦克风，检查点 1W 的验证工具也编它；`LiveCapture.cs` 是小工具本身。
+- `src/cli/session.ts`：回放、录音识别和实时采集共用的接线（配置、各后端、副屏、核心管线、文字记录、打印、采集和识别的状态指示）。`src/cli/listen.ts`：录音进识别的命令。`src/cli/live.ts`：实时采集的命令。
 - `src/cli/replay.ts`：回放命令。副屏上的「切到下一位」「重新查」在回放时照样生效，文字记录写进配置的 `records.dir`（默认仓库根目录的 `records/`，不进仓库）。
 - `tools/smoke.ts`：冒烟检查，假法睿和假 DeepSeek 搜索回放 `tools/fixtures/` 里录的真实返回。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。`tools/probe-gov-search.ts`：政府网站搜索的真实接口探测。`tools/config-check.ts`：本机配置检查。

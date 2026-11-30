@@ -57,3 +57,20 @@ describe('配置：语音识别', () => {
     expect(() => loadConfig(write({ streamingModel: 's', offlineModel: 'o' }))).toThrow(/asr\.hotwords/);
   });
 });
+
+describe('配置：实时采集', () => {
+  const write = (capture: unknown) => {
+    const path = join(mkdtempSync(join(tmpdir(), 'legal-live-config-')), 'config.json');
+    const example = parseJsonObject(readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'), '配置示例');
+    writeFileSync(path, JSON.stringify({ ...example, capture }));
+    return path;
+  };
+
+  it('没写 capture 时按直播伴侣主程序的进程名采连麦者', () => {
+    expect(loadConfig(write(undefined)).capture.processName).toBe('直播伴侣.exe');
+  });
+
+  it('换了开播软件时按配置的进程名采', () => {
+    expect(loadConfig(write({ processName: ' OBS64.exe ' })).capture.processName).toBe('OBS64.exe');
+  });
+});

@@ -9,6 +9,7 @@ import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
 import { createPipeline, type Pipeline } from '../pipeline/pipeline.ts';
+import type { Stage } from '../pipeline/types.ts';
 import { startScreenServer, type ScreenServer } from '../screen/server.ts';
 import { createRecordStore } from '../record/store.ts';
 
@@ -119,6 +120,23 @@ export async function endSession(session: Session, { open, what }: { open: boole
     process.exit(0);
   }
   console.log(`${what}完毕，法规检索共 ${session.lawCalls()} 次。副屏保持打开，可以在副屏上切到下一位、重新查；按 Ctrl+C 退出并写下文字记录。`);
+}
+
+/**
+ * 一个状态指示（采集、识别）：报 null 是正常，否则是原因；只在变化时发给副屏，出错时打印出来。
+ * 检索指示由核心管线自己报。
+ */
+export function statusIndicator(session: Session, stage: Exclude<Stage, 'search'>, label: string): (problem: string | null) => void {
+  let shown: string | null | undefined;
+  return (problem) => {
+    if (problem === shown) return;
+    shown = problem;
+    session.screen.publish(problem === null
+      ? { type: 'status', at: Date.now(), stage, ok: true }
+      : { type: 'status', at: Date.now(), stage, ok: false, reason: problem });
+    if (problem === null) console.log(`[${session.elapsed()}s] ${label}指示：正常`);
+    else console.error(`[${session.elapsed()}s] ${label}指示：${problem}`);
+  };
 }
 
 /** 按字（不按 UTF-16 码元）截到 max 个，超出的加省略号。 */
