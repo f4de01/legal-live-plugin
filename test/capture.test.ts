@@ -155,9 +155,26 @@ describe('采集：小工具退出或起不来', () => {
     expect(statuses.at(-1)).toContain('no-such-capture-tool.exe');
   });
 
+  it('小工具反复退出时，重启期间指示上留着退出原因，不被「正在启动」盖掉', async () => {
+    const { statuses } = run([[{ stderr: '激活按进程采集失败' }, { exit: 2 }]]);
+    await until(() => statuses.some((s) => s?.includes('退出')));
+    // 重启间隔 50 毫秒，再等几轮重启
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const afterFirstExit = statuses.slice(statuses.findIndex((s) => s?.includes('退出')));
+    expect(afterFirstExit.every((s) => s?.includes('激活按进程采集失败'))).toBe(true);
+  });
+
+  it('认不出类型的帧跳过，后面的照常读', async () => {
+    const { audio, statuses } = run([[{ raw: [9, 2, 0, 0, 0, 7, 7] }, { audio: 'caller', samples: [16384] }]]);
+    await until(() => audio.length === 1);
+    expect(audio[0]?.samples).toEqual([0.5]);
+    expect(statuses.some((s) => s?.includes('输出格式不对'))).toBe(false);
+  });
+
   it('小工具的输出乱了时指示写明，重启它', async () => {
     const { statuses } = run([
-      [{ raw: [9, 0, 0, 0, 0] }],
+      // 长度大得离谱：不是小工具写的帧
+      [{ raw: [1, 0xff, 0xff, 0xff, 0x7f] }],
       [
         { status: { channel: 'caller', ok: true, message: '在采' } },
         { status: { channel: 'lawyer', ok: true, message: '在采' } },

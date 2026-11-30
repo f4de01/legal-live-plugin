@@ -7,7 +7,9 @@
  *   - 类型 1：连麦者一路的音频；类型 2：律师一路的音频。正文是 16kHz、单声道、16 位小端的 PCM。
  *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "message": 字符串 }。
  *     ok 为 false 时 message 写明原因和处理办法，原样上副屏；为 true 时 message 说在采什么，只打印。
+ *   - 认不出的类型跳过这一帧；长度超过 1MB 的算输出乱了，重启小工具。
  * 标准错误是给人看的日志，原样转到本程序的标准错误。
+ * 参数：`--process <进程名>`，连麦者一路采哪个开播软件（配置 capture.processName）。
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { isRecord } from '../json.ts';
@@ -77,7 +79,8 @@ export function startCapture(options: CaptureOptions): Capture {
   function launch() {
     channels.caller = undefined;
     channels.lawyer = undefined;
-    reportChannels();
+    // 重启时指示上留着上次的退出原因，等小工具报了状态再换；一直起不来、反复崩时原因不会被「正在启动」盖掉
+    if (shown === undefined) reportChannels();
     let lastWords = '';
     let pending = Buffer.alloc(0);
     let ended = false;
@@ -118,13 +121,15 @@ export function startCapture(options: CaptureOptions): Capture {
       while (pending.length >= HEADER) {
         const kind = pending.readUInt8(0);
         const length = pending.readUInt32LE(1);
-        if (length > MAX_FRAME || ![KIND_CALLER, KIND_LAWYER, KIND_STATUS].includes(kind)) {
+        if (length > MAX_FRAME) {
           end(`采集小工具的输出格式不对（类型 ${kind}、长度 ${length}），小工具和核心程序的版本可能对不上`);
           return;
         }
         if (pending.length < HEADER + length) break;
         const body = pending.subarray(HEADER, HEADER + length);
         pending = pending.subarray(HEADER + length);
+        // 认不出的类型（新版小工具多报的东西）跳过这一帧
+        if (kind !== KIND_CALLER && kind !== KIND_LAWYER && kind !== KIND_STATUS) continue;
         if (kind === KIND_STATUS) {
           const status = readStatus(body);
           // 不打印：小工具在标准错误里已经说过一遍

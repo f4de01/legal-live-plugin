@@ -102,7 +102,7 @@ namespace LiveCaptureW
                 {
                     // 刚退出的，指示上留着「退出了，等它重新打开」，比「找不到」说得清楚
                     if (!afterExit) lastProblem = Report("caller", lastProblem, string.Format(
-                        "找不到直播伴侣进程（{0}）：先打开直播伴侣；开着还这样，在任务管理器「详细信息」里查它的进程名，改 config.local.json 的 capture.processName",
+                        "找不到开播软件的进程 {0}：先打开开播软件（如直播伴侣）；开着还这样，在任务管理器「详细信息」里查它的进程名，改 config.local.json 的 capture.processName",
                         processName));
                     Idle(KindCaller, RetryMs);
                     continue;
@@ -164,7 +164,7 @@ namespace LiveCaptureW
                 }
                 if (exited)
                 {
-                    lastProblem = Report("caller", lastProblem, string.Format("直播伴侣退出了（{0}，PID {1}），等它重新打开", processName, pid));
+                    lastProblem = Report("caller", lastProblem, string.Format("开播软件退出了（{0}，PID {1}），等它重新打开", processName, pid));
                     afterExit = true;
                 }
             }
