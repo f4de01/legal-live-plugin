@@ -61,7 +61,11 @@ try {
   }
   if (unexplained.length) {
     console.log(`在旧代码上也通过、没标${REGRESSION_GUARD}的新测试（测试太弱就改断言，改动前就成立就在名字里标上，见 CODING_STANDARDS.md「新测试要证明新行为」）：`);
-    for (const r of unexplained) console.log(`  - ${r.name}`);
+    for (const r of unexplained) {
+      // 标记要原样写：「（回归保护：理由）」这类写法不算，理由写在测试上方的注释里（#32）
+      const hint = r.name.includes('回归保护') ? `  ← 标记要原样写成${REGRESSION_GUARD}，理由写在测试上方的注释里` : '';
+      console.log(`  - ${r.name}${hint}`);
+    }
     process.exitCode = 1;
   }
 } finally {
