@@ -604,7 +604,7 @@ namespace VerifyCaptureW
     static class Program
     {
         const double AllSeconds = 20;
-        const double PidSeconds = 5;
+        const double PidSeconds = 10;
         const int MaxCandidates = 40;
         // 只认直播伴侣相关的名字；微信等别的软件不默认纳入，免得录到无关的声音
         const string DefaultKeywords = "直播伴侣|douyin|webcast|抖音|mediasdk";
@@ -704,7 +704,7 @@ namespace VerifyCaptureW
             if (sessions.Count == 0) Say("（没有）");
 
             Say("");
-            Say("-- 测试 B：逐个进程按「连子进程树」采 {0} 秒，找出是谁在播放连麦者的声音 --", PidSeconds);
+            Say("-- 测试 B：所有候选进程同时按「连子进程树」采 {0} 秒，找出是谁在播放连麦者的声音 --", PidSeconds);
             Say("关键词: {0}", keywords);
             var candidates = Candidates(table, sessions, keywords, self);
             if (!candidates.Any(p => p.Reasons.Contains(Reason.Keyword)))
@@ -718,19 +718,36 @@ namespace VerifyCaptureW
                 Say("主程序: PID {0} {1}  版本 {2}  路径 {3}", p.Id, p.Name, ProcessTable.Version(p.Path), p.Path ?? "未知");
             }
 
-            int index = 0;
-            foreach (var p in candidates)
+            // 所有候选同时采，外加同一时段的全部系统声音作对照：连麦者停顿时大家一起无声，结果之间才能互相比较
+            Console.WriteLine("  同时采 {0} 个进程，{1} 秒 ...", candidates.Count, PidSeconds);
+            var results = new CaptureResult[candidates.Count];
+            CaptureResult sameTime = null;
+            var threads = new List<Thread>();
+            for (int i = 0; i < candidates.Count; i++)
             {
-                index++;
-                Console.Write("  [{0}/{1}] PID {2} {3} ...", index, candidates.Count, p.Id, p.Name);
-                var r = ProcessLoopback.Capture(p.Id, LoopbackMode.IncludeTree, PidSeconds);
-                Console.WriteLine();
-                p.TreeLoudness = Loudness.Of(r.Pcm, ProcessLoopback.SampleRate);
-                p.Error = r.Error;
+                int slot = i;
+                threads.Add(new Thread(() => { results[slot] = ProcessLoopback.Capture(candidates[slot].Id, LoopbackMode.IncludeTree, PidSeconds); }));
+            }
+            threads.Add(new Thread(() => { sameTime = ProcessLoopback.Capture(self, LoopbackMode.ExcludeTree, PidSeconds); }));
+            foreach (var t in threads) t.Start();
+            foreach (var t in threads) t.Join();
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var p = candidates[i];
+                p.TreeLoudness = Loudness.Of(results[i].Pcm, ProcessLoopback.SampleRate);
+                p.Error = results[i].Error;
                 if (p.TreeLoudness.Heard)
                 {
-                    Wav.Write(Path.Combine(outDir, string.Format("B-进程{0}-{1}.wav", p.Id, SafeFileName(p.Name))), r.Pcm, ProcessLoopback.SampleRate);
+                    Wav.Write(Path.Combine(outDir, string.Format("B-进程{0}-{1}.wav", p.Id, SafeFileName(p.Name))), results[i].Pcm, ProcessLoopback.SampleRate);
                 }
+            }
+            var sameTimeLoudness = Loudness.Of(sameTime.Pcm, ProcessLoopback.SampleRate);
+            Say("同一时段的全部系统声音: 峰值 {0}，有声秒 {1}/{2}  {3}{4}", sameTimeLoudness.Peak, sameTimeLoudness.LoudSeconds,
+                sameTimeLoudness.Seconds, sameTimeLoudness.Bar, sameTime.Error == null ? "" : "  采集出错: " + sameTime.Error);
+            if (sameTimeLoudness.LoudSeconds < 3)
+            {
+                Say("注意: 这段时间里系统声音几乎为零，连麦者可能没在说话，下面的「无声」不可信，请让对方持续说话后重跑。");
             }
 
             Say("");
@@ -751,8 +768,7 @@ namespace VerifyCaptureW
             Say("");
             Say("说明: Windows 的按进程采集只有「包含进程树」「排除进程树」两种模式，不能只采一个进程而不带子进程。");
             Say("      没有子进程的进程，树采就是单采；有子进程的进程，若树采有声而所有子进程都采到了、都无声，声音就是它自己发的。");
-            Say("      实测「包含进程树」只带得上直接子进程，孙进程的声音采不到；单采一栏写「树采没覆盖到有声的子孙」就是这种情况。");
-            Say("      各进程不是同一时间采的，连麦者恰好停顿会让某段无声；父进程和子进程的结果对不上时，请重跑一次核对。");
+            Say("      所有候选是同一时段采的；祖先树采无声而子孙有声，说明「包含进程树」没带上那个子孙，单采一栏写作「树采没覆盖到有声的子孙」。");
 
             Say("");
             Say("== 结论 ==");
