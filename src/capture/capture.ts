@@ -8,7 +8,7 @@
  *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "level": "ok" | "warning" | "error", "message": 字符串 }。
  *     level 是这一路的状态指示级别：warning 是提醒（不算故障，如连麦者一路长时间没声音），error 是出错；ok 为 level 是不是 "ok"。
  *     提醒和出错时 message 写明原因和处理办法，原样上副屏；正常时 message 说在采什么，只打印。
- *     没有 level 的（旧版小工具）照 ok 理解：false 是出错。
+ *     没有 level 的（旧版小工具）照 ok 理解：false 是出错；ok 写成字符串 "true"/"false" 也认。
  *   - 认不出的类型跳过这一帧；长度超过 1MB 的算输出乱了，重启小工具。
  * 标准错误是给人看的日志（含每次报的状态，提醒也在内），逐行交给 onLog；没给 onLog 时打到本程序的标准错误。
  * 参数：`--process <进程名>`，连麦者一路采哪个开播软件（配置 capture.processName）。
@@ -169,7 +169,8 @@ export function startCapture(options: CaptureOptions): Capture {
 
 /**
  * 状态帧：认不出的整帧丢掉（小工具的日志在标准错误里，丢一帧状态最多让指示晚一次变）。
- * 没有 level 或 level 认不出的（旧版小工具）照 ok 理解：true 是正常，false 是出错。
+ * level 认得出就用 level，不看 ok；没有 level 或 level 认不出的（旧版小工具）照 ok 理解：true 是正常，false 是出错。
+ * ok 写成字符串 "true"/"false"（不分大小写、去掉首尾空白）也认。
  */
 function readStatus(body: Buffer): { channel: Channel; indicator: Indicator } | null {
   let value: unknown;
@@ -178,11 +179,23 @@ function readStatus(body: Buffer): { channel: Channel; indicator: Indicator } | 
   } catch {
     return null;
   }
-  if (!isRecord(value) || typeof value.ok !== 'boolean') return null;
+  if (!isRecord(value)) return null;
   const channel = value.channel === 'caller' || value.channel === 'lawyer' ? value.channel : null;
   if (!channel) return null;
-  const level = value.level === 'ok' || value.level === 'warning' || value.level === 'error' ? value.level : value.ok ? 'ok' : 'error';
+  const level = readLevel(value.level) ?? readLevelFromOk(value.ok);
+  if (!level) return null;
   if (level === 'ok') return { channel, indicator: { level } };
   const reason = typeof value.message === 'string' && value.message.trim() ? value.message.trim() : '出错了，小工具没写原因';
   return { channel, indicator: { level, reason } };
+}
+
+function readLevel(level: unknown): Indicator['level'] | null {
+  return level === 'ok' || level === 'warning' || level === 'error' ? level : null;
+}
+
+function readLevelFromOk(ok: unknown): 'ok' | 'error' | null {
+  const flag = typeof ok === 'string' ? ok.trim().toLowerCase() : ok;
+  if (flag === true || flag === 'true') return 'ok';
+  if (flag === false || flag === 'false') return 'error';
+  return null;
 }

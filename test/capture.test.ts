@@ -148,6 +148,40 @@ describe('采集：状态指示', () => {
     expect(indicators.at(-1)).toEqual({ level: 'error', reason: '连麦者一路：连续 60 秒没有一点声音；律师一路：麦克风断开了' });
   });
 
+  it('级别认得出时不看 ok：ok 写成字符串的提醒帧照样是提醒', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'lawyer', ok: 'true', level: 'ok', message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: 'false', level: 'warning', message: '连续 60 秒没有一点声音' } },
+    ]]);
+    await until(() => indicators.at(-1)?.level === 'warning');
+    expect(indicators.at(-1)).toEqual({ level: 'warning', reason: '连麦者一路：连续 60 秒没有一点声音' });
+  });
+
+  it('没有级别时 ok 写成字符串也认："false" 是出错，"true" 是正常（不分大小写、去掉首尾空白）', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'lawyer', ok: ' TRUE ', message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: 'False', message: '找不到直播伴侣进程' } },
+      { wait: 50 },
+      { status: { channel: 'caller', ok: 'true', message: '在采 直播伴侣.exe' } },
+    ]]);
+    await until(() => indicators.at(-1)?.level === 'ok');
+    expect(indicators).toContainEqual({ level: 'error', reason: '连麦者一路：找不到直播伴侣进程' });
+  });
+
+  it('级别和 ok 都认不出的状态帧丢掉，指示不变', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: true, message: '在采 直播伴侣.exe' } },
+      { status: { channel: 'caller', ok: 'maybe', message: '不知道' } },
+      { status: { channel: 'lawyer', message: '也不知道' } },
+      { wait: 100 },
+    ]]);
+    await until(() => indicators.at(-1)?.level === 'ok');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(indicators.at(-1)).toEqual({ level: 'ok' });
+    expect(JSON.stringify(indicators)).not.toContain('不知道');
+  });
+
   it('级别认不出的状态帧照 ok 理解', async () => {
     const { indicators } = run([[
       { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
@@ -231,5 +265,19 @@ describe('采集：小工具退出或起不来', () => {
     const seen = statuses.length;
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(statuses).toHaveLength(seen);
+  });
+
+  it('停下以后小工具随之退出，不补静音、不报状态', async () => {
+    const { audio, statuses, capture } = run([[{ audio: 'caller', samples: [16384] }, { wait: 10000 }]], {
+      restartDelayMs: 50,
+    });
+    await until(() => audio.length === 1);
+    const seenAudio = audio.length;
+    const seenStatuses = statuses.length;
+    await capture.stop();
+    // 多于重启间隔
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(audio).toHaveLength(seenAudio);
+    expect(statuses).toHaveLength(seenStatuses);
   });
 });
