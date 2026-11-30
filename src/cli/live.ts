@@ -5,17 +5,20 @@
  *   npm run live [-- --no-open] [--port 0] [--out 识别结果.txt]
  *
  * --out 退出时把定稿片段按剧本格式写下来：连麦双方照剧本念，拿去 npm run asr:score 对照剧本打分（不存音频）。
+ * 退出时还打印三段耗时和两路语音识别的定稿延迟（#49）；带 --out 时另写进它旁边的「<名字>.耗时.md」。
  *
  * 只供工程师在 Windows 上开发测试（#26），律师的 Mac 上换成 Swift 写的同形态小工具（#13）。
  * 采集小工具（capture/windows/）还没编译、或源码比编出来的程序新时，先自动编译。按 Ctrl+C 退出并写下文字记录。
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, statSync, writeFileSync } from 'node:fs';
+import { join, parse } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createRecognizer } from '../asr/recognizer.ts';
 import { startCapture } from '../capture/capture.ts';
 import { loadConfig } from '../config.ts';
+import { createLiveLatency } from '../eval/live-latency.ts';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { errorOrOk } from '../pipeline/status.ts';
 import { formatScript } from '../script/parse.ts';
@@ -45,7 +48,8 @@ if (!config.asr) {
 }
 const recognizer = createRecognizer(config.asr);
 const open = !values['no-open'];
-const session = await startSession({ port: values.port, open });
+const latency = createLiveLatency();
+const session = await startSession({ port: values.port, open, observe: latency.observe });
 const { pipeline, elapsed } = session;
 
 const recognitionIndicator = statusIndicator(session, 'recognition', '识别');
@@ -54,8 +58,12 @@ reportRecognition(null);
 // --out：定稿片段按到达的先后记下，时间取从开播起的时刻（两路的音频时钟各算各的，采集重启后也对不齐，剧本格式要求时间不倒退）
 const finals: TranscriptSegment[] = [];
 const liveStartedAt = Date.now();
+// 每一路已交给识别的音频有多长（毫秒），和片段的 atMs 同一个时钟：都从这一路第一次收到音频算起。
+// 采集小工具重启不换识别的那一路，两者照旧对得上。定稿送出时减去最后一个字的时刻，就是这一句的定稿延迟
+const heardMs: Record<Speaker, number> = { 连麦者: 0, 律师: 0 };
 const onSegment = (segment: TranscriptSegment) => {
   if (segment.final) {
+    latency.finalized(segment.speaker, heardMs[segment.speaker] - segment.atMs);
     finals.push({ ...segment, atMs: Date.now() - liveStartedAt });
     // 律师一路长时间没有定稿片段时采集指示报提醒（#46）。capture 在下面创建：识别器只在收到音频后给片段，音频只来自 capture
     capture.heard(segment.speaker);
@@ -67,19 +75,27 @@ const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
   律师: recognizer.channel('律师', { onSegment, onFinalized: reportRecognition }),
 };
 const out = values.out;
-if (out) {
-  // Ctrl+C 或 q 时 session 直接 process.exit，只有 exit 事件里还能同步写
-  process.on('exit', () => {
-    writeFileSync(out, formatScript(finals));
-    console.log(`定稿片段 ${finals.length} 段写进 ${out}，打分：npm run asr:score -- <剧本> ${out}`);
-  });
-}
+// Ctrl+C 或 q 时 session 直接 process.exit，只有 exit 事件里还能同步写
+process.on('exit', () => {
+  const report = latency.report();
+  console.log(`\n${report}\n`);
+  if (!out) return;
+  writeFileSync(out, formatScript(finals));
+  console.log(`定稿片段 ${finals.length} 段写进 ${out}，打分：npm run asr:score -- <剧本> ${out}`);
+  const { dir, name } = parse(out);
+  const latencyFile = join(dir, `${name}.耗时.md`);
+  writeFileSync(latencyFile, `${report}\n`);
+  console.log(`耗时写进 ${latencyFile}`);
+});
 
 const capture = startCapture({
   command: tool,
   args: ['--process', config.capture.processName],
   buildHint: '先跑 npm run capture:build 编译采集小工具',
-  onAudio: (speaker, samples, sampleRate) => channels[speaker].accept(samples, sampleRate),
+  onAudio: (speaker, samples, sampleRate) => {
+    heardMs[speaker] += (samples.length / sampleRate) * 1000;
+    channels[speaker].accept(samples, sampleRate);
+  },
   onStatus: statusIndicator(session, 'capture', '采集'),
   onLog: (line) => console.log(`[${elapsed()}s] ${line}`),
 });

@@ -9,7 +9,7 @@ import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
 import { createPipeline, type Pipeline } from '../pipeline/pipeline.ts';
-import type { Indicator, Stage } from '../pipeline/types.ts';
+import type { Indicator, RoundInfo, ScreenEvent, Stage } from '../pipeline/types.ts';
 import { startScreenServer, type ScreenServer } from '../screen/server.ts';
 import { createRecordStore } from '../record/store.ts';
 
@@ -23,7 +23,12 @@ export interface Session {
   lawCalls(): number;
 }
 
-export async function startSession({ port, open }: { port: string | undefined; open: boolean }): Promise<Session> {
+export async function startSession({ port, open, observe }: {
+  port: string | undefined;
+  open: boolean;
+  /** 核心管线发给副屏的每个事件，和它所属的那一轮（live 用来算耗时）。 */
+  observe?: (event: ScreenEvent, round?: RoundInfo) => void;
+}): Promise<Session> {
   const config = loadConfig();
   const llm = createLlmBackend(config);
   const law = createLawSearch(config);
@@ -57,8 +62,9 @@ export async function startSession({ port, open }: { port: string | undefined; o
     law: loggedLaw,
     gov,
     clock: { now: () => Date.now() },
-    emit: (event) => {
+    emit: (event, round) => {
       screen.publish(event);
+      observe?.(event, round);
       if (event.type === 'transcript' && event.segment.final) {
         console.log(`[${elapsed()}s] ${event.segment.speaker}：${event.segment.text}`);
       }
