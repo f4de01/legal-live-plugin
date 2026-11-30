@@ -16,14 +16,18 @@ export interface QuotaStop {
 /**
  * 包住法规检索，看额度是否用完：碰到积分用尽立刻记下；暂不可用连续到数也记下。
  * 中间任何一次检索成功或报别的错，连续计数清零。错误照样抛给管线，这一轮照出错处理。
+ * searched 是真发出的检索次数，出错的、停下时手上那段的也算。
  */
-export function watchQuota(law: LawSearch): { law: LawSearch; stopped: () => QuotaStop | null } {
+export function watchQuota(law: LawSearch): { law: LawSearch; stopped: () => QuotaStop | null; searched: () => number } {
   let stop: QuotaStop | null = null;
   let unavailable = 0;
+  let searched = 0;
   return {
     stopped: () => stop,
+    searched: () => searched,
     law: {
       async search(request, signal) {
+        searched += 1;
         try {
           const statutes = await law.search(request, signal);
           unavailable = 0;

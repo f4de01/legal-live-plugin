@@ -9,7 +9,7 @@ import { createPipeline } from '../pipeline/pipeline.ts';
 import { regionName } from '../region.ts';
 import { parseExpectations } from '../script/expectations.ts';
 import { parseScript } from '../script/parse.ts';
-import { measureScenario, type Observed, type RoundSearch, type ScenarioResult } from './measure.ts';
+import { countSearches, measureScenario, type Observed, type RoundSearch, type ScenarioResult } from './measure.ts';
 
 export interface ReplayDeps {
   llm: LlmBackend;
@@ -29,7 +29,7 @@ export async function evaluateScenario(name: string, text: string, deps: ReplayD
   const { observed, errors, searches } = await replay(parseScript(text, file), deps);
   return {
     ...measureScenario(name, observed, parseExpectations(text, file), errors),
-    lawSearches: searches.filter((s) => !s.reused).length,
+    lawSearches: countSearches(searches).real,
     searches,
   };
 }

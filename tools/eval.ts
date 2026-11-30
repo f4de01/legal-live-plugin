@@ -25,7 +25,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
-import type { ScenarioResult } from '../src/eval/measure.ts';
+import { countSearches, type ScenarioResult } from '../src/eval/measure.ts';
 import { quotaStopReport, watchQuota } from '../src/eval/quota.ts';
 import { evaluateScenario } from '../src/eval/replay.ts';
 import { renderReport } from '../src/eval/report.ts';
@@ -71,15 +71,8 @@ const config = loadConfig();
 const llm = createLlmBackend(config);
 const law = createLawSearch(config);
 const gov = createGovSearch(config);
-let lawCalls = 0;
 /** 检索额度用完时记下原因：手上这一段不再喂转写片段，也不记结果。 */
 const quota = watchQuota(law);
-const countedLaw: typeof law = {
-  search(request, signal) {
-    lawCalls += 1;
-    return quota.law.search(request, signal);
-  },
-};
 
 const label = `${config.llm.backend} ${config.llm.model} · 法规 ${config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
 const { outDir, meta, previous } = values.into && plan ? { outDir: values.into, meta: resumeMeta(plan.last, label, commit()), previous: plan.previous } : fresh();
@@ -98,7 +91,7 @@ for (const [index, name] of toRun.entries()) {
   console.log(`\n[${index + 1}/${toRun.length}] ${name}`);
   const result = await evaluateScenario(name, text, {
     llm,
-    law: countedLaw,
+    law: quota.law,
     gov,
     speed,
     stopped: () => quota.stopped() !== null,
@@ -123,7 +116,7 @@ for (const stage of STAGES) {
   );
 }
 console.log(`法条引用 ${summary.citations.total} 处：核对通过 ${summary.citations.verified}，未核实 ${summary.citations.unverified}，已失效 ${summary.citations.notInForce}`);
-console.log(`法规检索共 ${lawCalls} 次。报告：${join(outDir, '报告.md')}`);
+console.log(`法规检索共 ${quota.searched()} 次。报告：${join(outDir, '报告.md')}`);
 const stop = quota.stopped();
 if (stop) {
   const { lines, exitCode } = quotaStopReport(stop, toRun.slice(results.length), outDir);
@@ -162,8 +155,8 @@ function latestRun(out: string): unknown {
 
 function printScenario(result: ScenarioResult, elapsedMs: number) {
   const { rounds, citations, expected } = result;
-  const reused = result.searches?.filter((s) => s.reused).length ?? 0;
-  console.log(`  法规检索：真检索 ${result.lawSearches ?? 0} 次，沿用 ${reused} 次`);
+  const { real, reused } = countSearches(result.searches ?? []);
+  console.log(`  法规检索：真检索 ${real} 次，沿用 ${reused} 次`);
   for (const r of rounds) {
     console.log(`  第 ${r.id} 轮：问题总结 ${seconds(r.summaryMs)}，法规原文 ${seconds(r.statutesMs)}，结论开始 ${seconds(r.conclusionStartMs)}`);
   }

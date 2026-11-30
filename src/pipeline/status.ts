@@ -1,5 +1,10 @@
 import { TimeoutError, type Dependency } from './timeout.ts';
-import type { Clock, ScreenEvent } from './types.ts';
+import type { Clock, Indicator, ScreenEvent } from './types.ts';
+
+/** 只分正常和出错的来源（检索、识别）报的「null 或原因」换成指示。 */
+export function errorOrOk(problem: string | null): Indicator {
+  return problem === null ? { level: 'ok' } : { level: 'error', reason: problem };
+}
 
 /** 一次已发起的依赖调用，返回时凭它回报结果。 */
 export interface DependencyCall {
@@ -30,9 +35,7 @@ export function createSearchStatus(clock: Clock, emit: (event: ScreenEvent) => v
     const reason = failing.size ? [...failing].map(([dependency, why]) => `${dependency}${why}`).join('；') : null;
     if (reason === shown) return;
     shown = reason;
-    emit(reason === null
-      ? { type: 'status', at: clock.now(), stage: 'search', level: 'ok' }
-      : { type: 'status', at: clock.now(), stage: 'search', level: 'error', reason });
+    emit({ type: 'status', at: clock.now(), stage: 'search', ...errorOrOk(reason) });
   }
 
   return {

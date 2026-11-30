@@ -832,6 +832,29 @@ describe('核心管线：同一位连麦者检索词和地域没变时沿用上�
     expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第八十七条], [劳动合同法第四十七条], [劳动合同法第四十七条]]);
   });
 
+  it('沿用的一轮法规上屏，检索指示和真检索成功一样恢复正常', async () => {
+    let calls = 0;
+    const law: LawSearch = {
+      search() {
+        calls += 1;
+        return calls === 2 ? Promise.reject(new Error('HTTP 500')) : Promise.resolve([劳动合同法第八十七条]);
+      },
+    };
+    const llm = scriptedLlm(检索词('违法解除劳动合同'), 检索词('经济补偿'), 检索词('违法解除劳动合同'));
+    const { pipeline, events, statutes } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '月薪八千。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 9_000, '公司没给书面通知。'));
+    await pipeline.idle();
+
+    expect(calls).toBe(2);
+    expect(statutes()).toHaveLength(2);
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500', '正常']);
+  });
+
   it('每一轮（含重新查）报一次用的检索词、地域，和是真检索还是沿用', async () => {
     const llm = scriptedLlm(检索词('违法解除劳动合同'), 检索词('  违法解除劳动合同 '));
     const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条]);

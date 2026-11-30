@@ -114,12 +114,12 @@ function recordEntryOf(event: ScreenEvent): RecordEntry | null {
   }
 }
 
-/** 一次连麦：自己的转写和案情状态，切到下一位时整个换掉。 */
 /** 检索词的最基本规整：去首尾空白、连着的空白并成一个空格。 */
 function normalizeQuery(searchTerms: string): string {
   return searchTerms.trim().replace(/\s+/g, ' ');
 }
 
+/** 一次连麦：自己的转写和案情状态，切到下一位时整个换掉。 */
 function startCall(
   { llm, law, gov, clock, emit, onError = console.error, lawSearched = () => {} }: PipelineDeps,
   inFlight: Set<Promise<void>>,
@@ -229,8 +229,10 @@ function startCall(
     const key = JSON.stringify([query, round.summary.region]);
     let statutes = fresh ? undefined : searched.get(key);
     lawSearched({ query, region: round.summary.region, reused: statutes !== undefined }, { id: round.id, triggeredAt: round.triggeredAt });
-    if (statutes === undefined) {
-      const lawCall = status.begin('法律检索');
+    const lawCall = status.begin('法律检索');
+    // 沿用的法规照样能上屏，检索指示按这一轮成功算，不留着之前那次出错的红色
+    if (statutes !== undefined) lawCall.ok();
+    else {
       try {
         statutes = await searchStatutes(law, round.summary, query, cancelled);
         lawCall.ok();

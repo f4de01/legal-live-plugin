@@ -10,7 +10,7 @@
  *     提醒和出错时 message 写明原因和处理办法，原样上副屏；正常时 message 说在采什么，只打印。
  *     没有 level 的（旧版小工具）照 ok 理解：false 是出错。
  *   - 认不出的类型跳过这一帧；长度超过 1MB 的算输出乱了，重启小工具。
- * 标准错误是给人看的日志，原样转到本程序的标准错误。
+ * 标准错误是给人看的日志（含每次报的状态，提醒也在内），逐行交给 onLog；没给 onLog 时打到本程序的标准错误。
  * 参数：`--process <进程名>`，连麦者一路采哪个开播软件（配置 capture.processName）。
  */
 import { spawn, type ChildProcess } from 'node:child_process';

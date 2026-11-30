@@ -140,11 +140,6 @@ export function statusIndicator(session: Session, stage: Exclude<Stage, 'search'
   };
 }
 
-/** 只分正常和出错的来源（如识别）报的「null 或原因」换成指示。 */
-export function errorOrOk(problem: string | null): Indicator {
-  return problem === null ? { level: 'ok' } : { level: 'error', reason: problem };
-}
-
 /** 按字（不按 UTF-16 码元）截到 max 个，超出的加省略号。 */
 function short(text: string, max: number): string {
   const chars = [...text];
