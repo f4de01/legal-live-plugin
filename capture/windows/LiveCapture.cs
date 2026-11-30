@@ -199,11 +199,17 @@ namespace LiveCaptureW
             return mains.Count == 0 ? 0 : mains[0];
         }
 
+        // 16 位采样的幅度到这么大才算有声（约 -50 dBFS，和检查点 1W 验证工具「有声」那一档同一个数）。
+        // 实测直播伴侣 13.4.2 开着不连麦时，进程树一直输出峰值 1/32767 的底噪（#42）；按「非零即有声」算，无声提醒永远出不来。
+        // 真人说话的峰值通常上千，离这个门槛很远。
+        const int SoundAmplitude = 100;
+
         static bool HasSound(byte[] data, int bytes)
         {
             for (int i = 0; i + 1 < bytes; i += 2)
             {
-                if (data[i] != 0 || data[i + 1] != 0) return true;
+                int sample = (short)(data[i] | (data[i + 1] << 8));
+                if (sample >= SoundAmplitude || sample <= -SoundAmplitude) return true;
             }
             return false;
         }
