@@ -1,6 +1,7 @@
 // @ts-check
 // 副屏只画事件，不含业务逻辑。事件的类型就是核心管线发的 ScreenEvent，管线改了事件的样子，这里的类型检查会跟着报
 import { normalizeKey } from './key-rules.js';
+import { transcriptAfter } from './transcript.js';
 
 /** @typedef {import('../pipeline/types.ts').ScreenEvent} ScreenEvent */
 /** @typedef {import('../pipeline/types.ts').Citation} Citation */
@@ -133,19 +134,18 @@ function renderConclusion(event) {
 }
 
 /**
- * 每路声音正在说的那一句（临时片段），定稿时就地换成定稿的字。语音识别保证同一路一句定稿之前不出下一句的临时片段。
- * @type {Partial<Record<EventOf<'transcript'>['segment']['speaker'], HTMLElement>>}
+ * 转写区现在的每一行（按句子编号放，见 transcript.js）。
+ * @type {readonly import('../pipeline/types.ts').TranscriptSegment[]}
  */
-const speaking = {};
+let transcriptLines = [];
 
-/** @param {EventOf<'transcript'>} event */
-function renderTranscript({ segment }) {
-  const { speaker } = segment;
-  const line = speaking[speaker] ?? transcriptEl.appendChild(el('p'));
-  line.className = segment.final ? `line ${speaker}` : `line ${speaker} temp`;
-  line.replaceChildren(el('b', { textContent: speaker }), segment.text);
-  if (segment.final) delete speaking[speaker];
-  else speaking[speaker] = line;
+/** @param {ScreenEvent} event */
+function renderTranscript(event) {
+  const lines = transcriptAfter(transcriptLines, event);
+  if (lines === transcriptLines) return;
+  transcriptLines = lines;
+  transcriptEl.replaceChildren(...lines.map(({ speaker, text, final }) =>
+    el('p', { className: final ? `line ${speaker}` : `line ${speaker} temp` }, [el('b', { textContent: speaker }), text])));
   const pane = transcriptEl.parentElement;
   if (pane) pane.scrollTop = pane.scrollHeight;
 }
@@ -171,8 +171,6 @@ function renderNextCaller() {
   statutesEl.replaceChildren();
   govEl.replaceChildren();
   conclusionEl.replaceChildren();
-  transcriptEl.replaceChildren();
-  for (const speaker of /** @type {const} */ (['连麦者', '律师'])) delete speaking[speaker];
 }
 
 /**
@@ -231,7 +229,7 @@ events.addEventListener('message', (message) => {
   if (event.type === 'statutes') renderStatutes(event);
   if (event.type === 'gov') renderGov(event);
   if (event.type === 'conclusion') renderConclusion(event);
-  if (event.type === 'transcript') renderTranscript(event);
+  renderTranscript(event);
   if (event.type === 'next-caller') renderNextCaller();
   if (event.type === 'status') renderStatus(event);
 });

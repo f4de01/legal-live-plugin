@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { scoreTranscript } from '../src/asr/score.ts';
 import type { Speaker, TranscriptSegment } from '../src/pipeline/types.ts';
 
-const line = (speaker: Speaker, text: string, atMs = 0): TranscriptSegment => ({ speaker, atMs, text, final: true });
+const line = (speaker: Speaker, text: string, atMs = 0): TranscriptSegment => ({ id: `${speaker}@${atMs}`, speaker, atMs, text, final: true });
 
 describe('语音识别打分', () => {
   it('错字率按说话人分开算：替换、漏字、多字各算一个错，除以参考文本的字数', () => {

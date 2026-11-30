@@ -35,7 +35,7 @@ function fixedClock(at: number) {
 }
 
 function said(speaker: TranscriptSegment['speaker'], atMs: number, text: string): TranscriptSegment {
-  return { speaker, atMs, text, final: true };
+  return { id: `${speaker}@${atMs}`, speaker, atMs, text, final: true };
 }
 
 /** 替身检索：不管问什么，都按顺序给出预先写好的结果，并记下收到的请求。 */
@@ -250,7 +250,7 @@ describe('核心管线：问题总结和追问', () => {
 
   it('转写片段原样上屏，临时片段不进总结', async () => {
     const { pipeline, events, summaries } = setup(scriptedLlm(辞退回答), 5_000);
-    const partial: TranscriptSegment = { speaker: '连麦者', atMs: 0, text: '我在公', final: false };
+    const partial: TranscriptSegment = { id: '连麦者@0', speaker: '连麦者', atMs: 0, text: '我在公', final: false };
     const final = said('连麦者', 0, '我在公司干了三年。');
 
     pipeline.ingest(partial);
@@ -453,7 +453,7 @@ describe('核心管线：触发规则与案情状态', () => {
     const { pipeline } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
 
     pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
-    pipeline.ingest({ speaker: '连麦者', atMs: 4_000, text: '我就想问', final: false });
+    pipeline.ingest({ id: '连麦者@4000', speaker: '连麦者', atMs: 4_000, text: '我就想问', final: false });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(law.calls).toBe(1);
@@ -1283,7 +1283,7 @@ describe('核心管线：文字记录', () => {
       scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]),
       scriptedGov([苏州指南]),
     );
-    pipeline.ingest({ speaker: '连麦者', atMs: 0, text: '我在公司', final: false });
+    pipeline.ingest({ id: '连麦者@0', speaker: '连麦者', atMs: 0, text: '我在公司', final: false });
     pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
     await pipeline.idle();
     pipeline.recheck();
