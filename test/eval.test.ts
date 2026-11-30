@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { compareRuns } from '../src/eval/compare.ts';
-import { buildRunFile, summarizeRun } from '../src/eval/run.ts';
+import { buildRunFile, mergeScenarios, planResume, summarizeRun } from '../src/eval/run.ts';
 import type { Statute } from '../src/law/search.ts';
 import type { CaseSummary, Citation, RoundInfo, Speaker } from '../src/pipeline/types.ts';
 import type { ScriptExpectations } from '../src/script/expectations.ts';
@@ -301,5 +301,34 @@ describe('评测：两次结果并排比较', () => {
 
   it('不是评测结果的文件报错，不出一张空表', () => {
     expect(() => compareRuns({ hello: 1 }, saved('x', []))).toThrow('不是评测结果');
+  });
+});
+
+describe('评测：中断后补跑写回同一份结果', () => {
+  const saved = (label: string, results: ScenarioResult[], commit = 'abc1234'): unknown =>
+    JSON.parse(JSON.stringify(buildRunFile({ label, startedAt: '2026-11-29T08:00:00.000Z', commit }, results)));
+  const failed = (name: string): ScenarioResult => ({ ...scenario(name, [], 0), errors: ['法律检索出错：法睿检索失败：3226 您的积分额度已用尽'] });
+
+  it('没跑到的和出过错的剧本要补跑，其余沿用上一次的', () => {
+    const plan = planResume(saved('deepseek-flash', [scenario('甲', [2_000], 0), failed('乙')]), 'deepseek-flash', 'def5678', ['甲', '乙', '丙']);
+
+    expect(plan.rerun).toEqual(['乙', '丙']);
+    expect(plan.previous.map((s) => s.name)).toEqual(['甲', '乙']);
+    // 开始时间沿用上一次；代码版本两次都记下
+    expect(plan.meta).toEqual({ label: 'deepseek-flash', startedAt: '2026-11-29T08:00:00.000Z', commit: 'abc1234，补跑 def5678' });
+  });
+
+  it('补跑的结果按剧本顺序插回去，同名的取补跑的', () => {
+    const merged = mergeScenarios([scenario('甲', [2_000], 0), failed('乙')], [scenario('丙', [1_000], 0), scenario('乙', [3_000], 0)], ['甲', '乙', '丙']);
+
+    expect(merged.map((s) => [s.name, s.errors.length])).toEqual([['甲', 0], ['乙', 0], ['丙', 0]]);
+  });
+
+  it('后端换了不能合在一份结果里', () => {
+    expect(() => planResume(saved('deepseek-flash', []), 'deepseek-pro', 'abc1234', [])).toThrow('后端');
+  });
+
+  it('不是评测结果的文件报错', () => {
+    expect(() => planResume({ hello: 1 }, 'deepseek-flash', 'abc1234', [])).toThrow('不是评测结果');
   });
 });
