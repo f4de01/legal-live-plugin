@@ -2,7 +2,7 @@
 
 ### Branches
 
-Each ticket gets its own branch off the latest `main`, named `issue-<number>-<slug>`. When it's done: `npm run check` and `npm run tests:on-base` pass, merge it into `main` locally, push `main`, then close the ticket with `gh issue close <number>`. There is no CI and no PR step; those two commands are the gate. Review findings left unfixed each become a `needs-triage` issue before the ticket closes.
+Each ticket gets its own branch off the latest `main`, named `issue-<number>-<slug>`. When it's done: `npm run check` and `npm run tests:on-base` pass, merge it into `main` locally, push `main`, then close the ticket with `gh issue close <number>`. There is no CI and no PR step; those two commands are the gate. The pre-commit hook (`.githooks/pre-commit`) runs `npm run check`, so a successful commit is the `check` gate; run `check` by hand only to debug a failing commit. Review findings left unfixed each become a `needs-triage` issue before the ticket closes.
 
 `/implement-spec` uses `main` itself as the integration branch: push `main` after every ticket merge, because new agent worktrees have started from `origin/main`, not local `main` (#30's worktree in the #21–#30 run came up on code without the commits merged earlier).
 
