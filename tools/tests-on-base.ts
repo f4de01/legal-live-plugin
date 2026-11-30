@@ -8,12 +8,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, join, resolve } from 'node:path';
 import { isRecord } from '../src/json.ts';
 
 const REGRESSION_GUARD = '（回归保护）';
 const base = process.argv[2] ?? 'main';
 const root = resolve('.');
+// 依赖按 Node 的规则往上找：agent worktree（.claude/worktrees/*）没有自己的 node_modules，用的是主仓库的（#35）
+const nodeModules = dirname(dirname(createRequire(import.meta.url).resolve('vitest/package.json')));
+const vitestEntry = join(nodeModules, 'vitest/vitest.mjs');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 
 const mergeBase = git('merge-base', base, 'HEAD');
@@ -22,9 +26,8 @@ const worktree = join(dir, 'base');
 git('worktree', 'add', '--detach', worktree, mergeBase);
 
 try {
-  symlinkSync(join(root, 'node_modules'), join(worktree, 'node_modules'), 'junction');
-  const vitest = (...args: string[]) =>
-    spawnSync(process.execPath, [join(root, 'node_modules/vitest/vitest.mjs'), ...args], { cwd: worktree, encoding: 'utf8' });
+  symlinkSync(nodeModules, join(worktree, 'node_modules'), 'junction');
+  const vitest = (...args: string[]) => spawnSync(process.execPath, [vitestEntry, ...args], { cwd: worktree, encoding: 'utf8' });
 
   // 基准版本自己有哪些测试。用 run 而不用 list：list 不展开 it.each 的名字（留着 %s），和下面 run 的结果对不上
   const baseReport = join(dir, 'base-report.json');
@@ -42,7 +45,7 @@ try {
   // 新测试的名单从当前代码上跑的结果来：测试文件在旧代码上加载就失败时（如读不到新加的文件），
   // vitest 不报这个文件里的任何测试名，只看旧代码上的结果会把这些新测试漏数成 0 条。没跑起来的算变红
   const currentReport = join(dir, 'current-report.json');
-  spawnSync(process.execPath, [join(root, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=json', `--outputFile=${currentReport}`], { cwd: root, encoding: 'utf8' });
+  spawnSync(process.execPath, [vitestEntry, 'run', '--reporter=json', `--outputFile=${currentReport}`], { cwd: root, encoding: 'utf8' });
   if (!existsSync(currentReport)) throw new Error('vitest 没有写出当前代码上的结果');
   const statusOnBase = new Map(results.map((r) => [r.name, r.status]));
   const fresh = testResults(JSON.parse(readFileSync(currentReport, 'utf8')))

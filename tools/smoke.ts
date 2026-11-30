@@ -3,11 +3,12 @@
  * 等副屏事件流里出现问题总结、法规原文、政府网站搜索结果和写完的结论就算通过。不联网、不花钱，npm run check 里也跑。
  * 它覆盖主接缝测试碰不到的部分：DeepSeek 的流式解析、通义法睿的请求和返回解析、DeepSeek 搜索的请求和返回解析、
  * 配置读取、副屏服务、回放命令本身，以及回放结束后写进本机的文字记录。
+ * 开跑前先确认不加 --all 的 npm run eval 只报预估积分、不跑。
  * 假法睿第一次返回 500：整条真实链路在外部接口出错时不退出，检索指示先报错、下一轮成功后恢复。
  *
  *   npm run smoke
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -104,6 +105,7 @@ const fakeAddress = fakeApis.address();
 const fakePort = typeof fakeAddress === "object" && fakeAddress ? fakeAddress.port : 0;
 
 const dir = mkdtempSync(join(tmpdir(), 'legal-live-smoke-'));
+checkEvalGate();
 const configFile = join(dir, 'config.json');
 const recordsDir = join(dir, 'records');
 writeFileSync(
@@ -129,6 +131,22 @@ const replay = spawn(process.execPath, ['--import', 'tsx', 'src/cli/replay.ts', 
 function stopAll() {
   replay.kill();
   fakeApis.close();
+}
+
+/**
+ * 整套评测的把关（#33）：不给剧本名、不加 --all 时只报预估积分，退出码 1。
+ * 配置指向不存在的文件：把关一旦退化，评测会因读不到配置而退出，不会真的去检索、花掉约 5,000 积分。
+ * 只看退出码分不出这两种退出，所以还要看提示只写在 stderr、stdout 是空的（放行时 stdout 打印预估后才读配置）。
+ */
+function checkEvalGate() {
+  const run = spawnSync(process.execPath, ['--import', 'tsx', 'tools/eval.ts', '--out', join(dir, 'evals')], {
+    env: { ...process.env, LEGAL_LIVE_CONFIG: join(dir, 'no-such-config.json') },
+    encoding: 'utf8',
+  });
+  if (run.status === 1 && run.stdout === '' && run.stderr.includes('积分') && run.stderr.includes('--all')) return;
+  fakeApis.close();
+  console.error(`冒烟检查失败：不加 --all 的 npm run eval 应当只在 stderr 报预估积分、退出码 1。实际退出码 ${run.status}\nstdout：${run.stdout}\nstderr：${run.stderr}`);
+  process.exit(1);
 }
 
 /** 通过和失败分成两个函数：失败必须写原因，漏写是类型错误，不会被当成通过。 */
