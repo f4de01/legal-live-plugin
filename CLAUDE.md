@@ -18,7 +18,7 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 Before writing or changing code against an external API, record one real response first: `npm run probe:law-search -- --save` and `npm run probe:gov-search -- --save` write `tools/fixtures/`, and the smoke check replays those recordings. Vendor docs and examples have been wrong (see `docs/接口/通义法睿.md`), so a hand-written fake only repeats the docs' mistakes. Record what a real call confirms in `docs/接口/`.
 
-Every 法睿 search costs points and they run short: read the 成本 section of `docs/评测.md` before running `npm run eval` or `probe:law-search` (the full suite needs the lawyer's OK and `--all`).
+Before running `npm run eval` or `probe:law-search`, read the 成本 section of `docs/评测.md`.
 
 ### Domain docs
 
