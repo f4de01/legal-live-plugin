@@ -140,6 +140,31 @@ export function planResume(
   };
 }
 
+/** 法睿每次检索扣的积分；成本说明见 docs/评测.md。 */
+export const POINTS_PER_SEARCH = 10;
+/** 没有实测数时，每段剧本按这么多次法规检索估。 */
+export const SEARCHES_PER_SCENARIO = 30;
+
+/**
+ * 开跑前的把关：不给剧本名（跑整套，或 --into 补跑上一次没跑完的全部）又没加 --all 时不跑，只报预估；
+ * 其余照跑，message 是开跑前打印的预估。没有要跑的剧本时不花积分，也不拦。
+ * 每段的检索次数取 lastRun（最近一次的结果文件）里记的实测数，没记的按 SEARCHES_PER_SCENARIO 估。
+ */
+export function admitRun(toRun: readonly string[], options: { named: boolean; all: boolean }, lastRun: unknown): { go: boolean; message: string } {
+  const measured = new Map<string, number>();
+  if (isRecord(lastRun) && Array.isArray(lastRun.scenarios)) {
+    for (const s of lastRun.scenarios) {
+      if (isRecord(s) && typeof s.name === 'string' && typeof s.lawSearches === 'number') measured.set(s.name, s.lawSearches);
+    }
+  }
+  const searches = toRun.reduce((total, name) => total + (measured.get(name) ?? SEARCHES_PER_SCENARIO), 0);
+  const estimate = `${toRun.length} 段剧本，约 ${searches} 次法规检索、约 ${searches * POINTS_PER_SEARCH} 积分`;
+  if (!options.named && !options.all && toRun.length > 0) {
+    return { go: false, message: `${estimate}。\n确认要跑整套就加 --all：npm run eval -- --all` };
+  }
+  return { go: true, message: `预估：${estimate}` };
+}
+
 /** 补跑的结果插回上一次的，按剧本顺序排；同名的取补跑的，没补跑的（包括出过错的）原样留着。 */
 export function mergeScenarios(previous: readonly ScenarioResult[], fresh: readonly ScenarioResult[], names: readonly string[]): ScenarioResult[] {
   return names.flatMap((name) => {

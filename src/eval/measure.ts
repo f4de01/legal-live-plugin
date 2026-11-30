@@ -86,6 +86,8 @@ export interface ScenarioResult {
   screen: ScreenShown;
   /** 外部依赖每一次出错或超时的原因，按先后。检索指示只在变化时报，连着出错的几次只报一次，所以另外记。 */
   errors: string[];
+  /** 这段跑下来发出的法规检索次数，下次开跑前按它估积分（见 admitRun）。早先的结果没有这一项。 */
+  lawSearches?: number;
 }
 
 export function measureScenario(

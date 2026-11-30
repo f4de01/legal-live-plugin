@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { compareRuns } from '../src/eval/compare.ts';
-import { buildRunFile, mergeScenarios, planResume, summarizeRun } from '../src/eval/run.ts';
+import { admitRun, buildRunFile, mergeScenarios, planResume, summarizeRun } from '../src/eval/run.ts';
 import type { Statute } from '../src/law/search.ts';
 import type { CaseSummary, Citation, RoundInfo, Speaker } from '../src/pipeline/types.ts';
 import type { ScriptExpectations } from '../src/script/expectations.ts';
@@ -336,5 +336,41 @@ describe('评测：中断后补跑写回同一份结果', () => {
 
   it('不是评测结果的文件报错', () => {
     expect(() => planResume({ hello: 1 }, 'deepseek-flash', 'abc1234', [])).toThrow('不是评测结果');
+  });
+});
+
+describe('评测：开跑前报预估积分，整套要加 --all', () => {
+  const 十八段 = Array.from({ length: 18 }, (_, i) => `剧本${i + 1}`);
+
+  it('不给剧本名也没加 --all 时不跑，报段数和预估积分（每段按 30 次检索、每次 10 积分算）', () => {
+    const gate = admitRun(十八段, { named: false, all: false }, null);
+
+    expect(gate.go).toBe(false);
+    expect(gate.message).toContain('18 段剧本，约 540 次法规检索、约 5400 积分');
+    expect(gate.message).toContain('--all');
+  });
+
+  it('加了 --all 跑整套，开跑前报预估', () => {
+    const gate = admitRun(十八段, { named: false, all: true }, null);
+
+    expect(gate).toEqual({ go: true, message: '预估：18 段剧本，约 540 次法规检索、约 5400 积分' });
+  });
+
+  it('给了剧本名照旧直接跑，开跑前报预估', () => {
+    const gate = admitRun(['借贷纠纷'], { named: true, all: false }, null);
+
+    expect(gate).toEqual({ go: true, message: '预估：1 段剧本，约 30 次法规检索、约 300 积分' });
+  });
+
+  it('上一次结果里记了每段的检索次数时按实测估，没记的段仍按 30 次', () => {
+    const lastRun = { scenarios: [{ name: '甲', lawSearches: 12 }, { name: '乙' }] };
+
+    const gate = admitRun(['甲', '乙'], { named: true, all: false }, lastRun);
+
+    expect(gate.message).toBe('预估：2 段剧本，约 42 次法规检索、约 420 积分');
+  });
+
+  it('--into 补跑时没有要补的剧本，不用 --all 也不拦', () => {
+    expect(admitRun([], { named: false, all: false }, null).go).toBe(true);
   });
 });

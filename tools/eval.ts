@@ -3,14 +3,17 @@
  * 统计三段各自的耗时、结论里法条引用的核对结果（未核实的即可能虚构），并和每段剧本头部写的预期对照。
  * 会联网、会花钱（法睿每次检索扣积分），手动触发，不在 npm run check 里跑。
  *
- *   npm run eval [-- 剧本名 …] [--speed 倍速] [--out 目录]
- *   npm run eval -- --into <上一次的结果目录> [剧本名 …]
+ *   npm run eval -- <剧本名 …> | --all [--speed 倍速] [--out 目录]
+ *   npm run eval -- --into <上一次的结果目录> [剧本名 … | --all]
+ *
+ * 开跑前第一行打印预估的检索次数和积分（每段按最近一次结果里记的实测次数，没有就按 30 次）。
+ * 不给剧本名（跑整套，或 --into 补跑全部）又没加 --all 时只报预估、不跑，退出码 1：整套要律师同意，见 docs/评测.md 的「成本」。
  *
  * --into 是补跑：只跑上一次没跑到的和出过错的剧本（给了剧本名就只跑名字含这些字样的），结果写回那个目录，其余剧本沿用上一次的。
  * 法律检索的额度用完（法睿积分用尽）时立刻停下：这一段不记，之后的检索注定空手，不再往下跑；
  * 已跑完的照样写盘，退出码为 2，列出要补跑的剧本。充值后用 --into 接着跑。
  *
- * 不给剧本名时跑整套，名字含给定字样的才跑。剧本一段接一段地跑，不并发：法睿并发时会成批空手返回（见 tools/probe-expectations.ts），耗时也就不准了。
+ * 加 --all 时跑整套，给了剧本名时名字含给定字样的才跑。剧本一段接一段地跑，不并发：法睿并发时会成批空手返回（见 tools/probe-expectations.ts），耗时也就不准了。
  * 每段按剧本里的时间喂转写片段；管线手上没有在途的处理时，直接跳到下一句（跳过的只是空等，量出来的耗时不变），
  * 所以一段剧本跑下来通常比它的时长短。--speed 是另外再按倍速压缩说话的间隔，会让一轮还没出完下一句就到，耗时偏长，只供试跑。
  *
@@ -24,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { renderReport } from '../src/eval/report.ts';
-import { buildRunFile, mergeScenarios, planResume, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
+import { admitRun, buildRunFile, mergeScenarios, planResume, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
 import { createGovSearch } from '../src/gov/create.ts';
 import { createLawSearch } from '../src/law/create.ts';
 import { QuotaExhaustedError } from '../src/law/search.ts';
@@ -41,11 +44,12 @@ const { values, positionals } = parseArgs({
     speed: { type: 'string', default: '1' },
     out: { type: 'string', default: 'evals' },
     into: { type: 'string' },
+    all: { type: 'boolean', default: false },
   },
 });
 const speed = Number(values.speed);
 if (!(speed > 0)) {
-  console.error('用法：npm run eval [-- 剧本名 …] [--speed 倍速] [--out 目录 | --into 上一次的结果目录]');
+  console.error('用法：npm run eval -- <剧本名 …> | --all [--speed 倍速] [--out 目录 | --into 上一次的结果目录]');
   process.exit(1);
 }
 
@@ -74,7 +78,13 @@ const countedLaw: typeof law = {
 };
 
 const label = `${config.llm.backend} ${config.llm.model} · 法规 ${config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
-const { outDir, meta, previous, toRun } = values.into ? resume(values.into) : fresh();
+const { outDir, meta, previous, toRun, lastRun } = values.into ? resume(values.into) : fresh();
+const gate = admitRun(toRun, { named: positionals.length > 0, all: values.all }, lastRun);
+if (!gate.go) {
+  console.error(gate.message);
+  process.exit(1);
+}
+console.log(gate.message);
 mkdirSync(outDir, { recursive: true });
 
 console.log(`评测 ${toRun.length} 段剧本，后端：${label}`);
@@ -88,9 +98,10 @@ for (const [index, name] of toRun.entries()) {
   const text = readFileSync(join(DIR, file), 'utf8');
   const t0 = Date.now();
   console.log(`\n[${index + 1}/${toRun.length}] ${name}`);
+  const callsBefore = lawCalls;
   const { observed, errors } = await replay(parseScript(text, file));
   if (stopped.quota) break;
-  const result = measureScenario(name, observed, parseExpectations(text, file), errors);
+  const result = { ...measureScenario(name, observed, parseExpectations(text, file), errors), lawSearches: lawCalls - callsBefore };
   results.push(result);
   printScenario(result, Date.now() - t0);
   all = mergeScenarios(previous, results, allNames);
@@ -128,18 +139,38 @@ function fresh() {
     meta: { label, startedAt: started.toISOString(), commit: commit() },
     previous: [],
     toRun: named,
+    lastRun: latestRun(values.out),
   };
 }
 
 /** 补跑：读回 dir 里上一次的结果，给了剧本名时只补跑名字含这些字样的。 */
 function resume(dir: string) {
-  const plan = planResume(JSON.parse(readFileSync(join(dir, '结果.json'), 'utf8')), label, commit(), allNames);
+  const lastRun: unknown = JSON.parse(readFileSync(join(dir, '结果.json'), 'utf8'));
+  const plan = planResume(lastRun, label, commit(), allNames);
   return {
     outDir: dir,
     meta: plan.meta,
     previous: plan.previous,
     toRun: positionals.length === 0 ? plan.rerun : named,
+    lastRun,
   };
+}
+
+/** out 目录下最近一次的结果文件（目录名以开始时间打头，按名字排最后的即最近的），估积分用；没有时为 null。 */
+function latestRun(out: string): unknown {
+  try {
+    const dirs = readdirSync(out, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().reverse();
+    for (const dir of dirs) {
+      try {
+        return JSON.parse(readFileSync(join(out, dir, '结果.json'), 'utf8'));
+      } catch {
+        // 这一次没留下结果文件，往前找
+      }
+    }
+  } catch {
+    // 还没跑过
+  }
+  return null;
 }
 
 /** 回放一段剧本，收下 emit 的每一条（带轮次）。管线空闲时跳过剩下的空等。 */
