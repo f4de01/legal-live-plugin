@@ -57,7 +57,7 @@ const liveStartedAt = Date.now();
 const onSegment = (segment: TranscriptSegment) => {
   if (segment.final) {
     finals.push({ ...segment, atMs: Date.now() - liveStartedAt });
-    // 律师一路长时间没出字时采集指示报提醒（#46）；capture 在下面创建，出字时早已就绪
+    // 律师一路长时间没有定稿片段时采集指示报提醒（#46）。capture 在下面创建：识别器只在收到音频后给片段，音频只来自 capture
     capture.heard(segment.speaker);
   }
   pipeline.ingest(segment);

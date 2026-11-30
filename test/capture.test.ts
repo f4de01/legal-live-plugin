@@ -215,6 +215,22 @@ describe('采集：律师一路长时间没出字（#46）', () => {
     await until(() => indicators.at(-1)?.level === 'warning');
     expect(indicators.map((i) => i.level).slice(-3)).toEqual(['warning', 'ok', 'warning']);
   });
+
+  it('小工具退出后、重启起来还没报状态时，没出字的计时不把退出原因盖成「正在启动」', async () => {
+    const { indicators } = run([[...bothOk, { wait: 20 }, { exit: 3 }], [{ wait: 5000 }]], { lawyerQuietMs: 150 });
+    await until(() => JSON.stringify(indicators).includes('退出了'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(JSON.stringify(indicators.at(-1))).toContain('退出了');
+  });
+
+  it('小工具报的「在采麦克风」没带设备名时，提醒里写「默认麦克风」', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'caller', ok: true, level: 'ok', message: '在采 直播伴侣.exe' } },
+      { status: { channel: 'lawyer', ok: true, level: 'ok', message: '在采麦克风' } },
+    ]], { lawyerQuietMs: 100 });
+    await until(() => indicators.at(-1)?.level === 'warning');
+    expect(JSON.stringify(indicators.at(-1))).toContain('「默认麦克风」');
+  });
 });
 
 describe('采集：小工具退出或起不来', () => {

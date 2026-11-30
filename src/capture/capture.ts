@@ -31,14 +31,14 @@ export interface CaptureOptions {
   restartDelayMs?: number;
   /** 小工具起不来时告诉工程师怎么办，如怎么编译。 */
   buildHint?: string;
-  /** 律师一路正常、却这么久没有一句定稿转写（见 Capture.heard）时报提醒，多半是默认麦克风选错了（#46）。默认 2 分钟。 */
+  /** 律师一路正常、却这么久没有一个定稿片段（见 Capture.heard）时报提醒，多半是默认麦克风选错了（#46）。默认 2 分钟。 */
   lawyerQuietMs?: number;
 }
 
 export interface Capture {
   /** 停下小工具，不再重启。 */
   stop(): Promise<void>;
-  /** 这一路出了一句定稿转写：律师一路的「长时间没出字」提醒消失，从头计时。 */
+  /** 这一路出了一个定稿片段：律师一路「长时间没有定稿片段」的提醒消失，从头计时。停下以后不起作用。 */
   heard(speaker: Speaker): void;
 }
 
@@ -66,31 +66,14 @@ export function startCapture(options: CaptureOptions): Capture {
     shown = key;
     options.onStatus(indicator);
   };
-  /**
-   * 律师一路「采得好好的却一直没出字」：小工具只看得出设备在不在、能不能打开，看不出选的是不是律师在用的那支
-   * （如远程桌面装的虚拟麦克风，一直无声却不报错）。按出没出字算，不按音量：底噪不会被认成字。
-   */
-  let lawyerMicrophone = '';
-  let lawyerQuiet = false;
-  let lawyerQuietTimer: NodeJS.Timeout | undefined;
-  const armLawyerQuiet = () => {
-    clearTimeout(lawyerQuietTimer);
-    lawyerQuietTimer = setTimeout(() => {
-      lawyerQuiet = true;
-      reportChannels();
-    }, lawyerQuietMs);
-  };
-  const lawyerQuietReason = () =>
-    `连续 ${duration(lawyerQuietMs)}没出字，在采「${lawyerMicrophone || '默认麦克风'}」：选错了就在系统声音设置的输入里换一支，没在说话可不管`;
+  const lawyerQuiet = watchLawyerQuiet(lawyerQuietMs, () => reportChannels());
 
   /** 两路合起来：有一路出错就是出错，否则有提醒就是提醒；不正常的每一路都写上。 */
   const reportChannels = () => {
     const problems = (['caller', 'lawyer'] as const).flatMap((channel) => {
-      const state = channels[channel];
-      if (state === undefined) return [{ level: 'error' as const, reason: `${CHANNELS[channel]}一路正在启动` }];
-      if (state.level === 'ok' && channel === 'lawyer' && lawyerQuiet) {
-        return [{ level: 'warning' as const, reason: `${CHANNELS[channel]}一路：${lawyerQuietReason()}` }];
-      }
+      const reported = channels[channel];
+      if (reported === undefined) return [{ level: 'error' as const, reason: `${CHANNELS[channel]}一路正在启动` }];
+      const state = channel === 'lawyer' ? lawyerQuiet.apply(reported) : reported;
       if (state.level === 'ok') return [];
       return [{ level: state.level, reason: `${CHANNELS[channel]}一路：${state.reason}` }];
     });
@@ -111,6 +94,8 @@ export function startCapture(options: CaptureOptions): Capture {
   function launch() {
     channels.caller = undefined;
     channels.lawyer = undefined;
+    // 律师一路要等新的小工具再报一次正常才重新计时：不然计时到点会把指示上的退出原因盖成「正在启动」
+    lawyerQuiet.reset();
     // 重启时指示上留着上次的退出原因，等小工具报了状态再换；一直起不来、反复崩时原因不会被「正在启动」盖掉
     if (shown === undefined) reportChannels();
     let lastWords = '';
@@ -168,14 +153,8 @@ export function startCapture(options: CaptureOptions): Capture {
           if (!status) continue;
           channels[status.channel] = status.indicator;
           if (status.channel === 'lawyer') {
-            if (status.indicator.level === 'ok') {
-              lawyerMicrophone = status.message.replace(/^在采麦克风[：:]\s*/, '');
-              if (lawyerQuietTimer === undefined) armLawyerQuiet();
-            } else {
-              clearTimeout(lawyerQuietTimer);
-              lawyerQuietTimer = undefined;
-              lawyerQuiet = false;
-            }
+            if (status.indicator.level === 'ok') lawyerQuiet.capturing(status.message);
+            else lawyerQuiet.reset();
           }
           reportChannels();
         } else {
@@ -190,16 +169,12 @@ export function startCapture(options: CaptureOptions): Capture {
   launch();
   return {
     heard(speaker) {
-      if (speaker !== CHANNELS.lawyer || lawyerQuietTimer === undefined) return;
-      armLawyerQuiet();
-      if (!lawyerQuiet) return;
-      lawyerQuiet = false;
-      reportChannels();
+      if (speaker === CHANNELS.lawyer && !stopped) lawyerQuiet.heard();
     },
     async stop() {
       stopped = true;
       clearTimeout(restartTimer);
-      clearTimeout(lawyerQuietTimer);
+      lawyerQuiet.reset();
       const running = child;
       if (!running || running.exitCode !== null) return;
       await new Promise<void>((resolve) => {
@@ -230,6 +205,53 @@ function readStatus(body: Buffer): { channel: Channel; indicator: Indicator; mes
   const message = typeof value.message === 'string' ? value.message.trim() : '';
   if (level === 'ok') return { channel, indicator: { level }, message };
   return { channel, indicator: { level, reason: message || '出错了，小工具没写原因' }, message };
+}
+
+/**
+ * 律师一路「采得好好的却一直没有定稿片段」（#46）：小工具只看得出麦克风在不在、打不打得开，看不出选的是不是律师在用的那支
+ * （如远程桌面装的虚拟麦克风，一直无声却不报错）。按有没有定稿片段算，不按音量：底噪不会被认成字。
+ * 律师一路报正常时开始计时，quietMs 内没有定稿片段就把这一路当提醒；有了就变回正常、从头计时。
+ */
+function watchLawyerQuiet(quietMs: number, onChange: () => void) {
+  let microphone = '';
+  let quiet = false;
+  let timer: NodeJS.Timeout | undefined;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      quiet = true;
+      onChange();
+    }, quietMs);
+  };
+  return {
+    /** 小工具报律师一路正常，message 是「在采麦克风：<设备名>」；已经在计时的不重新计时。 */
+    capturing(message: string) {
+      microphone = /^在采麦克风[：:]\s*(.+)$/.exec(message)?.[1]?.trim() ?? '';
+      if (timer === undefined) arm();
+    },
+    /** 律师一路不正常、小工具重启或采集停下：不计时，不提醒。 */
+    reset() {
+      clearTimeout(timer);
+      timer = undefined;
+      quiet = false;
+    },
+    /** 律师一路出了一句定稿片段。 */
+    heard() {
+      if (timer === undefined) return;
+      arm();
+      if (!quiet) return;
+      quiet = false;
+      onChange();
+    },
+    /** 小工具报的律师一路状态，叠上「一直没有定稿片段」的提醒。 */
+    apply(reported: Indicator): Indicator {
+      if (reported.level !== 'ok' || !quiet) return reported;
+      return {
+        level: 'warning',
+        reason: `连续 ${duration(quietMs)}没出字，在采「${microphone || '默认麦克风'}」：选错了就在系统声音设置的输入里换一支，没在说话可不管`,
+      };
+    },
+  };
 }
 
 /** 120000 → 「2 分钟」，90000 → 「90 秒」，100 → 「0.1 秒」。 */
