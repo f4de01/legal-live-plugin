@@ -2,26 +2,30 @@
  * 实时两路进识别：一条命令起采集小工具、本机语音识别、核心管线和副屏。连麦者一路是开播软件（配置 capture.processName，
  * 默认直播伴侣）连同子进程树播放的声音，律师一路是默认麦克风；转写片段送进核心管线，副屏上看结果，「采集」指示反映小工具的状态。
  *
- *   npm run live [-- --no-open] [--port 0]
+ *   npm run live [-- --no-open] [--port 0] [--out 识别结果.txt]
+ *
+ * --out 退出时把定稿片段按剧本格式写下来：连麦双方照剧本念，拿去 npm run asr:score 对照剧本打分（不存音频）。
  *
  * 只供工程师在 Windows 上开发测试（#26），律师的 Mac 上换成 Swift 写的同形态小工具（#13）。
  * 采集小工具（capture/windows/）还没编译、或源码比编出来的程序新时，先自动编译。按 Ctrl+C 退出并写下文字记录。
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createRecognizer } from '../asr/recognizer.ts';
 import { startCapture } from '../capture/capture.ts';
 import { loadConfig } from '../config.ts';
-import type { Speaker } from '../pipeline/types.ts';
+import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { errorOrOk } from '../pipeline/status.ts';
+import { formatScript } from '../script/parse.ts';
 import { startSession, statusIndicator } from './session.ts';
 
 const { values } = parseArgs({
   options: {
     'no-open': { type: 'boolean', default: false },
     port: { type: 'string' },
+    out: { type: 'string' },
   },
 });
 
@@ -47,10 +51,25 @@ const { pipeline, elapsed } = session;
 const recognitionIndicator = statusIndicator(session, 'recognition', '识别');
 const reportRecognition = (problem: string | null) => recognitionIndicator(errorOrOk(problem));
 reportRecognition(null);
-const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
-  连麦者: recognizer.channel('连麦者', { onSegment: (segment) => pipeline.ingest(segment), onFinalized: reportRecognition }),
-  律师: recognizer.channel('律师', { onSegment: (segment) => pipeline.ingest(segment), onFinalized: reportRecognition }),
+// --out：定稿片段按到达的先后记下，时间取从开播起的时刻（两路的音频时钟各算各的，采集重启后也对不齐，剧本格式要求时间不倒退）
+const finals: TranscriptSegment[] = [];
+const liveStartedAt = Date.now();
+const onSegment = (segment: TranscriptSegment) => {
+  if (segment.final) finals.push({ ...segment, atMs: Date.now() - liveStartedAt });
+  pipeline.ingest(segment);
 };
+const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
+  连麦者: recognizer.channel('连麦者', { onSegment, onFinalized: reportRecognition }),
+  律师: recognizer.channel('律师', { onSegment, onFinalized: reportRecognition }),
+};
+const out = values.out;
+if (out) {
+  // Ctrl+C 时 session 直接 process.exit，只有 exit 事件里还能同步写
+  process.on('exit', () => {
+    writeFileSync(out, formatScript(finals));
+    console.log(`定稿片段 ${finals.length} 段写进 ${out}，打分：npm run asr:score -- <剧本> ${out}`);
+  });
+}
 
 const capture = startCapture({
   command: tool,
