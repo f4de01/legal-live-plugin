@@ -5,7 +5,8 @@
  * 采集小工具在 Windows 上是 capture/windows/ 的 C# 程序，在 Mac 上是 Swift 程序（#13）；核心程序只认下面的输出格式，
  * 换平台只换子进程。标准输出是一串帧，每帧：1 字节类型、4 字节小端的长度、正文。
  *   - 类型 1：连麦者一路的音频；类型 2：律师一路的音频。正文是 16kHz、单声道、16 位小端的 PCM。
- *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "level": "ok" | "warning" | "error", "message": 字符串 }。
+ *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "level": "ok" | "warning" | "error", "message": 字符串, "device": 字符串 }。
+ *     device 可选：律师一路在采的麦克风名（#48），律师一路「长时间没出字」的提醒里用；没有时从 message「在采麦克风：<设备名>」里取。
  *     level 是这一路的状态指示级别：warning 是提醒（不算故障，如连麦者一路长时间没声音），error 是出错；ok 为 level 是不是 "ok"。
  *     提醒和出错时 message 写明原因和处理办法，原样上副屏；正常时 message 说在采什么，只打印。
  *     没有 level 的（旧版小工具）照 ok 理解：false 是出错；ok 写成字符串 "true"/"false" 也认。
@@ -153,7 +154,7 @@ export function startCapture(options: CaptureOptions): Capture {
           if (!status) continue;
           channels[status.channel] = status.indicator;
           if (status.channel === 'lawyer') {
-            if (status.indicator.level === 'ok') lawyerQuiet.capturing(status.message);
+            if (status.indicator.level === 'ok') lawyerQuiet.capturing(status.device);
             else lawyerQuiet.reset();
           }
           reportChannels();
@@ -190,7 +191,7 @@ export function startCapture(options: CaptureOptions): Capture {
  * level 认得出就用 level，不看 ok；没有 level 或 level 认不出的（旧版小工具）照 ok 理解：true 是正常，false 是出错。
  * ok 写成字符串 "true"/"false"（不分大小写、去掉首尾空白）也认。
  */
-function readStatus(body: Buffer): { channel: Channel; indicator: Indicator; message: string } | null {
+function readStatus(body: Buffer): { channel: Channel; indicator: Indicator; device: string } | null {
   let value: unknown;
   try {
     value = JSON.parse(body.toString('utf8'));
@@ -203,8 +204,10 @@ function readStatus(body: Buffer): { channel: Channel; indicator: Indicator; mes
   const level = readLevel(value.level) ?? readLevelFromOk(value.ok);
   if (!level) return null;
   const message = typeof value.message === 'string' ? value.message.trim() : '';
-  if (level === 'ok') return { channel, indicator: { level }, message };
-  return { channel, indicator: { level, reason: message || '出错了，小工具没写原因' }, message };
+  // 设备名：新版小工具单独给 device（#48）；旧版只在提示文字「在采麦克风：<设备名>」里有，退回去从那里取
+  const device = (typeof value.device === 'string' ? value.device.trim() : '') || (/^在采麦克风[：:]\s*(.+)$/.exec(message)?.[1]?.trim() ?? '');
+  if (level === 'ok') return { channel, indicator: { level }, device };
+  return { channel, indicator: { level, reason: message || '出错了，小工具没写原因' }, device };
 }
 
 /**
@@ -224,9 +227,9 @@ function watchLawyerQuiet(quietMs: number, onChange: () => void) {
     }, quietMs);
   };
   return {
-    /** 小工具报律师一路正常，message 是「在采麦克风：<设备名>」；已经在计时的不重新计时。 */
-    capturing(message: string) {
-      microphone = /^在采麦克风[：:]\s*(.+)$/.exec(message)?.[1]?.trim() ?? '';
+    /** 小工具报律师一路正常，device 是在采的麦克风（不知道时为空）；已经在计时的不重新计时。 */
+    capturing(device: string) {
+      microphone = device;
       if (timer === undefined) arm();
     },
     /** 律师一路不正常、小工具重启或采集停下：不计时，不提醒。 */

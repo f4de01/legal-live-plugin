@@ -5,7 +5,7 @@
 //
 // 标准输出是一串帧，格式见 src/capture/capture.ts：1 字节类型（1 连麦者音频、2 律师音频、3 状态 JSON）、4 字节小端长度、正文。
 // 音频是 16kHz、单声道、16 位小端 PCM；状态是 {"channel":"caller"|"lawyer","ok":布尔,"level":"ok"|"warning"|"error","message":"…"}，
-// 提醒和出错时 message 写明原因和处理办法。
+// 提醒和出错时 message 写明原因和处理办法；律师一路正常时多带 "device":"<麦克风名>"（#48）。
 // 标准错误是给人看的日志。核心程序退出、管道断了，本工具跟着退出。
 //
 // 按进程采集只读声音，不改变声音的去向，律师照样从耳机里听到连麦者。
@@ -277,7 +277,7 @@ namespace LiveCaptureW
                         (name, id) =>
                         {
                             openedId = id;
-                            Status("lawyer", Ok, "在采麦克风：" + name);
+                            Status("lawyer", Ok, "在采麦克风：" + name, name);
                             lastProblem = null;
                         },
                         () =>
@@ -347,11 +347,13 @@ namespace LiveCaptureW
 
         // level 是状态指示的级别：Ok 正常、Warning 提醒（不算故障，如连麦者一路长时间没声音）、Error 出错。
         // ok 字段照旧写（level 为 Ok 时 true），给只认 ok 的旧版核心程序。
-        static void Status(string channel, string level, string message)
+        // device 是律师一路在采的麦克风名（#48），核心程序的「长时间没出字」提醒里用；没有就不写这个字段。
+        static void Status(string channel, string level, string message, string device = null)
         {
             log.WriteLine("{0}：{1}", channel == "caller" ? "连麦者一路" : "律师一路", message);
-            string json = string.Format("{{\"channel\":\"{0}\",\"ok\":{1},\"level\":\"{2}\",\"message\":\"{3}\"}}",
-                channel, level == Ok ? "true" : "false", level, Escape(message));
+            string json = string.Format("{{\"channel\":\"{0}\",\"ok\":{1},\"level\":\"{2}\",\"message\":\"{3}\"{4}}}",
+                channel, level == Ok ? "true" : "false", level, Escape(message),
+                device == null ? "" : ",\"device\":\"" + Escape(device) + "\"");
             byte[] body = Encoding.UTF8.GetBytes(json);
             Frame(KindStatus, body, body.Length);
         }
