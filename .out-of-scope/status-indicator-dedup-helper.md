@@ -19,6 +19,9 @@ if (shown === undefined) reportChannels();
 
 重复的只有四行，两份各跟着自己的模块变，没有「改一处忘一处」的风险。合并的代价比收益大。
 
+C# 小工具（`capture/windows/LiveCapture.cs`）的 `Report` 也有一份同样的去重。它在另一个进程、另一种语言里，本来就没法和 TypeScript 共用；它去重是为了少往管道里写帧，和核心程序这边的去重各管各的。
+
 ## Prior requests
 
 - #43：状态指示去重：capture.ts 和 session.ts 各写了一份按 JSON 比较的「只在变化时报」
+- #40（第一条）：「只在变化时报一次」写了三份，`live.ts` 里还会再去重一次
