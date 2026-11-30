@@ -92,6 +92,9 @@ export interface ScoreRow {
   of?: number;
 }
 
+/** 记分表里整套那一节的标题；其余各节以剧本名为标题。 */
+export const SUITE_TITLE = '整套';
+
 export interface ScoreSection {
   /** 「整套」或剧本名。 */
   title: string;
@@ -149,7 +152,7 @@ export function mergeScenarios(previous: readonly ScenarioResult[], fresh: reado
 }
 
 /** 结果文件是本工具自己写的，只防拿错文件：看得出是一段剧本的结果就收下。 */
-function isScenarioResult(value: unknown): value is ScenarioResult {
+export function isScenarioResult(value: unknown): value is ScenarioResult {
   return (
     isRecord(value) &&
     typeof value.name === 'string' &&
@@ -207,7 +210,7 @@ function scorecard(summary: RunSummary, results: readonly ScenarioResult[]): Sco
       ],
     };
   });
-  return [{ title: '整套', rows: suite }, ...perScenario];
+  return [{ title: SUITE_TITLE, rows: suite }, ...perScenario];
 }
 
 function distribution(results: readonly ScenarioResult[], stage: Stage): Distribution {
