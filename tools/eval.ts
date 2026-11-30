@@ -27,7 +27,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { renderReport } from '../src/eval/report.ts';
-import { admitRun, buildRunFile, mergeScenarios, planResume, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
+import { admitRun, buildRunFile, mergeScenarios, planResume, resumeMeta, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
 import { createGovSearch } from '../src/gov/create.ts';
 import { createLawSearch } from '../src/law/create.ts';
 import { QuotaExhaustedError } from '../src/law/search.ts';
@@ -58,6 +58,17 @@ const allNames = readdirSync(DIR).filter((file) => file.endsWith('.txt')).map(na
 const named = allNames.filter((name) => positionals.length === 0 || positionals.some((part) => name.includes(part)));
 if (named.length === 0) throw new Error(`${DIR}/ 里没有名字含 ${positionals.join('、')} 的剧本`);
 
+// 把关放在读配置、建后端之前：本机没有配置或配置有误时，不加 --all 也照样报出预估。
+const lastRun: unknown = values.into ? JSON.parse(readFileSync(join(values.into, '结果.json'), 'utf8')) : latestRun(values.out);
+const plan = values.into ? planResume(lastRun, allNames) : null;
+const toRun = plan && positionals.length === 0 ? plan.rerun : named;
+const gate = admitRun(toRun, { byName: positionals.length > 0, all: values.all }, lastRun);
+if (!gate.go) {
+  console.error(gate.message);
+  process.exit(1);
+}
+console.log(gate.message);
+
 const config = loadConfig();
 const llm = createLlmBackend(config);
 const law = createLawSearch(config);
@@ -78,13 +89,7 @@ const countedLaw: typeof law = {
 };
 
 const label = `${config.llm.backend} ${config.llm.model} · 法规 ${config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
-const { outDir, meta, previous, toRun, lastRun } = values.into ? resume(values.into) : fresh();
-const gate = admitRun(toRun, { named: positionals.length > 0, all: values.all }, lastRun);
-if (!gate.go) {
-  console.error(gate.message);
-  process.exit(1);
-}
-console.log(gate.message);
+const { outDir, meta, previous } = values.into && plan ? { outDir: values.into, meta: resumeMeta(plan.last, label, commit()), previous: plan.previous } : fresh();
 mkdirSync(outDir, { recursive: true });
 
 console.log(`评测 ${toRun.length} 段剧本，后端：${label}`);
@@ -138,21 +143,6 @@ function fresh() {
     outDir: join(values.out, `${stamp} ${config.llm.model}`),
     meta: { label, startedAt: started.toISOString(), commit: commit() },
     previous: [],
-    toRun: named,
-    lastRun: latestRun(values.out),
-  };
-}
-
-/** 补跑：读回 dir 里上一次的结果，给了剧本名时只补跑名字含这些字样的。 */
-function resume(dir: string) {
-  const lastRun: unknown = JSON.parse(readFileSync(join(dir, '结果.json'), 'utf8'));
-  const plan = planResume(lastRun, label, commit(), allNames);
-  return {
-    outDir: dir,
-    meta: plan.meta,
-    previous: plan.previous,
-    toRun: positionals.length === 0 ? plan.rerun : named,
-    lastRun,
   };
 }
 

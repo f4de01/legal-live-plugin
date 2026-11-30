@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { compareRuns } from '../src/eval/compare.ts';
-import { admitRun, buildRunFile, mergeScenarios, planResume, summarizeRun } from '../src/eval/run.ts';
+import { admitRun, buildRunFile, mergeScenarios, planResume, resumeMeta, summarizeRun } from '../src/eval/run.ts';
 import type { Statute } from '../src/law/search.ts';
 import type { CaseSummary, Citation, RoundInfo, Speaker } from '../src/pipeline/types.ts';
 import type { ScriptExpectations } from '../src/script/expectations.ts';
@@ -340,6 +340,13 @@ describe('评测：两次结果并排比较', () => {
     expect(() => compareRuns(before, saved('b', [scenario('甲', [3_000], 2)]))).toThrow('前一份文件缺剧本「甲」的逐段结果');
   });
 
+  it('两次没有一段共同的剧本时报错，不出一张空表', () => {
+    const before = saved('a', [scenario('甲', [2_000], 0)]);
+    const after = saved('b', [scenario('乙', [3_000], 0)]);
+
+    expect(() => compareRuns(before, after)).toThrow('两次没有共同的剧本，无从比较');
+  });
+
   it('不是评测结果的文件报错，不出一张空表', () => {
     expect(() => compareRuns({ hello: 1 }, saved('x', []))).toThrow('不是评测结果');
   });
@@ -351,12 +358,18 @@ describe('评测：中断后补跑写回同一份结果', () => {
   const failed = (name: string): ScenarioResult => ({ ...scenario(name, [], 0), errors: ['法律检索出错：法睿检索失败：3226 您的积分额度已用尽'] });
 
   it('没跑到的和出过错的剧本要补跑，其余沿用上一次的', () => {
-    const plan = planResume(saved('deepseek-flash', [scenario('甲', [2_000], 0), failed('乙')]), 'deepseek-flash', 'def5678', ['甲', '乙', '丙']);
+    const plan = planResume(saved('deepseek-flash', [scenario('甲', [2_000], 0), failed('乙')]), ['甲', '乙', '丙']);
 
     expect(plan.rerun).toEqual(['乙', '丙']);
     expect(plan.previous.map((s) => s.name)).toEqual(['甲', '乙']);
     // 开始时间沿用上一次；代码版本两次都记下
-    expect(plan.meta).toEqual({ label: 'deepseek-flash', startedAt: '2026-11-29T08:00:00.000Z', commit: 'abc1234，补跑 def5678' });
+    expect(resumeMeta(plan.last, 'deepseek-flash', 'def5678')).toEqual({ label: 'deepseek-flash', startedAt: '2026-11-29T08:00:00.000Z', commit: 'abc1234，补跑 def5678' });
+  });
+
+  it('挑补跑的剧本不用知道这次的后端：读配置之前就能算出要跑几段、报预估', () => {
+    const plan = planResume(saved('deepseek-flash', [scenario('甲', [2_000], 0)]), ['甲', '乙']);
+
+    expect(plan.rerun).toEqual(['乙']);
   });
 
   it('补跑的结果按剧本顺序插回去，同名的取补跑的', () => {
@@ -366,11 +379,13 @@ describe('评测：中断后补跑写回同一份结果', () => {
   });
 
   it('后端换了不能合在一份结果里', () => {
-    expect(() => planResume(saved('deepseek-flash', []), 'deepseek-pro', 'abc1234', [])).toThrow('后端');
+    const plan = planResume(saved('deepseek-flash', []), []);
+
+    expect(() => resumeMeta(plan.last, 'deepseek-pro', 'abc1234')).toThrow('后端');
   });
 
   it('不是评测结果的文件报错', () => {
-    expect(() => planResume({ hello: 1 }, 'deepseek-flash', 'abc1234', [])).toThrow('不是评测结果');
+    expect(() => planResume({ hello: 1 }, [])).toThrow('不是评测结果');
   });
 });
 
@@ -378,7 +393,7 @@ describe('评测：开跑前报预估积分，整套要加 --all', () => {
   const 十八段 = Array.from({ length: 18 }, (_, i) => `剧本${i + 1}`);
 
   it('不给剧本名也没加 --all 时不跑，报段数和预估积分（每段按 30 次检索、每次 10 积分算）', () => {
-    const gate = admitRun(十八段, { named: false, all: false }, null);
+    const gate = admitRun(十八段, { byName: false, all: false }, null);
 
     expect(gate.go).toBe(false);
     expect(gate.message).toContain('18 段剧本，约 540 次法规检索、约 5400 积分');
@@ -386,26 +401,26 @@ describe('评测：开跑前报预估积分，整套要加 --all', () => {
   });
 
   it('加了 --all 跑整套，开跑前报预估', () => {
-    const gate = admitRun(十八段, { named: false, all: true }, null);
+    const gate = admitRun(十八段, { byName: false, all: true }, null);
 
     expect(gate).toEqual({ go: true, message: '预估：18 段剧本，约 540 次法规检索、约 5400 积分' });
   });
 
   it('给了剧本名照旧直接跑，开跑前报预估', () => {
-    const gate = admitRun(['借贷纠纷'], { named: true, all: false }, null);
+    const gate = admitRun(['借贷纠纷'], { byName: true, all: false }, null);
 
     expect(gate).toEqual({ go: true, message: '预估：1 段剧本，约 30 次法规检索、约 300 积分' });
   });
 
   it('上一次结果里记了每段的检索次数时按实测估，没记的段仍按 30 次', () => {
-    const lastRun = { scenarios: [{ name: '甲', lawSearches: 12 }, { name: '乙' }] };
+    const lastRun = JSON.parse(JSON.stringify({ scenarios: [{ ...scenario('甲', [], 0), lawSearches: 12 }, scenario('乙', [], 0)] }));
 
-    const gate = admitRun(['甲', '乙'], { named: true, all: false }, lastRun);
+    const gate = admitRun(['甲', '乙'], { byName: true, all: false }, lastRun);
 
     expect(gate.message).toBe('预估：2 段剧本，约 42 次法规检索、约 420 积分');
   });
 
   it('--into 补跑时没有要补的剧本，不用 --all 也不拦', () => {
-    expect(admitRun([], { named: false, all: false }, null).go).toBe(true);
+    expect(admitRun([], { byName: false, all: false }, null).go).toBe(true);
   });
 });

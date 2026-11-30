@@ -122,25 +122,24 @@ type RunMeta = Pick<RunFile, 'label' | 'startedAt' | 'commit'>;
 
 /**
  * 补跑（如法睿积分用尽、中途停下之后）：读回上一次的结果文件，挑出没跑到的和出过错的剧本。
- * 后端不同的两次不能合在一份结果里。开始时间沿用上一次，代码版本不同时两个都记下。
+ * 不用知道这次的后端，读配置之前就能算出要跑哪几段、报预估；last 是上一次的标签、开始时间和代码版本，交给 resumeMeta。
  */
-export function planResume(
-  previous: unknown,
-  label: string,
-  commit: string,
-  names: readonly string[],
-): { meta: RunMeta; previous: ScenarioResult[]; rerun: string[] } {
+export function planResume(previous: unknown, names: readonly string[]): { last: RunMeta; previous: ScenarioResult[]; rerun: string[] } {
   if (!isRecord(previous) || typeof previous.label !== 'string' || typeof previous.startedAt !== 'string' || !Array.isArray(previous.scenarios)) {
     throw new Error('要补跑的文件不是评测结果（缺 label、startedAt 或 scenarios）');
   }
-  if (previous.label !== label) throw new Error(`上一次用的后端是「${previous.label}」，这次是「${label}」，不能合在一份结果里`);
-  const before = typeof previous.commit === 'string' ? previous.commit : '未知';
   const scenarios = previous.scenarios.filter(isScenarioResult).filter((s) => names.includes(s.name));
   return {
-    meta: { label, startedAt: previous.startedAt, commit: before === commit ? before : `${before}，补跑 ${commit}` },
+    last: { label: previous.label, startedAt: previous.startedAt, commit: typeof previous.commit === 'string' ? previous.commit : '未知' },
     previous: scenarios,
     rerun: names.filter((name) => !scenarios.some((s) => s.name === name && s.errors.length === 0)),
   };
+}
+
+/** 补跑写回的结果头：后端不同的两次不能合在一份结果里。开始时间沿用上一次，代码版本不同时两个都记下。 */
+export function resumeMeta(last: RunMeta, label: string, commit: string): RunMeta {
+  if (last.label !== label) throw new Error(`上一次用的后端是「${last.label}」，这次是「${label}」，不能合在一份结果里`);
+  return { label, startedAt: last.startedAt, commit: last.commit === commit ? commit : `${last.commit}，补跑 ${commit}` };
 }
 
 /** 法睿每次检索扣的积分；成本说明见 docs/评测.md。 */
@@ -153,16 +152,16 @@ export const SEARCHES_PER_SCENARIO = 30;
  * 其余照跑，message 是开跑前打印的预估。没有要跑的剧本时不花积分，也不拦。
  * 每段的检索次数取 lastRun（最近一次的结果文件）里记的实测数，没记的按 SEARCHES_PER_SCENARIO 估。
  */
-export function admitRun(toRun: readonly string[], options: { named: boolean; all: boolean }, lastRun: unknown): { go: boolean; message: string } {
+export function admitRun(toRun: readonly string[], options: { byName: boolean; all: boolean }, lastRun: unknown): { go: boolean; message: string } {
   const measured = new Map<string, number>();
   if (isRecord(lastRun) && Array.isArray(lastRun.scenarios)) {
-    for (const s of lastRun.scenarios) {
-      if (isRecord(s) && typeof s.name === 'string' && typeof s.lawSearches === 'number') measured.set(s.name, s.lawSearches);
+    for (const s of lastRun.scenarios.filter(isScenarioResult)) {
+      if (typeof s.lawSearches === 'number') measured.set(s.name, s.lawSearches);
     }
   }
   const searches = toRun.reduce((total, name) => total + (measured.get(name) ?? SEARCHES_PER_SCENARIO), 0);
   const estimate = `${toRun.length} 段剧本，约 ${searches} 次法规检索、约 ${searches * POINTS_PER_SEARCH} 积分`;
-  if (!options.named && !options.all && toRun.length > 0) {
+  if (!options.byName && !options.all && toRun.length > 0) {
     return { go: false, message: `${estimate}。\n确认要跑整套就加 --all：npm run eval -- --all` };
   }
   return { go: true, message: `预估：${estimate}` };

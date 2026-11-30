@@ -20,7 +20,8 @@ export function compareRuns(before: unknown, after: unknown): string {
   const onlyOlder = olderNames.filter((name) => !newerNames.includes(name));
   const onlyNewer = newerNames.filter((name) => !olderNames.includes(name));
   if (onlyOlder.length > 0 || onlyNewer.length > 0) {
-    lines.push(`只比两次都有的 ${common.length} 段剧本：${common.join('、') || '无'}；${SUITE_TITLE}按这几段在两边各自重算。`, '');
+    if (common.length === 0) throw new Error('两次没有共同的剧本，无从比较');
+    lines.push(`只比两次都有的 ${common.length} 段剧本：${common.join('、')}；${SUITE_TITLE}按这几段在两边各自重算。`, '');
     if (onlyOlder.length > 0) lines.push(`- 只有前一次有：${onlyOlder.join('、')}`);
     if (onlyNewer.length > 0) lines.push(`- 只有后一次有：${onlyNewer.join('、')}`);
     lines.push('');
