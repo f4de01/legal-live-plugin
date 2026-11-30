@@ -2,13 +2,16 @@
  * 评测报告：一次评测的结果写成律师读的 Markdown。开头是汇总和一张打分表，后面每段剧本一节：
  * 副屏最后给出的问题总结、出现过的追问、法规原文和结论，与预期的对照，各轮耗时，和这一段的打分栏。
  */
-import type { ScenarioResult } from './measure.ts';
+import { countSearches, type ScenarioResult } from './measure.ts';
 import { secondsText as seconds, STAGE_INFO, STAGES, type RunFile } from './run.ts';
 
 const CHECK_LABEL = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' } as const;
 const FOLLOW_UP_LABEL = { hit: '✓ 系统先提出', 'lawyer-first': '△ 律师先问了', missing: '✗ 没出现' } as const;
 
 const yes = (hit: boolean) => (hit ? '✓' : '✗');
+
+const searchesLine = ({ real, reused }: { real: number; reused: number }) =>
+  `法规检索：真检索 ${real} 次，沿用 ${reused} 次（检索词和地域与这一位之前某次成功的检索相同时沿用，不再检索）。`;
 
 export function renderReport(run: RunFile): string {
   const { summary } = run;
@@ -116,12 +119,7 @@ function renderScenario(s: ScenarioResult, index: number): string[] {
     '',
     '「—」是这一段没上屏：被新一轮取代，或出了错；重新查的轮次不重做问题总结。',
     '',
-    ...(s.searches
-      ? [
-          `法规检索：真检索 ${s.searches.filter((x) => !x.reused).length} 次，沿用 ${s.searches.filter((x) => x.reused).length} 次（检索词和地域与这一位之前某次成功的检索相同时沿用，不再检索）。`,
-          '',
-        ]
-      : []),
+    ...(s.searches ? [searchesLine(countSearches(s.searches)), ''] : []),
     ...(s.errors.length ? [`### 出错（${s.errors.length} 次）`, '', ...s.errors.map((e) => `- ${e}`), ''] : []),
     '### 律师打分',
     '',

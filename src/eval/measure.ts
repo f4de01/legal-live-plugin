@@ -100,6 +100,12 @@ export interface RoundSearch {
   reused: boolean;
 }
 
+/** 几轮里真检索了几次、沿用了几次。 */
+export function countSearches(searches: readonly RoundSearch[]): { real: number; reused: number } {
+  const reused = searches.filter((s) => s.reused).length;
+  return { real: searches.length - reused, reused };
+}
+
 export function measureScenario(
   name: string,
   observed: readonly Observed[],

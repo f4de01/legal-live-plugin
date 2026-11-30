@@ -16,7 +16,8 @@ import { createRecognizer } from '../asr/recognizer.ts';
 import { loadConfig } from '../config.ts';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { formatScript } from '../script/parse.ts';
-import { endSession, errorOrOk, startSession, statusIndicator } from './session.ts';
+import { errorOrOk } from '../pipeline/status.ts';
+import { endSession, startSession, statusIndicator } from './session.ts';
 
 const { values } = parseArgs({
   options: {

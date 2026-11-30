@@ -28,6 +28,12 @@ async function searchAll(law: LawSearch, times: number): Promise<boolean[]> {
 }
 
 describe('评测：法规检索的额度用完时停下', () => {
+  it('数下真发出的法规检索次数，出错的也算', async () => {
+    const watch = watchQuota(scripted(['ok', '3404', 'other', 'ok']));
+    await searchAll(watch.law, 4);
+    expect(watch.searched()).toBe(4);
+  });
+
   it('两次 3404 之间夹一次成功，评测不停，3404 那次照样算检索出错', async () => {
     const watch = watchQuota(scripted(['3404', 'ok', '3404', '3404']));
     expect(await searchAll(watch.law, 4)).toEqual([true, false, true, true]);
