@@ -4,7 +4,8 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['node_modules/'] },
+  // .claude/worktrees/ 是并行代理各自的工作副本，不归这份检查管
+  { ignores: ['node_modules/', '.claude/worktrees/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

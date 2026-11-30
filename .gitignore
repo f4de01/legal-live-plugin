@@ -9,3 +9,5 @@ records/
 models/
 # 律师在配置页改的快捷键绑定，本机的事
 keybindings.local.json
+# 并行代理的工作副本
+.claude/worktrees/
