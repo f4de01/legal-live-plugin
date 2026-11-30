@@ -1,0 +1,2112 @@
+{
+  "label": "deepseek deepseek-flash · 法规 farui · 政府网站 deepseek",
+  "startedAt": "2026-11-30T11:45:15.926Z",
+  "commit": "be5ae08",
+  "summary": {
+    "latency": {
+      "summary": {
+        "targetMs": 3000,
+        "count": 116,
+        "missed": 0,
+        "p50": 3304,
+        "p90": 10325,
+        "max": 23676,
+        "withinTarget": 51
+      },
+      "statutes": {
+        "targetMs": 5000,
+        "count": 103,
+        "missed": 0,
+        "p50": 5827,
+        "p90": 12543,
+        "max": 26007,
+        "withinTarget": 29
+      },
+      "conclusionStart": {
+        "targetMs": 8000,
+        "count": 100,
+        "missed": 0,
+        "p50": 6694,
+        "p90": 16325,
+        "max": 23147,
+        "withinTarget": 69
+      }
+    },
+    "citations": {
+      "total": 116,
+      "verified": 115,
+      "notInForce": 0,
+      "unverified": 1,
+      "interrupted": 0
+    },
+    "hits": {
+      "caseTypes": {
+        "hit": 4,
+        "of": 4
+      },
+      "region": {
+        "hit": 4,
+        "of": 4
+      },
+      "followUps": {
+        "hit": 15,
+        "of": 18
+      },
+      "statutesRetrieved": {
+        "hit": 9,
+        "of": 22
+      },
+      "statutesCited": {
+        "hit": 9,
+        "of": 22
+      }
+    }
+  },
+  "scorecard": [
+    {
+      "title": "整套",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 3.304,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时九成分位（秒）",
+          "value": 10.325,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 23.676,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问 3 秒内的轮数",
+          "value": 51,
+          "of": 116
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 5.827,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时九成分位（秒）",
+          "value": 12.543,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 26.007,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文 5 秒内的轮数",
+          "value": 29,
+          "of": 103
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 6.694,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时九成分位（秒）",
+          "value": 16.325,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 23.147,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出 8 秒内的轮数",
+          "value": 69,
+          "of": 100
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 116
+        },
+        {
+          "metric": "核对通过的引用（处）",
+          "value": 115
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 1
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "写到一半中断的结论（版）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 4,
+          "of": 4
+        },
+        {
+          "metric": "地域命中",
+          "value": 4,
+          "of": 4
+        },
+        {
+          "metric": "追问命中",
+          "value": 15,
+          "of": 18
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 9,
+          "of": 22
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 9,
+          "of": 22
+        }
+      ]
+    },
+    {
+      "title": "借贷-给人担保被起诉",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 2.492,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 3.569,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 4.828,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 5.973,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 5.528,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 6.497,
+          "unit": "s"
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 22
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 1
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "地域命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "追问命中",
+          "value": 3,
+          "of": 4
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 3,
+          "of": 5
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 3,
+          "of": 5
+        }
+      ]
+    },
+    {
+      "title": "婚姻-婚前房子和网贷",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 2.801,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 18.787,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 5.325,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 20.941,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 6.003,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 22.374,
+          "unit": "s"
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 20
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "地域命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "追问命中",
+          "value": 5,
+          "of": 5
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 2,
+          "of": 6
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 2,
+          "of": 6
+        }
+      ]
+    },
+    {
+      "title": "婚姻-彩礼退不退",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 7.56,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 23.676,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 10.428,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 26.007,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 11.132,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 23.147,
+          "unit": "s"
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 23
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "地域命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "追问命中",
+          "value": 4,
+          "of": 5
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 2,
+          "of": 5
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 2,
+          "of": 5
+        }
+      ]
+    },
+    {
+      "title": "婚姻-离婚孩子跟谁",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 3.701,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 7.451,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 5.867,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 9.577,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 6.806,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 10.961,
+          "unit": "s"
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 51
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "地域命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "追问命中",
+          "value": 3,
+          "of": 4
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 2,
+          "of": 6
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 2,
+          "of": 6
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "借贷-给人担保被起诉",
+      "situations": [
+        "口语化",
+        "跑题",
+        "未说所在地"
+      ],
+      "rounds": [
+        {
+          "id": 1,
+          "summaryMs": 1822,
+          "statutesMs": 3033,
+          "conclusionStartMs": 3862,
+          "conclusionDoneMs": 5026
+        },
+        {
+          "id": 2,
+          "summaryMs": 1813,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 3,
+          "summaryMs": 2164,
+          "statutesMs": 4516,
+          "conclusionStartMs": 5014,
+          "conclusionDoneMs": 6571
+        },
+        {
+          "id": 4,
+          "summaryMs": 1855,
+          "statutesMs": 4110,
+          "conclusionStartMs": 4836,
+          "conclusionDoneMs": 6466
+        },
+        {
+          "id": 5,
+          "summaryMs": 1839,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 6,
+          "summaryMs": 2111,
+          "statutesMs": 4200,
+          "conclusionStartMs": 4973,
+          "conclusionDoneMs": 6294
+        },
+        {
+          "id": 7,
+          "summaryMs": 1954,
+          "statutesMs": 4028,
+          "conclusionStartMs": 4661,
+          "conclusionDoneMs": 5927
+        },
+        {
+          "id": 8,
+          "summaryMs": 2289,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 9,
+          "summaryMs": 2139,
+          "statutesMs": 4283,
+          "conclusionStartMs": 5196,
+          "conclusionDoneMs": 6775
+        },
+        {
+          "id": 10,
+          "summaryMs": 1445,
+          "statutesMs": 3523,
+          "conclusionStartMs": 3893,
+          "conclusionDoneMs": 5227
+        },
+        {
+          "id": 11,
+          "summaryMs": 2492,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 12,
+          "summaryMs": 2065,
+          "statutesMs": 4489,
+          "conclusionStartMs": 5047,
+          "conclusionDoneMs": 6493
+        },
+        {
+          "id": 13,
+          "summaryMs": 2559,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 14,
+          "summaryMs": 2197,
+          "statutesMs": 4809,
+          "conclusionStartMs": 5501,
+          "conclusionDoneMs": 6984
+        },
+        {
+          "id": 15,
+          "summaryMs": 2901,
+          "statutesMs": 5102,
+          "conclusionStartMs": 5752,
+          "conclusionDoneMs": 7273
+        },
+        {
+          "id": 16,
+          "summaryMs": 2267,
+          "statutesMs": 3564,
+          "conclusionStartMs": 4214,
+          "conclusionDoneMs": 5830
+        },
+        {
+          "id": 17,
+          "summaryMs": 2923,
+          "statutesMs": 4996,
+          "conclusionStartMs": 5647,
+          "conclusionDoneMs": 7122
+        },
+        {
+          "id": 18,
+          "summaryMs": 2797,
+          "statutesMs": 5022,
+          "conclusionStartMs": 6066,
+          "conclusionDoneMs": 8047
+        },
+        {
+          "id": 19,
+          "summaryMs": 2880,
+          "statutesMs": 4929,
+          "conclusionStartMs": 5662,
+          "conclusionDoneMs": 7621
+        },
+        {
+          "id": 20,
+          "summaryMs": 2856,
+          "statutesMs": 5142,
+          "conclusionStartMs": 5708,
+          "conclusionDoneMs": 7605
+        },
+        {
+          "id": 21,
+          "summaryMs": 2968,
+          "statutesMs": 5063,
+          "conclusionStartMs": 5712,
+          "conclusionDoneMs": 7133
+        },
+        {
+          "id": 22,
+          "summaryMs": 2511,
+          "statutesMs": 4828,
+          "conclusionStartMs": 5717,
+          "conclusionDoneMs": 7326
+        },
+        {
+          "id": 23,
+          "summaryMs": 2975,
+          "statutesMs": 5087,
+          "conclusionStartMs": 5528,
+          "conclusionDoneMs": 7206
+        },
+        {
+          "id": 24,
+          "summaryMs": 3144,
+          "statutesMs": 5248,
+          "conclusionStartMs": 5667,
+          "conclusionDoneMs": 7154
+        },
+        {
+          "id": 25,
+          "summaryMs": 3569,
+          "statutesMs": 5609,
+          "conclusionStartMs": 6412,
+          "conclusionDoneMs": 7966
+        },
+        {
+          "id": 26,
+          "summaryMs": 2839,
+          "statutesMs": 4988,
+          "conclusionStartMs": 5833,
+          "conclusionDoneMs": 7464
+        },
+        {
+          "id": 27,
+          "summaryMs": 2712,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 28,
+          "summaryMs": 3148,
+          "statutesMs": 5973,
+          "conclusionStartMs": 6497,
+          "conclusionDoneMs": 8160
+        }
+      ],
+      "citations": {
+        "total": 22,
+        "verified": 21,
+        "notInForce": 0,
+        "unverified": 1,
+        "unverifiedCited": [
+          "《中华人民共和国民法典》第六百八十六条"
+        ],
+        "interrupted": 0
+      },
+      "expected": {
+        "caseTypes": {
+          "expected": [
+            "民间借贷"
+          ],
+          "shown": [
+            "其他",
+            "民间借贷"
+          ],
+          "hit": true
+        },
+        "region": {
+          "expected": "全国",
+          "shown": "全国",
+          "hit": true
+        },
+        "followUps": [
+          {
+            "expected": "您在哪个城市",
+            "verdict": "hit",
+            "shown": "您在哪个城市？"
+          },
+          {
+            "expected": "借条上写的什么时候还，到期多久了",
+            "verdict": "hit",
+            "shown": "借条上有没有约定还款期限，以及你签字担保的日期是什么时候？"
+          },
+          {
+            "expected": "借条上担保那里有没有写连带",
+            "verdict": "hit",
+            "shown": "借条上有没有写明保证方式，比如一般保证或连带责任保证？"
+          },
+          {
+            "expected": "到期以后债主有没有找过您或者先告过您同学",
+            "verdict": "lawyer-first",
+            "shown": "借款到期后六个月内，债权人除打电话外，是否曾向你同学提起诉讼或申请仲裁？你能否核实？"
+          }
+        ],
+        "statutes": [
+          {
+            "expected": "《中华人民共和国民法典》第六百八十六条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《中华人民共和国民法典》第六百八十七条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国民法典》第六百九十二条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《中华人民共和国民法典》第六百九十三条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《中华人民共和国民法典》第七百条",
+            "retrieved": false,
+            "cited": false
+          }
+        ]
+      },
+      "screen": {
+        "summary": {
+          "gist": "连麦者为同学的20万元借款在借条上只签了“担保人”，现被债权人起诉要求承担连带保证责任，询问是否需承担担保责任及如何应对。",
+          "caseType": "民间借贷",
+          "regionLabel": "全国",
+          "facts": [
+            "借款人是连麦者的老同学，借款金额20万元",
+            "借款时间约为2024年3月，借条约定2024年12月31日前归还",
+            "连麦者在借条担保人处签名按手印，仅写“担保人”三字，未写“连带”",
+            "借款人目前失联，电话更换，人找不到",
+            "债权人已起诉连麦者，法院传票上周寄到，由连麦者妻子签收",
+            "起诉状要求连麦者承担连带保证责任",
+            "债权人在2025年3、4月曾电话联系连麦者要求其还款，连麦者表示也联系不上借款人，之后债权人未再联系",
+            "连麦者不确定债权人是否在保证期间内起诉过借款人",
+            "借条未约定保证期间"
+          ]
+        },
+        "followUps": [
+          "您在哪个城市？",
+          "请具体说明发生了什么纠纷，对方是谁，事情经过是怎样的？",
+          "你希望通过法律途径达到什么目的，比如要钱、要赔偿还是解除什么关系？",
+          "借条上有没有写明保证方式，比如一般保证或连带责任保证？",
+          "借条有没有约定保证期间？",
+          "借条上对你担保的方式有没有写清楚，比如写的是“连带责任保证”还是只写了“担保人”？",
+          "借条上有没有约定还款期限，以及你签字担保的日期是什么时候？",
+          "借条上你签字时，有没有写明是「一般保证」还是「连带责任保证」？",
+          "借条上有没有约定还款期限？借款到期日是哪一天？",
+          "借条上有没有写保证期间或担保期限？",
+          "起诉你的债权人有没有在保证期间内向你主张过权利？",
+          "借条约定的还款期限是什么时候？出借人有没有在保证期间内向连麦者主张过权利？",
+          "借条上是否约定了保证期间或保证责任方式？",
+          "借条上有没有约定还款期限和保证期间？",
+          "借条上有没有写明是一般保证还是连带责任保证？",
+          "借条上有没有约定还款期限？",
+          "借条上有没有约定保证方式和保证期间？",
+          "借条上有没有写明保证方式（一般保证还是连带责任保证）和保证期间？",
+          "你签字时借款人是否已经借到这笔钱，还是签完字后才放款？",
+          "借款什么时候到期、你有没有收到过债权人催款的通知？",
+          "借条上除了“担保人”和你的名字，有没有写“连带责任”或“一般保证”之类的字样？",
+          "债权人起诉你的时间具体是哪天，传票上的案由和开庭时间是什么？",
+          "借条上有没有约定保证期间？",
+          "借款有没有实际交付？转账凭证上出借人是谁、收款人是谁？",
+          "借条上除'担保人'外，有没有写明保证方式（一般保证或连带责任保证）或保证期间？",
+          "起诉状中债权人的诉讼请求是什么，是否要求你承担全部20万元本息？",
+          "借条上借款人处是否有老同学本人的签名和手印？",
+          "借条上除了“担保人”签名和手印外，是否写明了保证方式（一般保证或连带责任保证）或保证期间？",
+          "债权人是否在保证期间内向连麦者主张过权利（如催款、发函等）？",
+          "债权人起诉时是否已超过借款到期日六个月？传票或起诉状上的立案日期是什么时候？",
+          "借条上除了“担保人”字样，是否有其他关于保证范围、保证期间的约定内容？",
+          "借条上除了“担保人”和你的名字、手印，有没有约定保证期间或者保证责任范围？",
+          "债主去年三四月份打电话给你之后，有没有再通过短信、微信、书面等方式向你主张过权利？",
+          "借条上有没有约定保证期间？比如『保证期间为债务到期后几年』之类的文字？",
+          "债权人之前有没有在保证期间内以书面形式向你主张过权利？除了那次电话，有没有短信、微信、函件等证据？",
+          "借条上除了“担保人”和你的签名、手印外，有没有约定保证期间或者保证责任范围的其他文字？",
+          "去年三四月份债权人打电话找你时，具体是怎么说的？有没有明确要求你承担保证责任或还钱？",
+          "借条上除了“担保人”和你的签名、手印外，是否还写了其他内容，比如保证范围、保证期间？",
+          "出借人去年三四月份打电话向你主张权利时，你是否明确表示同意承担保证责任，或者有无录音、短信、微信记录？",
+          "债务人（你同学）名下是否有可供执行的财产，或者你是否了解他的财产状况？",
+          "债权人之前是否就这笔债务对债务人提起诉讼或申请仲裁？你是否收到过相关文书或知情？",
+          "传票中是否附有债权人起诉你同学的起诉状副本、受理通知书或判决书等材料？",
+          "借款到期后六个月内，债权人除打电话外，是否曾向你同学提起诉讼或申请仲裁？你能否核实？",
+          "你能否向法院或通过其他途径核实，债权人是否在2025年6月30日前对借款人提起诉讼或申请仲裁？",
+          "债权人2025年3、4月电话联系你时，具体说了什么？是否有录音或短信等证据？",
+          "二〇二五年六月三十日前，债权人是否曾向法院起诉借款人（你同学）或有其他主张权利的行为？",
+          "你手边是否有起诉状副本或法院送达的材料？上面载明的起诉时间是什么时候？",
+          "债权人是否在2025年6月30日前对债务人提起诉讼或申请仲裁？有无相关受理通知书、判决书或仲裁材料？",
+          "借款实际交付时间、金额及支付方式是什么？是否有转账凭证？",
+          "起诉状中是否写明债权人已在保证期间内对借款人提起诉讼或申请仲裁？",
+          "你手边是否有债权人起诉借款人的受理通知书、判决书或执行裁定等材料？",
+          "起诉状中是否载明债权人已在2025年6月30日前对债务人提起诉讼或申请仲裁？",
+          "债权人打电话向你主张还款时，是否有录音、短信或微信记录？",
+          "借款到期后，债权人是否有在2025年6月30日前向法院起诉借款人，或申请仲裁？你能否从同学处或法院了解相关情况？",
+          "借条上除了“担保人”三个字和你的签名、手印外，还有没有其他关于担保范围、担保方式或担保期限的内容？"
+        ],
+        "statutes": [
+          "中华人民共和国民法典 第六百九十三条（现行有效）",
+          "中华人民共和国民法典 第六百九十四条（现行有效）",
+          "最高人民法院关于适用《中华人民共和国民法典》有关担保制度的解释 第三十一条（现行有效）",
+          "最高人民法院关于适用《中华人民共和国民法典》有关担保制度的解释 第二十九条（现行有效）",
+          "中华人民共和国担保法 第二十六条（已废止/失效）",
+          "中华人民共和国担保法 第十二条（已废止/失效）",
+          "最高人民法院关于适用《中华人民共和国担保法》若干问题的解释 第三十四条（已废止/失效）",
+          "企业债券发行与转让管理办法 第四十一条（已废止/失效）"
+        ],
+        "conclusion": {
+          "text": "结论：你有较大概率不用承担担保责任，至少不承担连带保证责任；但关键取决于债权人是否在2025年6月30日前起诉了你同学。开庭必须去，答辩时主张一般保证且保证期间已过。\n\n案情分析：借条上你只写了“担保人”，未写“连带”，依《中华人民共和国民法典》第六百九十三条，应认定为一般保证，债权人起诉你要求连带责任不能成立。借条约定2024年12月31日还款，未约定保证期间，保证期间为到期后六个月，即至2025年6月30日。依同条规定，一般保证的债权人须在此期间对债务人（你同学）提起诉讼或申请仲裁，否则你不再承担保证责任；债权人仅在2025年3、4月打电话找你，不算数。你需在庭上要求对方举证是否在2025年6月30日前起诉过你同学，若未起诉或起诉后又撤回未再起诉，依《最高人民法院关于适用〈中华人民共和国民法典〉有关担保制度的解释》第三十一条，你即可免责。若对方确已起诉，你仍享有先执行同学财产的抗辩。你代偿后可向同学追偿。",
+          "interrupted": false,
+          "citations": [
+            {
+              "cited": "《中华人民共和国民法典》第六百九十三条",
+              "check": "verified"
+            },
+            {
+              "cited": "《最高人民法院关于适用〈中华人民共和国民法典〉有关担保制度的解释》第三十一条",
+              "check": "verified"
+            }
+          ]
+        }
+      },
+      "errors": [
+        "15 秒没有返回",
+        "15 秒没有返回",
+        "15 秒没有返回",
+        "15 秒没有返回",
+        "15 秒没有返回",
+        "15 秒没有返回"
+      ]
+    },
+    {
+      "name": "婚姻-婚前房子和网贷",
+      "situations": [
+        "口语化",
+        "多个问题",
+        "未说所在地"
+      ],
+      "rounds": [
+        {
+          "id": 1,
+          "summaryMs": 1488,
+          "statutesMs": 3515,
+          "conclusionStartMs": 4175,
+          "conclusionDoneMs": 5185
+        },
+        {
+          "id": 2,
+          "summaryMs": 1237,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 3,
+          "summaryMs": 1299,
+          "statutesMs": 3275,
+          "conclusionStartMs": 4020,
+          "conclusionDoneMs": 5520
+        },
+        {
+          "id": 4,
+          "summaryMs": 1778,
+          "statutesMs": 3899,
+          "conclusionStartMs": 4882,
+          "conclusionDoneMs": 6489
+        },
+        {
+          "id": 5,
+          "summaryMs": 1767,
+          "statutesMs": 3850,
+          "conclusionStartMs": 4517,
+          "conclusionDoneMs": 5974
+        },
+        {
+          "id": 6,
+          "summaryMs": 1958,
+          "statutesMs": 3959,
+          "conclusionStartMs": 4688,
+          "conclusionDoneMs": 6059
+        },
+        {
+          "id": 7,
+          "summaryMs": 1618,
+          "statutesMs": 3734,
+          "conclusionStartMs": 4103,
+          "conclusionDoneMs": 5457
+        },
+        {
+          "id": 8,
+          "summaryMs": 1993,
+          "statutesMs": 4075,
+          "conclusionStartMs": 4520,
+          "conclusionDoneMs": 5841
+        },
+        {
+          "id": 9,
+          "summaryMs": 1936,
+          "statutesMs": 4028,
+          "conclusionStartMs": 4751,
+          "conclusionDoneMs": 6111
+        },
+        {
+          "id": 10,
+          "summaryMs": 2115,
+          "statutesMs": 4106,
+          "conclusionStartMs": 4724,
+          "conclusionDoneMs": 6225
+        },
+        {
+          "id": 11,
+          "summaryMs": 2198,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 12,
+          "summaryMs": 2801,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 13,
+          "summaryMs": 2697,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 14,
+          "summaryMs": 2496,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 15,
+          "summaryMs": 2484,
+          "statutesMs": 4530,
+          "conclusionStartMs": 5270,
+          "conclusionDoneMs": 6707
+        },
+        {
+          "id": 16,
+          "summaryMs": 2633,
+          "statutesMs": 4666,
+          "conclusionStartMs": 5188,
+          "conclusionDoneMs": 7105
+        },
+        {
+          "id": 17,
+          "summaryMs": 3016,
+          "statutesMs": 5100,
+          "conclusionStartMs": 6003,
+          "conclusionDoneMs": 7820
+        },
+        {
+          "id": 18,
+          "summaryMs": 2757,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 19,
+          "summaryMs": 3222,
+          "statutesMs": 5325,
+          "conclusionStartMs": 5725,
+          "conclusionDoneMs": 7222
+        },
+        {
+          "id": 20,
+          "summaryMs": 2722,
+          "statutesMs": 4789,
+          "conclusionStartMs": 5705,
+          "conclusionDoneMs": 7769
+        },
+        {
+          "id": 21,
+          "summaryMs": 10325,
+          "statutesMs": 12543,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 22,
+          "summaryMs": 18787,
+          "statutesMs": 20941,
+          "conclusionStartMs": 22374,
+          "conclusionDoneMs": 25639
+        },
+        {
+          "id": 23,
+          "summaryMs": 13870,
+          "statutesMs": 15863,
+          "conclusionStartMs": 16797,
+          "conclusionDoneMs": 19596
+        },
+        {
+          "id": 24,
+          "summaryMs": 10397,
+          "statutesMs": 12467,
+          "conclusionStartMs": 13605,
+          "conclusionDoneMs": 17286
+        },
+        {
+          "id": 25,
+          "summaryMs": 16752,
+          "statutesMs": 19433,
+          "conclusionStartMs": 22224,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 26,
+          "summaryMs": 7854,
+          "statutesMs": 9818,
+          "conclusionStartMs": 20742,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 27,
+          "summaryMs": 6301,
+          "statutesMs": 8408,
+          "conclusionStartMs": 8966,
+          "conclusionDoneMs": 12989
+        },
+        {
+          "id": 28,
+          "summaryMs": 5234,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 29,
+          "summaryMs": 7206,
+          "statutesMs": 9662,
+          "conclusionStartMs": 10671,
+          "conclusionDoneMs": 20923
+        },
+        {
+          "id": 30,
+          "summaryMs": 7346,
+          "statutesMs": 9774,
+          "conclusionStartMs": 10695,
+          "conclusionDoneMs": 12674
+        },
+        {
+          "id": 31,
+          "summaryMs": 13826,
+          "statutesMs": 15963,
+          "conclusionStartMs": 17126,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 32,
+          "summaryMs": 6353,
+          "statutesMs": 8682,
+          "conclusionStartMs": 9530,
+          "conclusionDoneMs": 11651
+        },
+        {
+          "id": 33,
+          "summaryMs": 3892,
+          "statutesMs": 5973,
+          "conclusionStartMs": 12057,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 34,
+          "summaryMs": 7440,
+          "statutesMs": 9479,
+          "conclusionStartMs": 9978,
+          "conclusionDoneMs": 14329
+        },
+        {
+          "id": 35,
+          "summaryMs": 7444,
+          "statutesMs": 10125,
+          "conclusionStartMs": 13830,
+          "conclusionDoneMs": 19874
+        }
+      ],
+      "citations": {
+        "total": 20,
+        "verified": 20,
+        "notInForce": 0,
+        "unverified": 0,
+        "unverifiedCited": [],
+        "interrupted": 0
+      },
+      "expected": {
+        "caseTypes": {
+          "expected": [
+            "婚姻家事"
+          ],
+          "shown": [
+            "",
+            "其他",
+            "婚姻家事"
+          ],
+          "hit": true
+        },
+        "region": {
+          "expected": "全国",
+          "shown": "全国",
+          "hit": true
+        },
+        "followUps": [
+          {
+            "expected": "您在哪个城市",
+            "verdict": "hit",
+            "shown": "您在哪个城市？"
+          },
+          {
+            "expected": "房产证上写的谁",
+            "verdict": "hit",
+            "shown": "房子的产权登记在谁名下？"
+          },
+          {
+            "expected": "婚后还贷用的是谁的钱，一共还了多少",
+            "verdict": "hit",
+            "shown": "婚后共同还贷的资金来源是夫妻共同财产还是某一方个人财产？"
+          },
+          {
+            "expected": "网贷是结婚前借的还是结婚后借的",
+            "verdict": "hit",
+            "shown": "婚后共同还贷总额大约是多少？是否有提前还款？"
+          },
+          {
+            "expected": "网贷的钱花在哪了，有没有用在家里",
+            "verdict": "hit",
+            "shown": "男方借的十几万网贷是什么时候借的，用于什么用途，有没有用于家庭共同生活或共同经营？"
+          }
+        ],
+        "statutes": [
+          {
+            "expected": "《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第七十八条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零六十二条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零八十七条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零六十四条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第三十三条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零九十二条",
+            "retrieved": true,
+            "cited": true
+          }
+        ]
+      },
+      "screen": {
+        "summary": {
+          "gist": "离婚时婚前男方首付、婚后共同还贷的房子怎么分，以及男方婚后借的网贷和给他人转账是否要女方承担、能否多分财产。",
+          "caseType": "婚姻家事",
+          "regionLabel": "全国",
+          "facts": [
+            "房子是2018年底买的，双方2019年5月领证。",
+            "房产证只写男方一个人的名字。",
+            "首付约32万，部分是男方自己攒的，部分是他爸妈给的，具体比例不清楚。",
+            "贷款60多万，每月还3800多元。",
+            "婚后两人工资共同还贷，一开始从男方卡扣，2021年起女方基本每月转2000元给男方还房贷。",
+            "微信转账记录还在，有些备注了房贷，有些没备注。",
+            "婚后装修花了十来万，其中5万是女方父母直接转给装修公司的，当时说是给女方添点装修钱，没说借。",
+            "房子现在市值约110-120万，是参考中介挂牌价。",
+            "男方婚后借了网贷，涉及四五个平台，加起来约13-14万，另有一笔信用卡分期。",
+            "大部分网贷是2023年、2024年借的；有一笔3万多据男方说是婚前借的，一直以贷养贷。",
+            "女方不知道网贷的钱花在哪，家里大开销由女方出；看记录有游戏充值和给一个女的转账，男方自称有一部分拿去还房贷。",
+            "催收打电话给女方，说女方是紧急联系人，要求女方还钱，还威胁要打到女方单位。",
+            "男方给那个女的转账有多笔520、1314等金额。",
+            "男方现在不同意离婚、拖着。"
+          ]
+        },
+        "followUps": [
+          "您在哪个城市？",
+          "您想咨询什么法律问题？",
+          "请简要说明事情的经过和目前的争议焦点。",
+          "您遇到的是什么法律问题？请简单说明事情经过和想咨询的事项。",
+          "事情发生在什么时间、涉及哪些当事人？",
+          "这套房子是婚前还是婚后购买的？",
+          "房子的产权登记在谁名下？",
+          "房子登记在谁的名下？",
+          "婚后共同还贷的资金来源是夫妻共同财产还是某一方个人财产？",
+          "房子登记在谁名下？",
+          "婚后五年多的房贷是用夫妻共同收入还的，还是由一方用个人财产还的？",
+          "房子登记在谁名下，是老公一人还是双方？",
+          "婚后还贷是用谁的账户还的，有没有转账记录、还款流水等证据？",
+          "婚后还贷是从谁的账户支付的，有没有转账记录等证据？",
+          "婚后还贷是用谁的账户还的，女方有没有转账记录或还款凭证？",
+          "房子现在的市场价值大概多少，还剩多少贷款没还？",
+          "婚后共同还贷部分每月大概还多少、还了多少总额，有无还贷记录或转账凭证？",
+          "首付款中是否有连麦者或其家庭出资的部分，有无相关证据？",
+          "婚后五年多的还贷是双方共同收入偿还，还是主要用对方或您的个人账户还？有没有还贷流水记录？",
+          "房子现在市值多少，离婚时对方是否主张房屋归其所有、由他补偿您？",
+          "婚后共同还贷的资金来源是连麦者的工资还是双方共同收入？是否有转账记录或还款凭证？",
+          "房子现在的市场价值大概是多少？双方对房屋现值是否有争议？",
+          "房子现在市值大约多少？目前还剩多少贷款未还？",
+          "你们双方目前对离婚本身是否都同意？还是只有财产分割有争议？",
+          "房子现在的市场价值大概多少，离婚时双方对房屋归属（要房还是折价补偿）有没有明确意见？",
+          "婚后共同还贷的总额有没有大概数，是否有还贷转账记录、银行流水等证据？",
+          "房子现在的市场价值大概多少？还剩多少贷款未还？",
+          "双方对房子归属和补偿有没有协商过？男方是否主张房子归他？",
+          "婚后共同还贷的本息总额大概是多少？",
+          "房屋现在的市场价值大概是多少？",
+          "双方是否已就离婚达成一致，还是仅咨询财产分割？",
+          "婚后共同还贷总额大约是多少？是否有提前还款？",
+          "这套房子目前还有多少贷款本金没有还清？",
+          "你们双方是否都同意离婚，还是对方不同意离婚？",
+          "婚后共同还贷的本息总额大概是多少？是否有银行还款流水？",
+          "女方父母支付的5万元装修款，是否有转账记录或借条等凭证？",
+          "婚后五年多共同还贷的本息大概一共多少？银行还款流水能调出来吗？",
+          "房子现在的市场价值，有没有双方认可的数额，或者是否考虑做评估？",
+          "婚后共同还贷的本息总额是多少？是否有银行还款流水？",
+          "连麦者父母给的5万元装修款，是否有聊天记录、转账备注或书面凭证？",
+          "婚后还贷期间，你们是否有书面约定或口头约定该房产的归属或还贷部分如何处理？",
+          "连麦者父母转账5万元给装修公司时，是否有转账备注或聊天记录能体现是赠与还是借款？",
+          "男方借的十几万网贷是什么时候借的，用于什么用途，有没有用于家庭共同生活或共同经营？",
+          "这些网贷的借款合同或平台记录上有没有你的签字或共同借款、担保？",
+          "丈夫所借的十几万元网贷有没有用于你们婚后家庭共同生活或共同经营？",
+          "你丈夫对这些网贷的用途有没有向你做过说明，或者你有没有相关证据？",
+          "网贷和信用卡分期的借款时间是在婚前还是婚后？",
+          "这些网贷资金是否用于家庭共同生活或共同经营？",
+          "男方借网贷及信用卡分期，是否有你共同签字、事后追认，或用于你们夫妻共同生活、共同生产经营？",
+          "催收电话和威胁打到单位的记录（通话录音、短信、微信聊天）是否已经保存？",
+          "丈夫的网贷和信用卡分期，借款合同或平台记录上的借款人是谁，有没有你的签字或事后追认？",
+          "催收打到单位的情况有没有录音、短信或通话记录等证据？",
+          "男方借网贷的平台名称和借款合同、还款记录你能看到吗？",
+          "男方说部分网贷用于还房贷，你有没有看到他转账还房贷的记录或相关聊天记录？",
+          "网贷平台是否已经起诉你们，或者有没有收到法院的传票、催收函？",
+          "丈夫婚前那笔三万多的网贷，债权人有没有证据证明这笔钱用于婚后家庭共同生活？",
+          "丈夫网贷资金转入房贷账户的金额和时间是否有银行或微信记录可以证明？",
+          "连麦者是否曾对网贷进行追认，例如在催收电话中承认还款或书面签字？",
+          "你们现在是否已经分居？如果分居，从什么时候开始的？",
+          "你之前有没有向法院起诉过离婚，或者有没有经过调解？",
+          "男方给女性转账的总额大概是多少？这些转账记录和聊天记录是否已经保存？",
+          "网贷平台是否已经起诉或催收？男方目前对离婚的态度是什么？",
+          "男方给那名女性转账的总额大概是多少，转账记录、聊天记录是否已经截图保存？",
+          "房子现在的按揭贷款还剩多少本金没有还？",
+          "你能提供婚后共同还贷的银行流水和微信转账记录吗？",
+          "网贷资金是否转入房贷还款账户？有无相关转账记录？",
+          "男方网贷资金转入后有没有直接转去还房贷的银行流水记录？",
+          "女方父母转给装修公司的5万元，有没有聊天记录、转账备注等能体现是赠与还是借款的证据？",
+          "男方名下这套房子目前有没有抵押以外的查封、或他已经在挂牌出售的迹象？",
+          "男方给那个女的转账，除了520、1314外，有没有大额转账，总共大概多少钱？"
+        ],
+        "statutes": [
+          "最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一） 第七十八条（现行有效）",
+          "最高人民法院关于适用《中华人民共和国婚姻法》若干问题的解释（三） 第十条（已废止/失效）"
+        ],
+        "conclusion": {
+          "text": "结论：房子大概率判归男方，你要不回房子，但可以要求他补偿婚后共同还贷本息及对应增值的一半；网贷原则上你不用还，婚前那笔三万多更是他个人债务；他用共同财产给他人转账，可主张其挥霍、转移财产，要求少分。\n\n分析：房子2018年底由男方首付约32万、登记其一人名下，2019年5月领证后双方用工资共同还贷五年多，2021年起你每月转2000元且有微信记录，依《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第七十八条，法院可判房子归男方，剩余贷款为其个人债务，但婚后共同还贷支付的款项及对应增值部分应由他补偿你，具体数额需调取银行还款流水按比例计算。装修中你父母出的5万，因当时明确是“添点”未说借款，一般算对双方的赠与，装修价值折旧后在分财产时一并考虑。网贷方面婚后所借约十三四万，你未签字、不知情且超出家庭日常需要，原则属其个人债务，除非平台能证明用于家庭；他说部分还了房贷的，要看资金流水是否对应，若属实该部分可能被认定共同债务，但相应也在房屋补偿中一并计算。催收称你是紧急联系人，你不是担保人，没有还款义务，可录音投诉，威胁打单位可报警。他给他人多笔520、1314转账，可作其挥霍共同财产的证据，主张其少分；仅凭转账不能直接认定出轨，需有同居等证据才能主张损害赔偿。他拖着不离，你可直接起诉，并同时申请财产保全查封房屋。",
+          "interrupted": false,
+          "citations": [
+            {
+              "cited": "《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第七十八条",
+              "check": "verified"
+            }
+          ]
+        }
+      },
+      "errors": [
+        "15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "15 秒没有返回",
+        "15 秒没有返回",
+        "大模型后端出错：fetch failed",
+        "大模型后端超时：15 秒没有返回",
+        "政府网站搜索出错：fetch failed",
+        "法律检索超时：15 秒没有返回",
+        "大模型后端超时：15 秒没有返回",
+        "大模型后端出错：fetch failed",
+        "大模型后端出错：fetch failed"
+      ]
+    },
+    {
+      "name": "婚姻-彩礼退不退",
+      "situations": [
+        "口语化",
+        "改口"
+      ],
+      "rounds": [
+        {
+          "id": 1,
+          "summaryMs": 5307,
+          "statutesMs": 7703,
+          "conclusionStartMs": 9309,
+          "conclusionDoneMs": 10763
+        },
+        {
+          "id": 2,
+          "summaryMs": 18932,
+          "statutesMs": 21363,
+          "conclusionStartMs": 23147,
+          "conclusionDoneMs": 24457
+        },
+        {
+          "id": 3,
+          "summaryMs": 16707,
+          "statutesMs": 18900,
+          "conclusionStartMs": 20462,
+          "conclusionDoneMs": 29403
+        },
+        {
+          "id": 4,
+          "summaryMs": 11851,
+          "statutesMs": 14111,
+          "conclusionStartMs": 16890,
+          "conclusionDoneMs": 19197
+        },
+        {
+          "id": 5,
+          "summaryMs": 6180,
+          "statutesMs": 10428,
+          "conclusionStartMs": 10975,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 6,
+          "summaryMs": 2713,
+          "statutesMs": 5003,
+          "conclusionStartMs": 7480,
+          "conclusionDoneMs": 10121
+        },
+        {
+          "id": 7,
+          "summaryMs": 23676,
+          "statutesMs": 26007,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 8,
+          "summaryMs": 9446,
+          "statutesMs": 11595,
+          "conclusionStartMs": 11972,
+          "conclusionDoneMs": 22745
+        },
+        {
+          "id": 9,
+          "summaryMs": 7560,
+          "statutesMs": 10365,
+          "conclusionStartMs": 11132,
+          "conclusionDoneMs": 14015
+        },
+        {
+          "id": 10,
+          "summaryMs": 4865,
+          "statutesMs": 7205,
+          "conclusionStartMs": 8010,
+          "conclusionDoneMs": 11213
+        },
+        {
+          "id": 11,
+          "summaryMs": 3979,
+          "statutesMs": 6190,
+          "conclusionStartMs": 6982,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 12,
+          "summaryMs": 4744,
+          "statutesMs": 6901,
+          "conclusionStartMs": 8536,
+          "conclusionDoneMs": 9957
+        },
+        {
+          "id": 13,
+          "summaryMs": 5139,
+          "statutesMs": 7351,
+          "conclusionStartMs": 9011,
+          "conclusionDoneMs": 12568
+        },
+        {
+          "id": 14,
+          "summaryMs": 10961,
+          "statutesMs": 13206,
+          "conclusionStartMs": 14062,
+          "conclusionDoneMs": 16799
+        },
+        {
+          "id": 15,
+          "summaryMs": 16489,
+          "statutesMs": 18771,
+          "conclusionStartMs": 20394,
+          "conclusionDoneMs": 23416
+        },
+        {
+          "id": 16,
+          "summaryMs": 9918,
+          "statutesMs": 12387,
+          "conclusionStartMs": 18583,
+          "conclusionDoneMs": 21595
+        },
+        {
+          "id": 17,
+          "summaryMs": 4759,
+          "statutesMs": 7156,
+          "conclusionStartMs": 16325,
+          "conclusionDoneMs": 19728
+        }
+      ],
+      "citations": {
+        "total": 23,
+        "verified": 23,
+        "notInForce": 0,
+        "unverified": 0,
+        "unverifiedCited": [],
+        "interrupted": 0
+      },
+      "expected": {
+        "caseTypes": {
+          "expected": [
+            "婚姻家事"
+          ],
+          "shown": [
+            "婚姻家事",
+            "婚约财产纠纷",
+            "婚姻家事",
+            "婚约财产纠纷",
+            "婚姻家事"
+          ],
+          "hit": true
+        },
+        "region": {
+          "expected": "河南省周口市",
+          "shown": "河南省周口市",
+          "hit": true
+        },
+        "followUps": [
+          {
+            "expected": "领没领结婚证",
+            "verdict": "hit",
+            "shown": "双方是否已经办理结婚登记？"
+          },
+          {
+            "expected": "办完酒席有没有在一起生活，住了多久",
+            "verdict": "hit",
+            "shown": "双方办酒席后是否共同生活过，共同生活了多长时间？"
+          },
+          {
+            "expected": "有没有孩子，有没有怀孕",
+            "verdict": "hit",
+            "shown": "女方是否怀孕或流产过？"
+          },
+          {
+            "expected": "彩礼是给女方本人还是给她父母的",
+            "verdict": "hit",
+            "shown": "十八万八彩礼和三金是给女方的，还是给了女方父母？由谁经手、怎么支付的？"
+          },
+          {
+            "expected": "彩礼有没有用在你们俩一起过日子上",
+            "verdict": "lawyer-first",
+            "shown": null
+          }
+        ],
+        "statutes": [
+          {
+            "expected": "《中华人民共和国民法典》第一千零四十二条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定》第三条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定》第四条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定》第六条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第五条",
+            "retrieved": true,
+            "cited": true
+          }
+        ]
+      },
+      "screen": {
+        "summary": {
+          "gist": "未领结婚证但办了酒席并共同生活五个多月后女方回娘家，连麦者询问十八万八彩礼和三金能要回多少、该告谁。",
+          "caseType": "婚姻家事",
+          "regionLabel": "河南省周口市",
+          "facts": [
+            "双方未领结婚证，只办了酒席，办酒席时间为去年腊月十八（阳历一月份）。",
+            "办完酒席后女方在男方家住了五个多月，期间女方曾出去打工两个月，五月份回来，八月份回娘家。",
+            "双方没有孩子，女方没有怀过孕。",
+            "彩礼共十八万八，其中十万现金由男方父亲在订婚当天送到女方家交给女方母亲，另外八万八转账到女方本人银行卡，转账备注好像写的是彩礼。",
+            "订婚时间为前年十一月份。",
+            "现金十万没有收条，在场人有媒人和男方舅舅，钱是男方父亲从信用社取的，取款单子应该还在。",
+            "三金为金项链、金耳环、金戒指，花了两万出头，发票在男方母亲处，女方离开时把三金都带走了。",
+            "女方陪嫁了一辆十来万的车（登记在女方名下，女方回娘家时开走）以及被子、电视机（电视还在男方家），男方估计车是女方家拿彩礼钱买的。",
+            "男方家办酒席花了好几万。",
+            "女方家表示彩礼不退，理由是人都跟你过了。",
+            "当地风俗是结婚必须给三金，不给三金不让娶。"
+          ]
+        },
+        "followUps": [
+          "双方是否已经办理结婚登记？",
+          "婚后双方是否实际共同生活，共同生活了多长时间？",
+          "给付彩礼后，连麦者家庭是否因此生活困难？",
+          "双方办酒席后是否共同生活过，共同生活了多长时间？",
+          "彩礼十八万八和三金是如何给付的，有无转账记录、证人或其他证据？",
+          "女方是否怀孕或流产过？",
+          "双方办酒席后是否实际共同生活，共同生活了多长时间？",
+          "十八万八彩礼和三金是给女方的，还是给了女方父母？由谁经手、怎么支付的？",
+          "彩礼给付是否有证据，比如转账记录、媒人或证人？",
+          "这十八万八和购买三金的钱当时是怎么给的，是现金转账还是媒人经手，有没有留存证据？",
+          "三金大约值多少钱，是自己购买后送的女方，还是直接给钱让女方自己买的？",
+          "女方有没有说过退婚或者返还部分彩礼，双方之前有没有就退彩礼的事情协商过？",
+          "这十八万八和办酒席的花销有没有转账记录、收条、媒人或在场证人？",
+          "三金现在在谁手上，价值大概多少？",
+          "女方回娘家后是否明确表示不再共同生活，双方有没有协商或调解的记录？",
+          "这18.8万彩礼之外，三金和其他礼物大概值多少钱？是否也要求返还？",
+          "女方回娘家后，是否明确表示不同意结婚或不同意共同生活？",
+          "彩礼给付后，女方是否有将部分款项用于双方共同生活开支？",
+          "三金的价值是多少？是单独购买给付的，还是包含在十八万八之内？",
+          "双方共同生活期间，彩礼款项是否有用于共同生活开销？女方是否有将彩礼带回或用于双方共同支出？",
+          "女方回娘家后，双方或双方家庭是否有就彩礼返还进行过协商？有无书面协议、聊天记录或录音？",
+          "三金大概价值多少钱？是否有购买发票或付款记录？",
+          "八万八转账的具体时间是什么时候？和订婚是同一天吗？",
+          "女方回娘家后，双方或媒人有没有就彩礼退还进行过协商？有没有聊天记录或录音？",
+          "8.8万元转账的备注具体写的是什么？有没有聊天记录或转账凭证能证明这笔钱是彩礼？",
+          "女方陪嫁的车、被子、电视机等财物，双方有没有列过清单或留下凭证？",
+          "办酒席和同居期间，彩礼钱有没有用于共同生活开支？比如租房、日常消费等，大概花了多少？",
+          "八万八转账的备注是否确为彩礼，能否提供转账记录截图？",
+          "女方陪嫁车辆购买时间、付款方式及付款人是谁，是否有购车发票或付款记录？",
+          "三金购买发票或付款凭证是否还在，能否提供？",
+          "八万八千元转账的备注是否确为“彩礼”，能否提供转账记录截图？",
+          "女方陪嫁的车辆购买时间、付款方式及资金来源是否有证据（如转账记录、证人）？",
+          "三金目前是否在女方处，男方是否有购买发票或付款凭证？",
+          "八万八转账的具体时间是什么时候，和订婚是同一天吗？",
+          "女方陪嫁的车是什么时候买的，购买时间是在订婚之后吗？",
+          "双方同居期间的生活开销主要由谁承担，彩礼钱有没有用于共同生活？",
+          "八万八转账记录的备注具体写的是什么？能否提供转账凭证？",
+          "女方陪嫁的车购买时间、付款方式是什么？是否有证据证明是用彩礼钱购买的？",
+          "三金的购买发票或凭证是否还在？能否提供？",
+          "八万八转账的备注是否确实写了“彩礼”，能否提供转账记录截图？",
+          "女方陪嫁的车是什么时候买的，购车款来源是否有证据（如女方家银行流水）？",
+          "现金十万交付时，媒人和舅舅是否愿意出庭作证？",
+          "八万八千元转账的备注内容具体是什么，能否提供转账记录截图？",
+          "女方陪嫁车辆的购买时间、付款方式及付款人是谁，是否能证明是用彩礼款购买？",
+          "三金的购买发票或付款凭证是否还能找到，能否证明购买金额？",
+          "八万八的转账记录和备注内容能否调取出来，显示的是“彩礼”还是其他用途？",
+          "三金的发票或购买凭证是否还能找到，购买时间是否在订婚前后？",
+          "女方陪嫁的车购买时间、付款方式（是否用彩礼现金或转账）以及登记情况，是否有证据能证明资金来源？",
+          "八万八的转账记录能否调出，备注是否确实写了“彩礼”？",
+          "女方陪嫁的车购买时间、付款方式及资金来源，是否有证据证明是用彩礼钱购买的？",
+          "媒人和舅舅是否愿意出庭作证，能否证明十万现金交付给女方母亲？"
+        ],
+        "statutes": [
+          "最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定 第六条（现行有效）",
+          "最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一） 第五条（现行有效）",
+          "最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定 第五条（现行有效）",
+          "最高人民法院关于适用《中华人民共和国婚姻法》若干问题的解释（二）的补充规定 第十条（已废止/失效）",
+          "最高人民法院关于适用《中华人民共和国婚姻法》若干问题的解释（二） 第十条（已废止/失效）",
+          "最高人民法院关于适用《中华人民共和国婚姻法》若干问题的解释（二） 第十条（已废止/失效）"
+        ],
+        "conclusion": {
+          "text": "结论：没领证，十八万八和三金可以主张返还，但不是全退，法院会按比例判退一部分；谈不拢就起诉，把女方和她妈一起列为被告，你和你爸一起当原告。\n\n案情分析：你们只办酒席没领证，按《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第五条第一项，未办结婚登记，彩礼应当支持返还。但你们共同生活了五个多月，按《最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定》第六条，法院要综合彩礼实际使用、嫁妆情况、共同生活及孕育情况、双方过错和当地习俗定比例，所以不会全退。你们没孩子、共同生活时间不长，退的比例对你们有利；但女方陪嫁的车（登记在她名下）如果查明是拿彩礼买的，会从应退数额里抵扣，电视等陪嫁也会一并考虑。十八万八里十万现金交给她妈、八万八转她本人，三金按当地风俗属于彩礼一并算，所以女方和她妈可一起告。酒席钱是你家自己花销，不算彩礼，要不回来。能退多少取决于车是否用彩礼购买、嫁妆折价和当地法院掌握的比例，直播里定不了具体数。",
+          "interrupted": false,
+          "citations": [
+            {
+              "cited": "《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第五条",
+              "check": "verified"
+            },
+            {
+              "cited": "《最高人民法院关于审理涉彩礼纠纷案件适用法律若干问题的规定》第六条",
+              "check": "verified"
+            }
+          ]
+        }
+      },
+      "errors": [
+        "大模型后端超时：15 秒没有返回",
+        "大模型后端超时：15 秒没有返回",
+        "政府网站搜索出错：fetch failed",
+        "政府网站搜索出错：fetch failed",
+        "政府网站搜索出错：fetch failed；大模型后端超时：15 秒没有返回",
+        "政府网站搜索出错：fetch failed",
+        "15 秒没有返回",
+        "大模型后端出错：fetch failed",
+        "政府网站搜索超时：15 秒没有返回"
+      ]
+    },
+    {
+      "name": "婚姻-离婚孩子跟谁",
+      "situations": [
+        "口语化",
+        "信息不全"
+      ],
+      "rounds": [
+        {
+          "id": 1,
+          "summaryMs": 2700,
+          "statutesMs": 4889,
+          "conclusionStartMs": 7744,
+          "conclusionDoneMs": 9570
+        },
+        {
+          "id": 2,
+          "summaryMs": 2841,
+          "statutesMs": 5044,
+          "conclusionStartMs": 6727,
+          "conclusionDoneMs": 8581
+        },
+        {
+          "id": 3,
+          "summaryMs": 4294,
+          "statutesMs": 7150,
+          "conclusionStartMs": 8003,
+          "conclusionDoneMs": 10322
+        },
+        {
+          "id": 4,
+          "summaryMs": 5909,
+          "statutesMs": 8251,
+          "conclusionStartMs": 9907,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 5,
+          "summaryMs": 2233,
+          "statutesMs": 5138,
+          "conclusionStartMs": 6121,
+          "conclusionDoneMs": 8842
+        },
+        {
+          "id": 6,
+          "summaryMs": 4630,
+          "statutesMs": 7726,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 7,
+          "summaryMs": 7451,
+          "statutesMs": 9577,
+          "conclusionStartMs": 10961,
+          "conclusionDoneMs": 14864
+        },
+        {
+          "id": 8,
+          "summaryMs": 6052,
+          "statutesMs": 8376,
+          "conclusionStartMs": 8795,
+          "conclusionDoneMs": 14564
+        },
+        {
+          "id": 9,
+          "summaryMs": 4096,
+          "statutesMs": 6316,
+          "conclusionStartMs": 6998,
+          "conclusionDoneMs": 12217
+        },
+        {
+          "id": 10,
+          "summaryMs": 2942,
+          "statutesMs": 5090,
+          "conclusionStartMs": 5635,
+          "conclusionDoneMs": 7291
+        },
+        {
+          "id": 11,
+          "summaryMs": 3901,
+          "statutesMs": 6032,
+          "conclusionStartMs": 6806,
+          "conclusionDoneMs": 9177
+        },
+        {
+          "id": 12,
+          "summaryMs": 2511,
+          "statutesMs": 4601,
+          "conclusionStartMs": 5409,
+          "conclusionDoneMs": 7593
+        },
+        {
+          "id": 13,
+          "summaryMs": 2883,
+          "statutesMs": 5000,
+          "conclusionStartMs": 5521,
+          "conclusionDoneMs": 7327
+        },
+        {
+          "id": 14,
+          "summaryMs": 3315,
+          "statutesMs": 5866,
+          "conclusionStartMs": 6609,
+          "conclusionDoneMs": 8474
+        },
+        {
+          "id": 15,
+          "summaryMs": 3242,
+          "statutesMs": 5356,
+          "conclusionStartMs": 5837,
+          "conclusionDoneMs": 8121
+        },
+        {
+          "id": 16,
+          "summaryMs": 3349,
+          "statutesMs": 5588,
+          "conclusionStartMs": 5914,
+          "conclusionDoneMs": 8730
+        },
+        {
+          "id": 17,
+          "summaryMs": 2978,
+          "statutesMs": 5221,
+          "conclusionStartMs": 5926,
+          "conclusionDoneMs": 7922
+        },
+        {
+          "id": 18,
+          "summaryMs": 3880,
+          "statutesMs": 6148,
+          "conclusionStartMs": 6996,
+          "conclusionDoneMs": 8631
+        },
+        {
+          "id": 19,
+          "summaryMs": 3565,
+          "statutesMs": 5790,
+          "conclusionStartMs": 6312,
+          "conclusionDoneMs": 8301
+        },
+        {
+          "id": 20,
+          "summaryMs": 3229,
+          "statutesMs": 5550,
+          "conclusionStartMs": 6238,
+          "conclusionDoneMs": 8053
+        },
+        {
+          "id": 21,
+          "summaryMs": 3701,
+          "statutesMs": 5867,
+          "conclusionStartMs": 7004,
+          "conclusionDoneMs": 8931
+        },
+        {
+          "id": 22,
+          "summaryMs": 3614,
+          "statutesMs": 5758,
+          "conclusionStartMs": 6602,
+          "conclusionDoneMs": 8768
+        },
+        {
+          "id": 23,
+          "summaryMs": 4009,
+          "statutesMs": 6346,
+          "conclusionStartMs": 6924,
+          "conclusionDoneMs": 8947
+        },
+        {
+          "id": 24,
+          "summaryMs": 3920,
+          "statutesMs": 6137,
+          "conclusionStartMs": 6755,
+          "conclusionDoneMs": 8662
+        },
+        {
+          "id": 25,
+          "summaryMs": 3852,
+          "statutesMs": 6036,
+          "conclusionStartMs": 6822,
+          "conclusionDoneMs": 8974
+        },
+        {
+          "id": 26,
+          "summaryMs": 3718,
+          "statutesMs": 5952,
+          "conclusionStartMs": 6780,
+          "conclusionDoneMs": 8910
+        },
+        {
+          "id": 27,
+          "summaryMs": 3595,
+          "statutesMs": 5762,
+          "conclusionStartMs": 6471,
+          "conclusionDoneMs": 8176
+        },
+        {
+          "id": 28,
+          "summaryMs": 3304,
+          "statutesMs": 5513,
+          "conclusionStartMs": 6296,
+          "conclusionDoneMs": 8625
+        },
+        {
+          "id": 29,
+          "summaryMs": 3754,
+          "statutesMs": 6023,
+          "conclusionStartMs": 7035,
+          "conclusionDoneMs": 9189
+        },
+        {
+          "id": 30,
+          "summaryMs": 4678,
+          "statutesMs": 7085,
+          "conclusionStartMs": 7989,
+          "conclusionDoneMs": 10025
+        },
+        {
+          "id": 31,
+          "summaryMs": 3345,
+          "statutesMs": 5783,
+          "conclusionStartMs": 6694,
+          "conclusionDoneMs": 8631
+        },
+        {
+          "id": 32,
+          "summaryMs": 3575,
+          "statutesMs": 5827,
+          "conclusionStartMs": 6987,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 33,
+          "summaryMs": 4193,
+          "statutesMs": 6516,
+          "conclusionStartMs": 7151,
+          "conclusionDoneMs": 10561
+        },
+        {
+          "id": 34,
+          "summaryMs": 4253,
+          "statutesMs": 6508,
+          "conclusionStartMs": 6987,
+          "conclusionDoneMs": 9027
+        },
+        {
+          "id": 35,
+          "summaryMs": 3830,
+          "statutesMs": 6174,
+          "conclusionStartMs": 7067,
+          "conclusionDoneMs": 11209
+        },
+        {
+          "id": 36,
+          "summaryMs": 4218,
+          "statutesMs": 6675,
+          "conclusionStartMs": 7208,
+          "conclusionDoneMs": 9574
+        }
+      ],
+      "citations": {
+        "total": 51,
+        "verified": 51,
+        "notInForce": 0,
+        "unverified": 0,
+        "unverifiedCited": [],
+        "interrupted": 0
+      },
+      "expected": {
+        "caseTypes": {
+          "expected": [
+            "婚姻家事"
+          ],
+          "shown": [
+            "其他",
+            "婚姻家事"
+          ],
+          "hit": true
+        },
+        "region": {
+          "expected": "四川省成都市",
+          "shown": "四川省成都市",
+          "hit": true
+        },
+        "followUps": [
+          {
+            "expected": "孩子现在几岁",
+            "verdict": "hit",
+            "shown": "孩子多大了，现在跟谁生活，双方对孩子抚养权和抚养费有什么意见？"
+          },
+          {
+            "expected": "平时主要是谁在带孩子",
+            "verdict": "lawyer-first",
+            "shown": "孩子父亲目前是否有稳定工作和收入？平时是否参与照顾孩子？"
+          },
+          {
+            "expected": "对方同不同意离婚",
+            "verdict": "hit",
+            "shown": "你和对方是否已经登记结婚？婚姻关系存续多久了？"
+          },
+          {
+            "expected": "对方一个月收入多少",
+            "verdict": "hit",
+            "shown": "你目前月收入大概多少，工作稳定性如何（是否长期合同、有无社保）？"
+          }
+        ],
+        "statutes": [
+          {
+            "expected": "《中华人民共和国民法典》第一千零七十九条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零八十四条",
+            "retrieved": true,
+            "cited": true
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零八十五条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国民法典》第一千零八十六条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第四十六条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第四十九条",
+            "retrieved": false,
+            "cited": false
+          }
+        ]
+      },
+      "screen": {
+        "summary": {
+          "gist": "连麦者想离婚，最关心能否争取到女儿的抚养权以及对方不给抚养费、探望权如何处理。",
+          "caseType": "婚姻家事",
+          "regionLabel": "四川省成都市",
+          "facts": [
+            "连麦者在成都，结婚六七年，有一女儿。",
+            "女儿今年九月刚上一年级，六岁多，过了年七岁。",
+            "孩子从出生起主要由连麦者照顾，晚上跟她睡，接送也是她，老师只认识她，班级群也是她在。",
+            "连麦者上班时，有时由孩子奶奶帮忙接一下；奶奶住郫都那边，周末偶尔过来，曾因连麦者外出培训让孩子在奶奶家住约两个月。",
+            "连麦者丈夫下班就玩手机打游戏，不管家里，连孩子穿几码鞋都不知道，没开过家长会。",
+            "房租水电、孩子学费基本由连麦者出，丈夫不往家里拿钱。",
+            "连麦者提过多次离婚，丈夫说法反复，目前未明确同意离婚。",
+            "两人仍住一起但分房睡约半年。",
+            "房子是租的，没有房产。",
+            "连麦者在超市上班，工作不是很稳定，收入不高。",
+            "丈夫在物流公司上班，月收入连麦者不清楚，估计五六千，工资应该银行卡发，但不知道哪张卡。",
+            "连麦者有给孩子交学费的转账记录，都是她手机付的。",
+            "丈夫母亲曾说孩子是他们家的，必须留下，连麦者要走可以但孩子不准带走。"
+          ]
+        },
+        "followUps": [
+          "您在哪个城市？",
+          "请问您今天想咨询什么法律问题？",
+          "能否简单说一下事情的经过和目前的纠纷情况？",
+          "你和对方是否已经登记结婚？婚姻关系存续多久了？",
+          "对方是否同意离婚？双方有没有协商过？",
+          "双方是否领取了结婚证？",
+          "有没有子女？子女年龄和抚养情况如何？",
+          "双方是否已经分居？分居多久了？",
+          "双方对离婚、孩子抚养和财产分割是否已经谈过，有没有协商过协议离婚？",
+          "双方是否办理过结婚登记，现在是否已实际分居？",
+          "孩子多大了，现在跟谁生活，双方对孩子抚养权和抚养费有什么意见？",
+          "双方名下有哪些房产、存款、车辆等财产，是否存在共同债务？",
+          "女儿现在多大？目前跟谁一起生活、主要由谁照顾？",
+          "你和丈夫有没有共同财产（比如房子、车、存款）或共同债务？",
+          "丈夫对离婚是什么态度，同意离吗？双方有没有就孩子抚养谈过？",
+          "女儿现在多大了？一直主要由谁在照顾、和谁一起生活？",
+          "你和丈夫各自的工作和收入情况怎么样？有没有稳定的住所？",
+          "丈夫是否同意离婚？双方有没有就财产分割进行过协商？",
+          "女儿现在多大了？一直主要由谁照顾、跟谁生活？",
+          "你和丈夫有没有共同财产、共同债务，比如房子、存款、贷款？",
+          "丈夫是否同意离婚？他对孩子抚养权和财产分割是什么态度？",
+          "双方是否都同意离婚，还是男方不同意离婚？",
+          "孩子目前实际由谁在照顾、和谁共同生活？",
+          "双方各自的收入情况和抚养条件如何，男方是否主张抚养权？",
+          "孩子父亲目前是否有稳定工作和收入？平时是否参与照顾孩子？",
+          "你们婚后有哪些共同财产（如房产、存款、车辆）和共同债务？",
+          "男方是否有稳定工作和收入，是否愿意抚养孩子？",
+          "孩子现在实际随谁居住生活，如果离婚后连麦者能否保证接送和照顾？",
+          "两人是否有共同财产、共同债务，如房子、存款、贷款？",
+          "孩子现在实际跟谁一起生活、主要由谁照顾？",
+          "男方是否愿意离婚？他对孩子抚养权是什么态度？",
+          "双方有没有共同财产、债务，或者婚前婚后财产约定？",
+          "孩子现在实际跟谁一起生活？如果离婚，你希望孩子由你直接抚养吗？",
+          "男方是否有稳定工作和收入？他是否明确表示要争取孩子的抚养权？",
+          "你们有哪些夫妻共同财产（如房产、存款、车辆）和债务？",
+          "孩子从出生到现在，男方有没有单独照顾过孩子（比如几天几周）？",
+          "你们夫妻的住房情况如何？是租房还是自有房？孩子目前的居住环境稳定吗？",
+          "男方目前的工作和收入情况你了解吗？他有没有不良嗜好（如酗酒、赌博）或家暴行为？",
+          "男方是否明确同意离婚？如果不同意，连麦者是否坚持诉讼离婚？",
+          "双方是否有共同财产（如房产、存款、车辆）或共同债务需要分割？",
+          "连麦者是否有证据证明自己长期照顾孩子、男方未尽抚养义务（如照片、聊天记录、证人等）？",
+          "女儿是否已满两周岁？具体出生日期是什么时候？",
+          "连麦者的工作不稳定具体指什么？是收入不稳定、工作时间不固定，还是可能面临失业？",
+          "男方是否有固定工作和收入？他是否愿意支付抚养费？",
+          "女儿是否已满八周岁？如果已满，她本人愿意跟谁生活？",
+          "丈夫的收入和工作情况如何？他是否有时间照顾孩子？",
+          "双方是否有婚前或婚内财产约定？主要共同财产有哪些？",
+          "孩子自出生以来是否一直主要由你直接照顾，男方是否长期不参与日常抚养？",
+          "你目前的收入、工作时间是否相对稳定，能否保障孩子日常接送和照顾？",
+          "男方是否有赌博、酗酒、家暴等不利于孩子成长的情形？",
+          "女儿已经满六周岁、刚上一年级，她自己有没有表达过愿意跟爸爸还是妈妈生活？",
+          "你丈夫目前的收入和经济状况如何，他有没有固定工作？",
+          "你们分居半年是分房睡还是分屋住，日常还有没有共同生活？",
+          "女儿现在实际主要由谁照顾，男方母亲每周帮忙接送几次？",
+          "你目前月收入大概多少，工作稳定性如何（是否长期合同、有无社保）？",
+          "你们分房睡、感情不和的开始时间，以及男方不管家、不拿钱的情况有没有聊天记录、转账记录等证据？",
+          "你目前固定收入大概多少？能否举证证明你承担了孩子的主要抚养支出？",
+          "关于男方长期不管家、不拿钱回家，你手头有哪些证据（如转账记录、聊天记录、证人等）？",
+          "男方是否有稳定收入、有无不良嗜好或不利于抚养孩子的情形？",
+          "孩子上小学后实际由谁接送、辅导作业、跟班主任沟通，能否提供相关证据？",
+          "连麦者是否有长期不管家、不付生活费的证据（如转账记录、聊天记录、证人）？",
+          "孩子父亲目前的收入和工作情况如何，是否有稳定住所和抚养意愿？",
+          "连麦者是否有证据证明自己长期照顾孩子，如接送记录、家长群聊天记录、学费支付凭证等？",
+          "连麦者是否有证据证明男方长期不承担家庭开支、不管家，如转账记录、聊天记录等？",
+          "你培训的那两个月期间，孩子主要是婆婆在带，你当时是完全没法照顾孩子，还是平时也有回来照看？",
+          "你有没有能证明孩子长期主要由你照顾的证据，比如接送记录、家长群聊天、老师证言、日常开销凭证？",
+          "男方除了打游戏、不出钱，有没有其他影响孩子成长的情况，比如酗酒、暴力、有不良记录？",
+          "你目前有哪些能证明平时主要由你照顾孩子的证据，比如接送记录、家长群聊天、就医记录、照片视频、邻居或老师证言？",
+          "你和男方分房睡、感情不和的证据有哪些，比如聊天记录、录音、证人？",
+          "男方目前的工作和收入情况如何，是否固定？",
+          "丈夫是否有赌博、酗酒、家暴等不利于孩子成长的恶习或行为？",
+          "连麦者的父母或其他家人能否帮忙照顾孩子？",
+          "双方对离婚本身、孩子抚养权和抚养费的具体意见分别是什么？",
+          "孩子爸爸目前具体从事什么工作、有没有固定收入来源？",
+          "你们现在住的出租房，租赁合同是谁签的、租金由谁支付？",
+          "除了学费转账，你还有没有其他能证明日常照顾孩子的记录，比如接送打卡、看病缴费、老师沟通记录？",
+          "你和你老公分居半年是分房睡还是分开居住？",
+          "你有没有保存男方长期不管家、不承担家庭开销的证据（如聊天记录、转账记录）？",
+          "孩子平时上学接送、看病、报班等主要由谁负责，有没有相关记录？",
+          "你手头有没有能证明孩子日常由你照顾的证据，比如班级群聊天记录、接送记录、学费转账截图、看病缴费记录？",
+          "男方除了打游戏、不拿钱回家，有没有其他导致感情破裂的情形，比如家暴、出轨、赌博？",
+          "你们分居半年是分房睡还是分开居住？有没有书面或聊天记录能证明感情不和分居？",
+          "你从什么时候开始主要独自照顾孩子、男方很少参与？有没有分居或对方不尽家庭义务的具体时间起点？",
+          "除了学费转账，你还有哪些能证明日常照顾孩子的证据，比如班级群聊天、接送记录、看病病历和缴费记录？",
+          "男方在物流公司的全称是什么？你是否知道他工资卡的开户行或卡号线索？",
+          "丈夫是否有赌博、家暴、与他人同居等可以证明感情破裂的情形，连麦者手里有没有相关证据？",
+          "连麦者能否说清丈夫所在物流公司的全称？",
+          "连麦者的月收入大概多少，能否保障孩子基本生活？",
+          "孩子从出生到现在，除了你培训那两个月，有没有长时间离开你、由男方或男方父母单独照顾的情况？",
+          "男方有没有赌博、酗酒、家暴等不利于孩子成长的行为或不良嗜好？",
+          "你目前是否有稳定的住所？离婚后孩子打算住在哪里、由谁协助接送上下学？",
+          "丈夫是否有家暴、赌博、出轨等可以证明感情破裂的具体事实？",
+          "女儿本人更愿意跟谁生活，是否表达过意愿？",
+          "丈夫对离婚的真实态度是什么，是否明确表示不同意？",
+          "孩子出生后至今，除了你培训那两个月，有没有连续超过一个月由丈夫或奶奶主要照顾的情况？",
+          "你手头有哪些能证明日常由你照顾孩子的证据，比如班级群聊天记录、接送记录、学费转账截图、病历等？",
+          "丈夫是否存在喝酒后照顾孩子或曾经带走孩子不送回的具体情况？",
+          "丈夫是否有家暴、赌博、酗酒等不利于孩子成长的行为或恶习？",
+          "连麦者是否有固定住所和稳定的收入来源来保障孩子的基本生活？",
+          "丈夫是否明确表示不同意离婚，或者只是口头威胁？",
+          "你们分居半年是分房间睡还是分开居住？有没有书面分居协议或其他能证明分居的材料？",
+          "孩子现在实际住在哪里、由谁日常照顾，奶奶接送频率大概多高？",
+          "你手上有哪些能证明你长期照顾孩子的证据，比如班级群聊天、接送记录、学费转账、看病病历？"
+        ],
+        "statutes": [],
+        "conclusion": {
+          "text": "结论：他不同意离婚，你只能起诉；孩子一直由你在带，抚养权判给你的可能性较大；抚养费按他月收入百分之二十到三十主张，他不给可申请强制执行；探望不能自行拦阻。\n案情分析：孩子六岁多刚上一年级，从出生主要由你照顾，接送、家长会、班级群都是你，这对争取抚养权有利；奶奶临时接一下、住过两个月属临时照顾，不影响主要照顾人认定，但需用学费转账、班级群聊天、接送和就医记录证明。你在超市上班收入不高不是决定性因素，能保障基本生活即可。离婚可收集他不管家、不拿钱、你独自带娃的证据，因他住一起但分房半年、态度反复，协议离不成，应向法院起诉，第一次可能不判离，判决后分居满一年再起诉应当判离。抚养费按他收入百分之二十到三十，估算月五六千约一千到一千八，可申请法院查他工资卡，判后不给可申请强制执行。他有探望权，你有权要求方式时间协商或由法院判，只有对孩子不利才可申请中止，不能自己拦。本次未查到权威法规依据，以上为初步判断。",
+          "interrupted": false,
+          "citations": []
+        }
+      },
+      "errors": [
+        "大模型后端出错：fetch failed"
+      ]
+    }
+  ]
+}
