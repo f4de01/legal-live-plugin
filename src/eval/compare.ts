@@ -1,18 +1,33 @@
 /**
  * 两次评测结果并排比较：读两份结果文件的记分表，整套和每段剧本各一张表，指标一行一项，后一次比前一次的变化另起一列。
- * 只读记分表（见 ScoreRow）和列名用的几项，结果文件的其余字段改了格式也比得了。
+ * 两次的剧本相同时只读记分表（见 ScoreRow）和列名用的几项，结果文件的其余字段改了格式也比得了。
+ * 剧本不同时（如只重跑了几段）只比两边都有的剧本，整套一节读逐段结果（scenarios）按这几段在两边各自重算。
  */
 import { isRecord } from '../json.ts';
-import type { RunFile, ScoreRow, ScoreSection } from './run.ts';
+import type { ScenarioResult } from './measure.ts';
+import { buildRunFile, isScenarioResult, SUITE_TITLE, type RunFile, type ScoreRow, type ScoreSection } from './run.ts';
 
 /** 结果文件里并排比较要用的部分。 */
-type ComparedRun = Pick<RunFile, 'label' | 'commit' | 'startedAt' | 'scorecard'>;
+type ComparedRun = Pick<RunFile, 'label' | 'commit' | 'startedAt' | 'scorecard'> & { scenarios: ScenarioResult[] };
 
 export function compareRuns(before: unknown, after: unknown): string {
-  const older = readRun(before, '前一份');
-  const newer = readRun(after, '后一份');
-  const titles = [...new Set([...older.scorecard, ...newer.scorecard].map((s) => s.title))];
+  let older = readRun(before, '前一份');
+  let newer = readRun(after, '后一份');
   const lines = [`# 评测对比：${columnName(older)} → ${columnName(newer)}`, ''];
+  const olderNames = scenarioNames(older);
+  const newerNames = scenarioNames(newer);
+  const common = olderNames.filter((name) => newerNames.includes(name));
+  const onlyOlder = olderNames.filter((name) => !newerNames.includes(name));
+  const onlyNewer = newerNames.filter((name) => !olderNames.includes(name));
+  if (onlyOlder.length > 0 || onlyNewer.length > 0) {
+    lines.push(`只比两次都有的 ${common.length} 段剧本：${common.join('、') || '无'}；${SUITE_TITLE}按这几段在两边各自重算。`, '');
+    if (onlyOlder.length > 0) lines.push(`- 只有前一次有：${onlyOlder.join('、')}`);
+    if (onlyNewer.length > 0) lines.push(`- 只有后一次有：${onlyNewer.join('、')}`);
+    lines.push('');
+    older = restrictTo(older, common, '前一份');
+    newer = restrictTo(newer, common, '后一份');
+  }
+  const titles = [...new Set([...older.scorecard, ...newer.scorecard].map((s) => s.title))];
   for (const title of titles) {
     const olderRows = older.scorecard.find((s) => s.title === title)?.rows ?? [];
     const newerRows = newer.scorecard.find((s) => s.title === title)?.rows ?? [];
@@ -26,6 +41,21 @@ export function compareRuns(before: unknown, after: unknown): string {
     lines.push('');
   }
   return lines.join('\n');
+}
+
+function scenarioNames(run: ComparedRun): string[] {
+  return run.scorecard.map((s) => s.title).filter((title) => title !== SUITE_TITLE);
+}
+
+/** 只留下给定的剧本，整套一节用这几段的逐段结果重算：拿几段的合计去比全部的合计，变化说明不了什么。 */
+function restrictTo(run: ComparedRun, names: readonly string[], what: string): ComparedRun {
+  const scenarios = names.map((name) => {
+    const found = run.scenarios.find((s) => s.name === name);
+    if (!found) throw new Error(`${what}文件缺剧本「${name}」的逐段结果（scenarios），按共同剧本重算不了${SUITE_TITLE}`);
+    return found;
+  });
+  const suite = buildRunFile(run, scenarios).scorecard.filter((s) => s.title === SUITE_TITLE);
+  return { ...run, scenarios, scorecard: [...suite, ...run.scorecard.filter((s) => names.includes(s.title))] };
 }
 
 /** 后端加代码版本和开始的日期时刻：只改了提示词时后端一样，靠后两项分清。 */
@@ -62,7 +92,8 @@ function readRun(value: unknown, what: string): ComparedRun {
     return [{ title: section.title, rows: section.rows.flatMap(readRow) }];
   });
   const text = (field: unknown) => (typeof field === 'string' ? field : '');
-  return { label: value.label, commit: text(value.commit), startedAt: text(value.startedAt), scorecard };
+  const scenarios = Array.isArray(value.scenarios) ? value.scenarios.filter(isScenarioResult) : [];
+  return { label: value.label, commit: text(value.commit), startedAt: text(value.startedAt), scorecard, scenarios };
 }
 
 function readRow(row: unknown): ScoreRow[] {

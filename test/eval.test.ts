@@ -278,15 +278,43 @@ describe('评测：两次结果并排比较', () => {
 
   it('整套和每段剧本的指标一行一项，两次的值并排，后一次比前一次的变化另起一列', () => {
     const before = saved('deepseek-flash', [scenario('甲', [2_000, 3_000, 4_000], 0)]);
-    const after = saved('deepseek-pro', [scenario('甲', [3_000, 4_000, 5_000], 2), scenario('丙', [1_000], 0)]);
+    const after = saved('deepseek-pro', [scenario('甲', [3_000, 4_000, 5_000], 2)]);
 
     const table = compareRuns(before, after);
 
     expect(table).toContain('| 问题总结和追问耗时中位（秒） | 3.0 | 4.0 | +1.0 |');
     expect(table).toContain('| 未核实的引用（处） | 0 | 2 | +2 |');
     expect(table).toContain('| 追问命中 | 1/2 | 1/2 | 0 |');
-    // 只在后一次里有的剧本，前一次那列空着
-    expect(table).toMatch(/## 丙[\s\S]*\| 问题总结和追问耗时中位（秒） \| — \| 1\.0 \| — \|/);
+  });
+
+  it('两次的剧本相同时，输出和逐表照搬记分表一样，不加开头说明', () => {
+    const before = saved('a', [scenario('甲', [2_000], 0), scenario('乙', [4_000], 1)]);
+    const after = saved('b', [scenario('甲', [3_000], 2), scenario('乙', [5_000], 0)]);
+
+    const table = compareRuns(before, after);
+
+    expect(table).not.toContain('只比');
+    expect(table.match(/^## /gm)).toHaveLength(3);
+    expect(table).toMatch(/## 整套[\s\S]*\| 未核实的引用（处） \| 1 \| 2 \| \+1 \|/);
+  });
+
+  it('两次的剧本不同时只比共同的剧本：整套按共同的剧本在两边重算，只有一边有的在开头列名字、不出表', () => {
+    // 前一次跑了甲乙丁，后一次只重跑了甲乙，又新加了丙
+    const before = saved('a', [scenario('甲', [2_000], 0), scenario('乙', [4_000], 1), scenario('丁', [9_000], 5)]);
+    const after = saved('b', [scenario('甲', [3_000], 2), scenario('乙', [5_000], 0), scenario('丙', [1_000], 0)]);
+
+    const table = compareRuns(before, after);
+
+    expect(table).toContain('只比两次都有的 2 段剧本：甲、乙');
+    expect(table).toContain('只有前一次有：丁');
+    expect(table).toContain('只有后一次有：丙');
+    expect(table.match(/^## /gm)).toHaveLength(3);
+    expect(table).not.toMatch(/^## (丙|丁)/m);
+    // 整套只算甲乙：前一次未核实 0+1，不是 0+1+5；耗时中位是 2.0 和 4.0 里的 2.0
+    expect(table).toMatch(/## 整套[\s\S]*\| 未核实的引用（处） \| 1 \| 2 \| \+1 \|/);
+    expect(table).toMatch(/## 整套[\s\S]*\| 法条引用（处，按版计） \| 3 \| 4 \| \+1 \|/);
+    expect(table).toMatch(/## 整套[\s\S]*\| 问题总结和追问耗时最长（秒） \| 4\.0 \| 5\.0 \| \+1\.0 \|/);
+    expect(table).toMatch(/## 整套[\s\S]*\| 地域命中 \| 1\/2 \| 1\/2 \| 0 \|/);
   });
 
   it('后端一样（如只改了提示词）时，列名靠代码版本分清前后', () => {
@@ -303,6 +331,13 @@ describe('评测：两次结果并排比较', () => {
     };
 
     expect(compareRuns(saved('a', [fewer]), saved('b', [more]))).toContain('| 追问命中 | 1/2 | 2/3 | — |');
+  });
+
+  it('剧本不同而结果文件里缺逐段结果时报错，不拿全部的合计去比', () => {
+    const full = buildRunFile({ label: 'a', startedAt: '2026-11-29T08:00:00.000Z', commit: 'abc1234' }, [scenario('甲', [2_000], 0), scenario('丁', [9_000], 5)]);
+    const before = { ...full, scenarios: undefined };
+
+    expect(() => compareRuns(before, saved('b', [scenario('甲', [3_000], 2)]))).toThrow('前一份文件缺剧本「甲」的逐段结果');
   });
 
   it('不是评测结果的文件报错，不出一张空表', () => {
