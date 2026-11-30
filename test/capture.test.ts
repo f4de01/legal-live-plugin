@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startCapture, type Capture } from '../src/capture/capture.ts';
-import type { Speaker } from '../src/pipeline/types.ts';
+import type { Indicator, Speaker } from '../src/pipeline/types.ts';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-capture.mjs', import.meta.url));
 
@@ -30,6 +30,8 @@ function run(runs: Action[][], { command = process.execPath, restartDelayMs = 50
   const script = join(dir, 'script.json');
   writeFileSync(script, JSON.stringify(runs));
   const audio: { speaker: Speaker; samples: number[]; sampleRate: number }[] = [];
+  /** 每次报的指示；statuses 是同一串的简写：正常记 null，提醒和出错记原因。 */
+  const indicators: Indicator[] = [];
   const statuses: (string | null)[] = [];
   const capture = startCapture({
     command,
@@ -39,12 +41,13 @@ function run(runs: Action[][], { command = process.execPath, restartDelayMs = 50
     onAudio(speaker, samples, sampleRate) {
       audio.push({ speaker, samples: [...samples], sampleRate });
     },
-    onStatus(problem) {
-      statuses.push(problem);
+    onStatus(indicator) {
+      indicators.push(indicator);
+      statuses.push(indicator.level === 'ok' ? null : indicator.reason);
     },
   });
   captures.push(capture);
-  return { audio, statuses, capture };
+  return { audio, indicators, statuses, capture };
 }
 
 async function until(check: () => boolean, ms = 5000) {
@@ -114,6 +117,44 @@ describe('采集：状态指示', () => {
     ]]);
     await until(() => statuses.at(-1) === null);
     expect(statuses.some((s) => s?.includes('直播伴侣退出了'))).toBe(true);
+  });
+
+  it('旧格式的状态帧（没有级别，只有 ok）照 ok 理解：false 是出错', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: false, message: '找不到直播伴侣进程' } },
+    ]]);
+    await until(() => indicators.at(-1)?.level === 'error' && !JSON.stringify(indicators.at(-1)).includes('启动'));
+    expect(indicators.at(-1)).toEqual({ level: 'error', reason: '连麦者一路：找不到直播伴侣进程' });
+  });
+
+  it('一路报提醒级时指示是提醒，写明哪一路和原因；这一路恢复后变回正常', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'lawyer', ok: true, level: 'ok', message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: false, level: 'warning', message: '连续 60 秒没有一点声音' } },
+      { wait: 50 },
+      { status: { channel: 'caller', ok: true, level: 'ok', message: '在采 直播伴侣.exe' } },
+    ]]);
+    await until(() => indicators.at(-1)?.level === 'ok');
+    expect(indicators).toContainEqual({ level: 'warning', reason: '连麦者一路：连续 60 秒没有一点声音' });
+  });
+
+  it('一路提醒、另一路出错时，指示是出错，两路的原因都写上', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'caller', ok: false, level: 'warning', message: '连续 60 秒没有一点声音' } },
+      { status: { channel: 'lawyer', ok: false, level: 'error', message: '麦克风断开了' } },
+    ]]);
+    await until(() => indicators.at(-1)?.level === 'error' && JSON.stringify(indicators.at(-1)).includes('麦克风'));
+    expect(indicators.at(-1)).toEqual({ level: 'error', reason: '连麦者一路：连续 60 秒没有一点声音；律师一路：麦克风断开了' });
+  });
+
+  it('级别认不出的状态帧照 ok 理解', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'lawyer', ok: true, message: '在采麦克风' } },
+      { status: { channel: 'caller', ok: false, level: 'panic', message: '直播伴侣退出了' } },
+    ]]);
+    await until(() => JSON.stringify(indicators.at(-1)).includes('直播伴侣退出了'));
+    expect(indicators.at(-1)?.level).toBe('error');
   });
 });
 

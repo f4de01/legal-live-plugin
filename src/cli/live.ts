@@ -15,7 +15,7 @@ import { createRecognizer } from '../asr/recognizer.ts';
 import { startCapture } from '../capture/capture.ts';
 import { loadConfig } from '../config.ts';
 import type { Speaker } from '../pipeline/types.ts';
-import { startSession, statusIndicator } from './session.ts';
+import { errorOrOk, startSession, statusIndicator } from './session.ts';
 
 const { values } = parseArgs({
   options: {
@@ -43,7 +43,8 @@ const open = !values['no-open'];
 const session = await startSession({ port: values.port, open });
 const { pipeline, elapsed } = session;
 
-const reportRecognition = statusIndicator(session, 'recognition', '识别');
+const recognitionIndicator = statusIndicator(session, 'recognition', '识别');
+const reportRecognition = (problem: string | null) => recognitionIndicator(errorOrOk(problem));
 reportRecognition(null);
 const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
   连麦者: recognizer.channel('连麦者', { onSegment: (segment) => pipeline.ingest(segment), onFinalized: reportRecognition }),

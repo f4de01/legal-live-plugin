@@ -97,8 +97,10 @@ pipeline.ingest({ id: '连麦者-1', speaker: '连麦者', atMs: 3_000, text: '�
 // 律师正在说的一句：临时片段，还没定稿
 pipeline.ingest({ id: '律师-2', speaker: '律师', atMs: 9_000, text: '有没有签书面的劳动', final: false });
 await pipeline.idle();
-// 出错时的检索指示：替身都不出错，这一条手写，只为看样式
-events.push({ type: 'status', at: 0, stage: 'search', ok: false, reason: '政府网站搜索超时：15 秒没有返回' });
+// 三个指示各一种级别：替身都不出错，这几条手写，只为看样式
+events.push({ type: 'status', at: 0, stage: 'capture', level: 'warning', reason: '连麦者一路：连续 60 秒没有一点声音。没在连麦可以不管；连麦中出现这条，检查出声进程是否还是主程序的直接子进程' });
+events.push({ type: 'status', at: 0, stage: 'recognition', level: 'ok' });
+events.push({ type: 'status', at: 0, stage: 'search', level: 'error', reason: '政府网站搜索超时：15 秒没有返回' });
 
 const screenFile = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
 const page = screenFile('index.html');

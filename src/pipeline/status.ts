@@ -31,8 +31,8 @@ export function createSearchStatus(clock: Clock, emit: (event: ScreenEvent) => v
     if (reason === shown) return;
     shown = reason;
     emit(reason === null
-      ? { type: 'status', at: clock.now(), stage: 'search', ok: true }
-      : { type: 'status', at: clock.now(), stage: 'search', ok: false, reason });
+      ? { type: 'status', at: clock.now(), stage: 'search', level: 'ok' }
+      : { type: 'status', at: clock.now(), stage: 'search', level: 'error', reason });
   }
 
   return {

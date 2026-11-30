@@ -154,14 +154,14 @@ function renderTranscript(event) {
 const indicators = { capture: byId('status-capture'), recognition: byId('status-recognition'), search: byId('status-search') };
 
 /**
- * 状态指示变色、写原因；副屏上别的内容一概不动。
+ * 状态指示按级别（正常、提醒、出错）变样式、写原因；副屏上别的内容一概不动。
  * @param {EventOf<'status'>} event
  */
 function renderStatus(event) {
   const indicator = indicators[event.stage];
-  indicator.className = `indicator ${event.ok ? 'ok' : 'error'}`;
+  indicator.className = `indicator ${event.level}`;
   const state = indicator.querySelector('.state');
-  if (state) state.textContent = event.ok ? '正常' : event.reason;
+  if (state) state.textContent = event.level === 'ok' ? '正常' : event.reason;
 }
 
 /**

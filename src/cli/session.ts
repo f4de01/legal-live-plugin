@@ -9,7 +9,7 @@ import { createGovSearch } from '../gov/create.ts';
 import { createLawSearch } from '../law/create.ts';
 import { createLlmBackend } from '../llm/create.ts';
 import { createPipeline, type Pipeline } from '../pipeline/pipeline.ts';
-import type { Stage } from '../pipeline/types.ts';
+import type { Indicator, Stage } from '../pipeline/types.ts';
 import { startScreenServer, type ScreenServer } from '../screen/server.ts';
 import { createRecordStore } from '../record/store.ts';
 
@@ -75,7 +75,7 @@ export async function startSession({ port, open }: { port: string | undefined; o
         console.log(`[${elapsed()}s] 副屏更新法规原文：${lines.length ? lines.join('；') : '未查到权威依据'}`);
       }
       if (event.type === 'status') {
-        console.log(`[${elapsed()}s] 检索指示：${event.ok ? '恢复正常' : event.reason}`);
+        console.log(`[${elapsed()}s] 检索指示：${event.level === 'ok' ? '恢复正常' : event.reason}`);
       }
       if (event.type === 'conclusion' && event.done) {
         const label = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' };
@@ -123,20 +123,26 @@ export async function endSession(session: Session, { open, what }: { open: boole
 }
 
 /**
- * 一个状态指示（采集、识别）：报 null 是正常，否则是原因；只在变化时发给副屏，出错时打印出来。
+ * 一个状态指示（采集、识别）：只在变化时发给副屏并打印；出错打到标准错误，正常和提醒打普通日志。
  * 检索指示由核心管线自己报。
  */
-export function statusIndicator(session: Session, stage: Exclude<Stage, 'search'>, label: string): (problem: string | null) => void {
-  let shown: string | null | undefined;
-  return (problem) => {
-    if (problem === shown) return;
-    shown = problem;
-    session.screen.publish(problem === null
-      ? { type: 'status', at: Date.now(), stage, ok: true }
-      : { type: 'status', at: Date.now(), stage, ok: false, reason: problem });
-    if (problem === null) console.log(`[${session.elapsed()}s] ${label}指示：正常`);
-    else console.error(`[${session.elapsed()}s] ${label}指示：${problem}`);
+export function statusIndicator(session: Session, stage: Exclude<Stage, 'search'>, label: string): (indicator: Indicator) => void {
+  let shown: string | undefined;
+  return (indicator) => {
+    const key = JSON.stringify(indicator);
+    if (key === shown) return;
+    shown = key;
+    session.screen.publish({ type: 'status', at: Date.now(), stage, ...indicator });
+    const prefix = `[${session.elapsed()}s] ${label}指示：`;
+    if (indicator.level === 'ok') console.log(`${prefix}正常`);
+    else if (indicator.level === 'warning') console.log(`${prefix}提醒：${indicator.reason}`);
+    else console.error(`${prefix}${indicator.reason}`);
   };
+}
+
+/** 只分正常和出错的来源（如识别）报的「null 或原因」换成指示。 */
+export function errorOrOk(problem: string | null): Indicator {
+  return problem === null ? { level: 'ok' } : { level: 'error', reason: problem };
 }
 
 /** 按字（不按 UTF-16 码元）截到 max 个，超出的加省略号。 */

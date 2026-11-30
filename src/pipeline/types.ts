@@ -44,11 +44,15 @@ export type ScreenEvent =
   /** 律师切到下一位：副屏清空，等新的一位说话。 */
   | { type: 'next-caller'; at: number }
   /**
-   * 状态指示变了：恢复正常，或出了错（reason 写明哪个外部依赖出了什么错，供律师念给工程师听）。
-   * 只在变化时发；不清屏、不挡内容，切到下一位也不重置，不写进文字记录。
+   * 状态指示变了：见 Indicator。只在变化时发；不清屏、不挡内容，切到下一位也不重置，不写进文字记录。
    */
-  | { type: 'status'; at: number; stage: Stage; ok: true }
-  | { type: 'status'; at: number; stage: Stage; ok: false; reason: string };
+  | ({ type: 'status'; at: number; stage: Stage } & Indicator);
+
+/**
+ * 一个状态指示现在的样子：正常；提醒（不算故障、只可能有问题，律师自己判断要不要叫工程师，如连麦者一路长时间没声音）；
+ * 或出错（reason 写明哪个依赖出了什么错，供律师念给工程师听）。目前只有采集指示会报提醒。
+ */
+export type Indicator = { level: 'ok' } | { level: 'warning' | 'error'; reason: string };
 
 /**
  * 副屏顶部三个状态指示对应的环节：采集（两路声音）、识别（语音转文字）、检索（转写之后的一切外部依赖：大模型后端、法律检索、政府网站搜索）。

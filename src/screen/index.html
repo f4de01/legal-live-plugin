@@ -66,6 +66,9 @@
   .indicator::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #555; align-self: center; }
   .indicator.ok { color: #9fd3a8; }
   .indicator.ok::before { background: #3d9b4f; }
+  /* 提醒：不算故障，只换字色、点成暗黄，底色不变，明显弱于出错 */
+  .indicator.warning { color: #c8b47a; }
+  .indicator.warning::before { background: #a88a2e; }
   .indicator.error { background: #3a1616; color: #ff8a80; }
   .indicator.error::before { background: #d9534f; }
 </style>
