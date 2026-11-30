@@ -1,6 +1,7 @@
 /**
  * 新测试在旧代码上跑：把当前的测试文件放到基准版本（默认 main）的代码上跑一遍，
- * 列出这次新加、却在旧代码上也通过的测试。它们挡得住回归，但证明不了这次新加的行为。审查时用。
+ * 列出这次新加、却在旧代码上也通过的测试。它们挡得住回归，但证明不了这次新加的行为。
+ * 名字里（含所在的 describe）带「（回归保护）」的算有意为之，其余的有一条就退出码 1：工单分支合进 main 前的把关。
  *
  *   npm run tests:on-base [-- <基准，默认 main>]
  */
@@ -10,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isRecord } from '../src/json.ts';
 
+const REGRESSION_GUARD = '（回归保护）';
 const base = process.argv[2] ?? 'main';
 const root = resolve('.');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -47,10 +49,17 @@ try {
     .filter((r) => !baseNames.has(r.name))
     .map((r) => ({ name: r.name, status: statusOnBase.get(r.name) ?? 'not-run' }));
   const passing = fresh.filter((r) => r.status === 'passed');
+  const guards = passing.filter((r) => r.name.includes(REGRESSION_GUARD));
+  const unexplained = passing.filter((r) => !r.name.includes(REGRESSION_GUARD));
   console.log(`基准：${base}（${mergeBase.slice(0, 7)}）。这次新加的测试 ${fresh.length} 条，在旧代码上变红 ${fresh.length - passing.length} 条。`);
-  if (passing.length) {
-    console.log('在旧代码上也通过的新测试：');
-    for (const r of passing) console.log(`  - ${r.name}`);
+  if (guards.length) {
+    console.log(`标了${REGRESSION_GUARD}的 ${guards.length} 条：`);
+    for (const r of guards) console.log(`  - ${r.name}`);
+  }
+  if (unexplained.length) {
+    console.log(`在旧代码上也通过、没标${REGRESSION_GUARD}的新测试（测试太弱就改断言，改动前就成立就在名字里标上，见 CODING_STANDARDS.md「新测试要证明新行为」）：`);
+    for (const r of unexplained) console.log(`  - ${r.name}`);
+    process.exitCode = 1;
   }
 } finally {
   git('worktree', 'remove', '--force', worktree);
