@@ -25,8 +25,8 @@ const POTENCY_LEVELS = ['宪法', '法律', '司法解释', '行政法规', '地
  */
 export function createFaRuiLawSearch(options: FaRuiOptions): LawSearch {
   return {
-    async search(request: LawSearchRequest) {
-      return parseLawResult(await postLawSearch(options, lawSearchBody(request)));
+    async search(request: LawSearchRequest, signal?: AbortSignal) {
+      return parseLawResult(await postLawSearch(options, lawSearchBody(request), signal));
     },
   };
 }
@@ -49,9 +49,11 @@ export function lawSearchBody(request: LawSearchRequest): Record<string, unknown
 export async function postLawSearch(
   { apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: FaRuiOptions,
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const response = await fetch(new URL(PATH, endpoint), {
     method: 'POST',
+    signal,
     headers: {
       Authorization: apiKey,
       'Content-Type': 'application/json',

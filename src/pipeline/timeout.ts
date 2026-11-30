@@ -23,31 +23,60 @@ export class TimeoutError extends Error {
   }
 }
 
-/** 等 work 最多 ms 毫秒；超时之后它再出错也不会变成没人接的 rejection。 */
-function within<T>(work: Promise<T>, ms: number): Promise<T> {
+function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/** 一次外部请求的取消范围：调用方给的 signal 触发、或包装层自己（超时、不再要了）触发 controller，都取消这次请求。 */
+interface Scope {
+  controller: AbortController;
+  signal: AbortSignal;
+}
+
+function scope(given: AbortSignal | undefined): Scope {
+  const controller = new AbortController();
+  return { controller, signal: given ? AbortSignal.any([given, controller.signal]) : controller.signal };
+}
+
+/**
+ * 等 work 最多 ms 毫秒：超时就取消这次请求，按 TimeoutError 出错；请求被取消时不再等它，按取消的原因出错。
+ * 不再等之后它再出错也不会变成没人接的 rejection。
+ */
+function within<T>(work: Promise<T>, ms: number, { controller, signal }: Scope): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new TimeoutError(ms)), ms);
+    const timer = setTimeout(() => controller.abort(new TimeoutError(ms)), ms);
+    const settle = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      settle();
+      reject(asError(signal.reason));
+    };
     work.then(
       (value) => {
-        clearTimeout(timer);
+        settle();
         resolve(value);
       },
       (error: unknown) => {
-        clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
+        settle();
+        reject(asError(error));
       },
     );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 
 export function timedLlm(llm: LlmBackend, ms: number): LlmBackend {
   return {
-    async *stream(request) {
-      const chunks = llm.stream(request)[Symbol.asyncIterator]();
+    async *stream(request, given) {
+      const cancel = scope(given);
+      const chunks = llm.stream(request, cancel.signal)[Symbol.asyncIterator]();
       let finished = false;
       try {
         for (;;) {
-          const next = await within(chunks.next(), ms);
+          const next = await within(chunks.next(), ms, cancel);
           if (next.done) {
             finished = true;
             return;
@@ -55,17 +84,30 @@ export function timedLlm(llm: LlmBackend, ms: number): LlmBackend {
           yield next.value;
         }
       } finally {
-        // 不再要时告诉后端可以收尾；不等它，它可能正卡着。卡着的那次请求停不下来，只是不再有人等它的结果
-        if (!finished) chunks.return?.().catch(() => {});
+        // 超时、出错或消费方不再读时，取消这次请求并告诉后端可以收尾；不等它，它可能正卡着
+        if (!finished) {
+          cancel.controller.abort();
+          chunks.return?.().catch(() => {});
+        }
       }
     },
   };
 }
 
 export function timedLaw(law: LawSearch, ms: number): LawSearch {
-  return { search: async (request) => within(law.search(request), ms) };
+  return {
+    async search(request, given) {
+      const cancel = scope(given);
+      return within(law.search(request, cancel.signal), ms, cancel);
+    },
+  };
 }
 
 export function timedGov(gov: GovSearch, ms: number): GovSearch {
-  return { search: async (request) => within(gov.search(request), ms) };
+  return {
+    async search(request, given) {
+      const cancel = scope(given);
+      return within(gov.search(request, cancel.signal), ms, cancel);
+    },
+  };
 }

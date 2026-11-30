@@ -21,8 +21,8 @@ const COUNT = 5;
  */
 export function createDeepSeekGovSearch(options: DeepSeekSearchOptions): GovSearch {
   return {
-    async search(request: GovSearchRequest) {
-      const raw = await postSearch(options, searchQuery(request, options.domains), COUNT);
+    async search(request: GovSearchRequest, signal?: AbortSignal) {
+      const raw = await postSearch(options, searchQuery(request, options.domains), COUNT, signal);
       return parsePages(raw, options.domains);
     },
   };
@@ -33,9 +33,11 @@ export async function postSearch(
   { apiKey, baseUrl = 'https://api.deepseek.com' }: Pick<DeepSeekSearchOptions, 'apiKey' | 'baseUrl'>,
   query: string,
   count: number,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/tools/search`, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ query, count }),
   });

@@ -29,10 +29,10 @@ export async function startSession({ port, open }: { port: string | undefined; o
   let lawCalls = 0;
   // 打印每次法规检索的检索词，方便对照查到的法条；积分按次扣，结束时报总次数
   const loggedLaw: typeof law = {
-    search(request) {
+    search(request, signal) {
       lawCalls += 1;
       console.log(`[${elapsed()}s] 法规检索（第 ${lawCalls} 次）：${request.query}`);
-      return law.search(request);
+      return law.search(request, signal);
     },
   };
   const gov = createGovSearch(config);

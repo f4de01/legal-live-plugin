@@ -62,10 +62,10 @@ let lawCalls = 0;
 /** 检索额度用完时记下那次的错误：手上这一段不再喂转写片段，也不记结果。 */
 const stopped: { quota: QuotaExhaustedError | null } = { quota: null };
 const countedLaw: typeof law = {
-  async search(request) {
+  async search(request, signal) {
     lawCalls += 1;
     try {
-      return await law.search(request);
+      return await law.search(request, signal);
     } catch (error) {
       if (error instanceof QuotaExhaustedError) stopped.quota ??= error;
       throw error;
