@@ -6,8 +6,8 @@
  *
  * 每条一行：✓ 查到且现行有效；⚠ 查到但检索结果标明已失效或已修订；✗ 有返回但没有这条（附返回的前几条：多半是名称或条号写错）；
  * ？ 重试一次仍返回 0 条（法睿那次没给结果，或没收录这部法规；隔一会儿单独重跑这段剧本再看）。
- * 有 ✗ 时退出码为 1。对上与否用管线核对引用的同一套规则（src/pipeline/conclude.ts 的 checkCitations）；
- * 只写了名称、没写条号的地方规定，名称对上任意一条就算查到。
+ * 有 ✗ 时退出码为 1。对上与否和评测用同一套规则（src/script/expectations.ts 的 checkExpectedStatute）：
+ * 写了条号的走管线核对引用的 checkCitations；只写了名称、没写条号的地方规定，整部名称对上任意一条就算查到。
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,8 +15,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { lawSearchBody, parseLawResult, postLawSearch } from '../src/law/farui.ts';
 import type { Statute } from '../src/law/search.ts';
-import { checkCitations } from '../src/pipeline/conclude.ts';
-import { parseExpectations, type ExpectedStatute } from '../src/script/expectations.ts';
+import { checkExpectedStatute, parseExpectations, type ExpectedStatute } from '../src/script/expectations.ts';
 
 const DIR = 'scenarios';
 /**
@@ -59,18 +58,11 @@ async function verify(expected: ExpectedStatute): Promise<{ verdict: Verdict; de
     .slice(0, 3)
     .map((s) => `${s.lawName}${s.article}`)
     .join('；');
-  if (!expected.article) {
-    const hit = statutes.find((s) => s.lawName.includes(expected.lawName) || expected.lawName.includes(s.lawName));
-    if (!hit) return { verdict: 'missing', detail: `返回：${returned || '无'}` };
-    return hit.inForce ? { verdict: 'ok', detail: hit.lawName } : { verdict: 'not-in-force', detail: `${hit.lawName}（${hit.validity}）` };
-  }
-  // 不加外层书名号：名称里套着《》的（如婚姻家庭编解释），带外层书名号时 checkCitations 认不出这处引用
-  const [citation] = checkCitations(`${expected.lawName}${expected.article}`, statutes);
-  if (!citation || citation.check === 'unverified') return { verdict: 'missing', detail: `返回：${returned || '无'}` };
-  const { statute } = citation;
-  return citation.check === 'verified'
-    ? { verdict: 'ok', detail: `${statute.lawName}${statute.article}` }
-    : { verdict: 'not-in-force', detail: `${statute.lawName}${statute.article}（${statute.validity}）` };
+  const result = checkExpectedStatute(expected, statutes);
+  if (result.verdict === 'missing') return { verdict: 'missing', detail: `返回：${returned || '无'}` };
+  const { statute } = result;
+  const found = expected.article ? `${statute.lawName}${statute.article}` : statute.lawName;
+  return result.verdict === 'ok' ? { verdict: 'ok', detail: found } : { verdict: 'not-in-force', detail: `${found}（${statute.validity}）` };
 }
 
 const results: { file: string; expected: ExpectedStatute; verdict: Verdict; detail: string }[] = [];

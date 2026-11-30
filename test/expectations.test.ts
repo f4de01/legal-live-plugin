@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseExpectations } from '../src/script/expectations.ts';
+import type { Statute } from '../src/law/search.ts';
+import { checkExpectedStatute, parseExpectations } from '../src/script/expectations.ts';
 
 const header = `# 劳动争议：口头辞退
 # 情况：口语化；信息不全
@@ -77,5 +78,39 @@ describe('剧本预期', () => {
   it('情况只能用约定的几种', () => {
     const text = header.replace('情况：口语化；信息不全', '情况：口语化；很难');
     expect(() => parseExpectations(text, 'a.txt')).toThrow(/很难/);
+  });
+});
+
+function statute(lawName: string, article = '第一条', inForce = true): Statute {
+  return { lawName, article, text: '', validity: inForce ? '现行有效' : '已废止/失效', inForce, level: '' };
+}
+
+describe('核对预期法规查没查到', () => {
+  it('只写名称的地方办法，检索只返回国家条例时算没查到', () => {
+    const expected = { lawName: '江苏省实施《工伤保险条例》办法', article: '' };
+    expect(checkExpectedStatute(expected, [statute('工伤保险条例')]).verdict).toBe('missing');
+  });
+
+  it('只写名称的《劳动合同法》，检索只返回实施条例时算没查到', () => {
+    const expected = { lawName: '劳动合同法', article: '' };
+    expect(checkExpectedStatute(expected, [statute('中华人民共和国劳动合同法实施条例')]).verdict).toBe('missing');
+  });
+
+  it('只写名称时不计「中华人民共和国」前缀和版本后缀，查到即返回那条', () => {
+    const expected = { lawName: '劳动合同法', article: '' };
+    const hit = statute('中华人民共和国劳动合同法（2012年修正）');
+    expect(checkExpectedStatute(expected, [statute('工伤保险条例'), hit])).toEqual({ verdict: 'ok', statute: hit });
+  });
+
+  it('只写名称、查到的那部已失效时如实标出', () => {
+    const expected = { lawName: '上海市工伤保险实施办法', article: '' };
+    expect(checkExpectedStatute(expected, [statute('上海市工伤保险实施办法', '第一条', false)]).verdict).toBe('not-in-force');
+  });
+
+  it('写了条号的，名称和条号都对上才算查到', () => {
+    const expected = { lawName: '中华人民共和国劳动合同法', article: '第八十七条' };
+    const hit = statute('中华人民共和国劳动合同法', '第八十七条');
+    expect(checkExpectedStatute(expected, [statute('中华人民共和国劳动合同法', '第四十七条')]).verdict).toBe('missing');
+    expect(checkExpectedStatute(expected, [hit])).toEqual({ verdict: 'ok', statute: hit });
   });
 });

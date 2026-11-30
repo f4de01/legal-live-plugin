@@ -1,6 +1,8 @@
 /**
  * 剧本预期：评测拿系统的输出和它对照。写在剧本头部的注释行里，回放时和其他注释一样忽略。格式见 scenarios/README.md。
  */
+import type { Statute } from '../law/search.ts';
+import { checkCitations, sameLawName } from '../pipeline/conclude.ts';
 
 /** 剧本里会出现的真实连麦情况，一段剧本标一种或几种。 */
 export const SITUATIONS = ['口语化', '信息不全', '改口', '跑题', '多个问题', '地方性规定', '未说所在地'] as const;
@@ -72,4 +74,24 @@ export function parseExpectations(text: string, source = '剧本'): ScriptExpect
     followUps: items('预期追问'),
     statutes,
   };
+}
+
+/**
+ * 一条预期法规在检索结果里查没查到，按评测对照的同一套规则：写了条号的走 checkCitations，
+ * 只写名称的按 sameLawName 整名对照（不计「中华人民共和国」前缀、书名号、空白和版本后缀）。
+ * 查到的返回对上的那条检索结果。
+ */
+export function checkExpectedStatute(
+  expected: ExpectedStatute,
+  statutes: readonly Statute[],
+): { verdict: 'missing' } | { verdict: 'ok' | 'not-in-force'; statute: Statute } {
+  if (!expected.article) {
+    const hit = statutes.find((s) => sameLawName(s.lawName, expected.lawName));
+    if (!hit) return { verdict: 'missing' };
+    return { verdict: hit.inForce ? 'ok' : 'not-in-force', statute: hit };
+  }
+  // 不加外层书名号：名称里套着《》的（如婚姻家庭编解释），带外层书名号时 checkCitations 认不出这处引用
+  const [citation] = checkCitations(`${expected.lawName}${expected.article}`, statutes);
+  if (!citation || citation.check === 'unverified') return { verdict: 'missing' };
+  return { verdict: citation.check === 'verified' ? 'ok' : 'not-in-force', statute: citation.statute };
 }
