@@ -1030,6 +1030,92 @@ describe('核心管线：结论与引用核对', () => {
   });
 });
 
+describe('核心管线：名称里套着法规名的引用核对', () => {
+  /** 法睿返回的名称里，套着的法规名用《》。 */
+  const 婚姻家庭编解释第七十八条: Statute = {
+    lawName: '最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）',
+    article: '第七十八条',
+    text: '夫妻一方未经另一方同意出售夫妻共同所有的房屋，第三人善意购买、支付合理对价并已办理不动产登记，另一方主张追回该房屋的，人民法院不予支持。',
+    validity: '现行有效',
+    inForce: true,
+    level: '司法解释',
+  };
+  const 民法典第一千零八十七条: Statute = {
+    lawName: '中华人民共和国民法典',
+    article: '第一千零八十七条',
+    text: '离婚时，夫妻的共同财产由双方协议处理；协议不成的，由人民法院根据财产的具体情况，按照照顾子女、女方和无过错方权益的原则判决。',
+    validity: '现行有效',
+    inForce: true,
+    level: '法律',
+  };
+  const 写法 = [
+    ['外层《》内层《》', '《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》'],
+    ['外层《》内层〈〉', '《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》'],
+    ['不加外层书名号、内层《》', '最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）'],
+    ['不加外层书名号、内层〈〉', '最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）'],
+  ] as const;
+
+  async function citationsOf(结论: string, found: Statute[]) {
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw(found));
+    pipeline.ingest(said('连麦者', 0, '我们要离婚，房子怎么分。'));
+    await pipeline.idle();
+    const final = conclusions().at(-1);
+    return final?.done && final.citations.map(({ cited, start, check }) => ({ cited, start, check }));
+  }
+
+  it.each(写法)('%s：检索结果里有这条，核对通过，引用从名称开头到条号结尾', async (_, 名称) => {
+    const 结论 = `对方擅自卖房，买方善意的追不回来，依照${名称}第七十八条。`;
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      { cited: `${名称}第七十八条`, start: 结论.indexOf(名称), check: 'verified' },
+    ]);
+  });
+
+  it.each(写法)('%s：检索结果里没有这一条，标为未核实', async (_, 名称) => {
+    const 结论 = `夫妻债务另说，依照${名称}第三十三条。`;
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      { cited: `${名称}第三十三条`, start: 结论.indexOf(名称), check: 'unverified' },
+    ]);
+  });
+
+  it('名称里套着书名号、整部不在检索结果里的法规，带条号引用时标为未核实', async () => {
+    const 名称 = '《最高人民法院办公厅关于印发〈人民法院审理涉未成年人民事案件工作指引〉的通知》';
+    const 结论 = `孩子跟谁要看孩子意愿，依照${名称}第十八条。`;
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      { cited: `${名称}第十八条`, start: 结论.indexOf(名称), check: 'unverified' },
+    ]);
+  });
+
+  it('内层的法规名单独引用时，按那部法规核对，不被外层名称吞掉', async () => {
+    const 结论 =
+      '房子按照顾女方的原则分，依照《中华人民共和国民法典》第一千零八十七条；' +
+      '擅自卖掉的追不回，依照《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第七十八条。';
+    expect(await citationsOf(结论, [民法典第一千零八十七条, 婚姻家庭编解释第七十八条])).toEqual([
+      { cited: '《中华人民共和国民法典》第一千零八十七条', start: 结论.indexOf('《中华'), check: 'verified' },
+      {
+        cited: '《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第七十八条',
+        start: 结论.indexOf('《最高'),
+        check: 'verified',
+      },
+    ]);
+  });
+
+  it('套书名号的法规后接「、第X条」「该法第X条」，按该法规核对', async () => {
+    const 结论 =
+      '依照《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第三十三条、第七十八条；' +
+      '该法第七十八条也写明了。';
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      {
+        cited: '《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第三十三条',
+        start: 结论.indexOf('《最高'),
+        check: 'unverified',
+      },
+      { cited: '第七十八条', start: 结论.indexOf('第七十八条'), check: 'verified' },
+      { cited: '该法第七十八条', start: 结论.indexOf('该法'), check: 'verified' },
+    ]);
+  });
+});
+
 describe('核心管线：一次连麦', () => {
   const 借钱 = {
     gist: '朋友借钱不还',

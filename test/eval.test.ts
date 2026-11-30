@@ -131,6 +131,12 @@ describe('评测：只写了名称的预期法规', () => {
     expect(measureScenario('甲', 查到('劳动合同法（2012年修正）'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(true);
   });
 
+  it('名称里套着的书名号写成〈〉还是《》，算同一部法规', () => {
+    expect(
+      measureScenario('甲', 查到('江苏省实施《工伤保险条例》办法'), 只写名称('江苏省实施〈工伤保险条例〉办法')).expected.statutes[0]?.retrieved,
+    ).toBe(true);
+  });
+
   it('只是名称里含着、或被含着的另一部法规，不算查到', () => {
     expect(measureScenario('甲', 查到('工伤保险条例'), 只写名称('江苏省实施《工伤保险条例》办法')).expected.statutes[0]?.retrieved).toBe(false);
     expect(measureScenario('甲', 查到('中华人民共和国劳动合同法实施条例'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(false);
