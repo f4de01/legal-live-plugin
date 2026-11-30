@@ -31,11 +31,15 @@ export interface CaptureOptions {
   restartDelayMs?: number;
   /** 小工具起不来时告诉工程师怎么办，如怎么编译。 */
   buildHint?: string;
+  /** 律师一路正常、却这么久没有一句定稿转写（见 Capture.heard）时报提醒，多半是默认麦克风选错了（#46）。默认 2 分钟。 */
+  lawyerQuietMs?: number;
 }
 
 export interface Capture {
   /** 停下小工具，不再重启。 */
   stop(): Promise<void>;
+  /** 这一路出了一句定稿转写：律师一路的「长时间没出字」提醒消失，从头计时。 */
+  heard(speaker: Speaker): void;
 }
 
 const KIND_CALLER = 1;
@@ -51,6 +55,7 @@ type Channel = keyof typeof CHANNELS;
 
 export function startCapture(options: CaptureOptions): Capture {
   const restartDelayMs = options.restartDelayMs ?? 2000;
+  const lawyerQuietMs = options.lawyerQuietMs ?? 120_000;
   const log = options.onLog ?? ((line: string) => console.error(line));
   /** 每一路最近一次报的状态，还没报过的是 undefined（算出错：正在启动）。 */
   const channels: Record<Channel, Indicator | undefined> = { caller: undefined, lawyer: undefined };
@@ -61,11 +66,31 @@ export function startCapture(options: CaptureOptions): Capture {
     shown = key;
     options.onStatus(indicator);
   };
+  /**
+   * 律师一路「采得好好的却一直没出字」：小工具只看得出设备在不在、能不能打开，看不出选的是不是律师在用的那支
+   * （如远程桌面装的虚拟麦克风，一直无声却不报错）。按出没出字算，不按音量：底噪不会被认成字。
+   */
+  let lawyerMicrophone = '';
+  let lawyerQuiet = false;
+  let lawyerQuietTimer: NodeJS.Timeout | undefined;
+  const armLawyerQuiet = () => {
+    clearTimeout(lawyerQuietTimer);
+    lawyerQuietTimer = setTimeout(() => {
+      lawyerQuiet = true;
+      reportChannels();
+    }, lawyerQuietMs);
+  };
+  const lawyerQuietReason = () =>
+    `连续 ${duration(lawyerQuietMs)}没出字，在采「${lawyerMicrophone || '默认麦克风'}」：选错了就在系统声音设置的输入里换一支，没在说话可不管`;
+
   /** 两路合起来：有一路出错就是出错，否则有提醒就是提醒；不正常的每一路都写上。 */
   const reportChannels = () => {
     const problems = (['caller', 'lawyer'] as const).flatMap((channel) => {
       const state = channels[channel];
       if (state === undefined) return [{ level: 'error' as const, reason: `${CHANNELS[channel]}一路正在启动` }];
+      if (state.level === 'ok' && channel === 'lawyer' && lawyerQuiet) {
+        return [{ level: 'warning' as const, reason: `${CHANNELS[channel]}一路：${lawyerQuietReason()}` }];
+      }
       if (state.level === 'ok') return [];
       return [{ level: state.level, reason: `${CHANNELS[channel]}一路：${state.reason}` }];
     });
@@ -142,6 +167,16 @@ export function startCapture(options: CaptureOptions): Capture {
           // 不打印：小工具在标准错误里已经说过一遍
           if (!status) continue;
           channels[status.channel] = status.indicator;
+          if (status.channel === 'lawyer') {
+            if (status.indicator.level === 'ok') {
+              lawyerMicrophone = status.message.replace(/^在采麦克风[：:]\s*/, '');
+              if (lawyerQuietTimer === undefined) armLawyerQuiet();
+            } else {
+              clearTimeout(lawyerQuietTimer);
+              lawyerQuietTimer = undefined;
+              lawyerQuiet = false;
+            }
+          }
           reportChannels();
         } else {
           const samples = new Float32Array(body.length >> 1);
@@ -154,9 +189,17 @@ export function startCapture(options: CaptureOptions): Capture {
 
   launch();
   return {
+    heard(speaker) {
+      if (speaker !== CHANNELS.lawyer || lawyerQuietTimer === undefined) return;
+      armLawyerQuiet();
+      if (!lawyerQuiet) return;
+      lawyerQuiet = false;
+      reportChannels();
+    },
     async stop() {
       stopped = true;
       clearTimeout(restartTimer);
+      clearTimeout(lawyerQuietTimer);
       const running = child;
       if (!running || running.exitCode !== null) return;
       await new Promise<void>((resolve) => {
@@ -172,7 +215,7 @@ export function startCapture(options: CaptureOptions): Capture {
  * level 认得出就用 level，不看 ok；没有 level 或 level 认不出的（旧版小工具）照 ok 理解：true 是正常，false 是出错。
  * ok 写成字符串 "true"/"false"（不分大小写、去掉首尾空白）也认。
  */
-function readStatus(body: Buffer): { channel: Channel; indicator: Indicator } | null {
+function readStatus(body: Buffer): { channel: Channel; indicator: Indicator; message: string } | null {
   let value: unknown;
   try {
     value = JSON.parse(body.toString('utf8'));
@@ -184,9 +227,15 @@ function readStatus(body: Buffer): { channel: Channel; indicator: Indicator } | 
   if (!channel) return null;
   const level = readLevel(value.level) ?? readLevelFromOk(value.ok);
   if (!level) return null;
-  if (level === 'ok') return { channel, indicator: { level } };
-  const reason = typeof value.message === 'string' && value.message.trim() ? value.message.trim() : '出错了，小工具没写原因';
-  return { channel, indicator: { level, reason } };
+  const message = typeof value.message === 'string' ? value.message.trim() : '';
+  if (level === 'ok') return { channel, indicator: { level }, message };
+  return { channel, indicator: { level, reason: message || '出错了，小工具没写原因' }, message };
+}
+
+/** 120000 → 「2 分钟」，90000 → 「90 秒」，100 → 「0.1 秒」。 */
+function duration(ms: number): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000} 分钟`;
+  return `${ms / 1000} 秒`;
 }
 
 function readLevel(level: unknown): Indicator['level'] | null {

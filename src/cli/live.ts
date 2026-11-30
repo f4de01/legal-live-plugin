@@ -55,7 +55,11 @@ reportRecognition(null);
 const finals: TranscriptSegment[] = [];
 const liveStartedAt = Date.now();
 const onSegment = (segment: TranscriptSegment) => {
-  if (segment.final) finals.push({ ...segment, atMs: Date.now() - liveStartedAt });
+  if (segment.final) {
+    finals.push({ ...segment, atMs: Date.now() - liveStartedAt });
+    // 律师一路长时间没出字时采集指示报提醒（#46）；capture 在下面创建，出字时早已就绪
+    capture.heard(segment.speaker);
+  }
   pipeline.ingest(segment);
 };
 const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
