@@ -1666,6 +1666,188 @@ describe('核心管线：出错不打断与状态指示', () => {
   });
 });
 
+describe('核心管线：不再有人等的外部请求被取消', () => {
+  /** 永远不返回、也不理会取消信号的替身请求：只有包装层自己能让等它的那一方停下。 */
+  const never = <T,>() => new Promise<T>(() => {});
+  const 很快超时 = { 大模型后端: 30, 法律检索: 30, 政府网站搜索: 30 };
+
+  it('法律检索超时后，那次请求收到的取消信号已触发', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const law: LawSearch = {
+      search(_request, signal) {
+        signals.push(signal);
+        return never();
+      },
+    };
+    const { pipeline } = setup(scriptedLlm(辞退回答), 1_000, law, undefined, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('政府网站搜索超时后，那次请求收到的取消信号已触发', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const gov: GovSearch = {
+      search(_request, signal) {
+        signals.push(signal);
+        return never();
+      },
+    };
+    const { pipeline } = setup(scriptedLlm(辞退回答), 1_000, undefined, gov, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('大模型流卡在等下一块时超时，那次请求收到的取消信号已触发，问题总结按超时处理', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const llm: LlmBackend = {
+      async *stream(_request, signal) {
+        signals.push(signal);
+        yield '{"gist":';
+        await never();
+      },
+    };
+    const { pipeline, events, summaries } = setup(llm, 1_000, undefined, undefined, 很快超时);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(summaries()).toEqual([]);
+    expect(searchStatus(events)).toEqual(['大模型后端超时：0.03 秒没有返回']);
+  });
+
+  it('结论正卡着时更新一轮的法规上屏，旧结论那次请求被取消，不算出错；新一轮的结论照常写完', async () => {
+    const conclusionSignals: (AbortSignal | undefined)[] = [];
+    let firstConclusionStarted!: () => void;
+    const started = new Promise<void>((resolve) => (firstConclusionStarted = resolve));
+    const llm: LlmBackend = {
+      async *stream(request, signal) {
+        if (request.json) {
+          yield 辞退回答;
+          return;
+        }
+        conclusionSignals.push(signal);
+        if (conclusionSignals.length === 1) {
+          firstConclusionStarted();
+          yield '依照';
+          await never();
+        }
+        yield 默认结论;
+      },
+    };
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]);
+    const { pipeline, events, conclusions, errors } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await started;
+    pipeline.ingest(said('连麦者', 3_000, '我在那干了三年，月薪八千。'));
+    await pipeline.idle();
+
+    expect(conclusionSignals.map((s) => s?.aborted)).toEqual([true, false]);
+    expect(conclusions().at(-1)).toMatchObject({ text: 默认结论, done: true });
+    expect(conclusions().some((c) => c.done && c.text === '依照')).toBe(false);
+    expect(errors).toEqual([]);
+    expect(searchStatus(events)).toEqual([]);
+  });
+
+  it('切到下一位后，上一位在途的问题总结、政府网站搜索、结论生成都被取消，不算出错；新一位的请求照常', async () => {
+    /** 每次请求收到的取消信号，按「哪一位的什么请求」记下。 */
+    const signals = new Map<string, AbortSignal | undefined>();
+    let caller = '上一位';
+    let summaries = 0;
+    let conclusions = 0;
+    let inFlight!: () => void;
+    const allInFlight = new Promise<void>((resolve) => (inFlight = resolve));
+    const llm: LlmBackend = {
+      async *stream(request, signal) {
+        if (request.json) {
+          summaries += 1;
+          signals.set(`${caller}问题总结${summaries}`, signal);
+          if (summaries === 2) {
+            inFlight();
+            await never();
+          }
+          yield 辞退回答;
+          return;
+        }
+        conclusions += 1;
+        signals.set(`${caller}结论`, signal);
+        if (conclusions === 1) {
+          yield '依照';
+          await never();
+        }
+        yield 默认结论;
+      },
+    };
+    const gov: GovSearch = {
+      search(_request, signal) {
+        signals.set(`${caller}政府网站搜索`, signal);
+        return caller === '上一位' ? never() : Promise.resolve([苏州工伤认定指南]);
+      },
+    };
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第四十七条]);
+    const { pipeline, events, errors, summaries: shownSummaries, conclusions: shownConclusions, govPages } = setup(llm, 1_000, law, gov);
+
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.ingest(said('连麦者', 3_000, '我在那干了三年，月薪八千。'));
+    await allInFlight;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    pipeline.nextCaller();
+    caller = '新一位';
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    await pipeline.idle();
+
+    // 上一位的第一次问题总结切换前已经做完，它的信号怎样都无妨
+    expect(Object.fromEntries([...signals].map(([what, signal]) => [what, signal?.aborted]))).toMatchObject({
+      上一位结论: true,
+      上一位政府网站搜索: true,
+      上一位问题总结2: true,
+      新一位问题总结3: false,
+      新一位结论: false,
+      新一位政府网站搜索: false,
+    });
+    const afterSwitch = events.findIndex((e) => e.type === 'next-caller');
+    expect(shownSummaries().filter((e) => events.indexOf(e) > afterSwitch)).toHaveLength(1);
+    expect(govPages().filter((e) => events.indexOf(e) > afterSwitch)).toHaveLength(1);
+    expect(shownConclusions().at(-1)).toMatchObject({ text: 默认结论, done: true });
+    expect(errors).toEqual([]);
+    expect(searchStatus(events)).toEqual([]);
+  });
+
+  it('直播结束时还在途的法律检索被取消，不算出错', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    let searching!: () => void;
+    const started = new Promise<void>((resolve) => (searching = resolve));
+    const law: LawSearch = {
+      search(_request, signal) {
+        signals.push(signal);
+        searching();
+        return never();
+      },
+    };
+    const { pipeline, events, errors } = setup(scriptedLlm(辞退回答), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await started;
+    pipeline.close();
+    await pipeline.idle();
+
+    expect(signals.map((s) => s?.aborted)).toEqual([true]);
+    expect(errors).toEqual([]);
+    expect(searchStatus(events)).toEqual([]);
+  });
+});
+
 /** 一次拿在手里、由测试决定何时成功或失败的调用。 */
 function held<T>() {
   let resolve!: (value: T) => void;

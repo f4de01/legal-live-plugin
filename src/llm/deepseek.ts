@@ -10,9 +10,11 @@ export interface DeepSeekOptions {
 /** DeepSeek Chat Completions：关闭思考，流式输出（SSE）。 */
 export function createDeepSeekBackend({ apiKey, model, baseUrl = 'https://api.deepseek.com' }: DeepSeekOptions): LlmBackend {
   return {
-    async *stream(request: LlmRequest) {
+    async *stream(request: LlmRequest, signal?: AbortSignal) {
+      // signal 触发时 fetch 中止，正在读的流也随之出错结束
       const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
         body: JSON.stringify({
           model,

@@ -26,15 +26,19 @@ export interface ConclusionInput {
   statutes: readonly Statute[];
 }
 
-/** 流式生成结论，每来一块吐出到目前为止的全文。 */
-export async function* conclude(llm: LlmBackend, { transcript, summary, statutes }: ConclusionInput): AsyncGenerator<string> {
+/** 流式生成结论，每来一块吐出到目前为止的全文。signal 触发时取消这次请求。 */
+export async function* conclude(
+  llm: LlmBackend,
+  { transcript, summary, statutes }: ConclusionInput,
+  signal?: AbortSignal,
+): AsyncGenerator<string> {
   const user = [
     `【对话转写】\n${renderTranscript(transcript)}`,
     `【问题总结】\n${summary.gist}\n案由：${summary.caseType}\n所在地：${summary.region ? regionName(summary.region) : '未识别，只适用全国性规定'}\n已知事实：${summary.facts.join('；')}`,
     `【法规原文】\n${renderStatutes(statutes)}`,
   ].join('\n\n');
   let text = '';
-  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user, json: false })) {
+  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user, json: false }, signal)) {
     text += chunk;
     yield text;
   }

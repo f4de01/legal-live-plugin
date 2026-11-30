@@ -38,5 +38,6 @@ export class QuotaExhaustedError extends Error {
 }
 
 export interface LawSearch {
-  search(request: LawSearchRequest): Promise<Statute[]>;
+  /** signal 触发时这次请求不再有人等：超时、切到下一位或直播结束。实现应随之中止请求。 */
+  search(request: LawSearchRequest, signal?: AbortSignal): Promise<Statute[]>;
 }

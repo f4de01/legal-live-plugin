@@ -30,13 +30,14 @@ export interface SummaryInput {
   asked: readonly string[];
 }
 
-export async function summarize(llm: LlmBackend, { transcript, asked }: SummaryInput): Promise<SummaryResult> {
+/** signal 触发时取消这次请求。 */
+export async function summarize(llm: LlmBackend, { transcript, asked }: SummaryInput, signal?: AbortSignal): Promise<SummaryResult> {
   const user = [
     `【对话转写】\n${renderTranscript(transcript)}`,
     `【律师已经问过的问题】\n${asked.length ? asked.join('\n') : '（还没有）'}`,
   ].join('\n\n');
   let answer = '';
-  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user, json: true })) {
+  for await (const chunk of llm.stream({ system: SYSTEM_PROMPT, user, json: true }, signal)) {
     answer += chunk;
   }
   return parseSummary(answer);

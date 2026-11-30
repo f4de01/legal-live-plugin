@@ -113,6 +113,9 @@ function startCall(
 ): Call {
   /** 切到下一位之后，这一位晚到的结果不上屏，也不再为它发起检索和结论生成。 */
   let ended = false;
+  /** 这一位所有的外部请求都带着它；切到下一位或直播结束时触发，在途的请求随之取消，不算出错。 */
+  const callScope = new AbortController();
+  const cancelled = callScope.signal;
   const startedAt = clock.now();
   const entries: RecordEntry[] = [];
   /** 上屏，同时记进这一位的记录；临时片段和写到一半的结论只上屏。 */
@@ -129,6 +132,8 @@ function startCall(
   let summaryCount = 0;
   let shownStatutesFor = 0;
   let shownGovFor = 0;
+  /** 副屏上那一轮正在写的结论，更新一轮的法规上屏时取消。 */
+  let writing: AbortController | null = null;
   /** 副屏上现在这一轮，重新查时照它再来一次。 */
   let latest: Round | null = null;
   /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里，检索词跟着每一轮走。 */
@@ -165,9 +170,10 @@ function startCall(
           let result: SummaryResult;
           const llmCall = status.begin('大模型后端');
           try {
-            result = await summarize(llm, { transcript: heard, asked: [...asked] });
+            result = await summarize(llm, { transcript: heard, asked: [...asked] }, cancelled);
             llmCall.ok();
           } catch (error) {
+            if (cancelled.aborted) break;
             llmCall.failed(error);
             throw error;
           }
@@ -202,9 +208,10 @@ function startCall(
     let statutes: Statute[];
     const lawCall = status.begin('法律检索');
     try {
-      statutes = await searchStatutes(law, round.summary, round.searchTerms);
+      statutes = await searchStatutes(law, round.summary, round.searchTerms, cancelled);
       lawCall.ok();
     } catch (error) {
+      if (cancelled.aborted) return;
       lawCall.failed(error);
       onError(error);
       return;
@@ -212,7 +219,10 @@ function startCall(
     if (ended || round.id <= shownStatutesFor) return;
     shownStatutesFor = round.id;
     put({ type: 'statutes', at: clock.now(), statutes }, round);
-    await writeConclusion(round, statutes);
+    // 更新一轮的法规上屏了，旧一轮还在写的结论不再上屏，那次请求也不再要
+    writing?.abort();
+    writing = new AbortController();
+    await writeConclusion(round, statutes, AbortSignal.any([cancelled, writing.signal]));
   }
 
   /** 政府网站搜索和法规检索同时发起，互不等待；结果原样上屏，晚到的旧结果丢掉。 */
@@ -220,9 +230,10 @@ function startCall(
     let pages: GovPage[];
     const govCall = status.begin('政府网站搜索');
     try {
-      pages = await gov.search({ query: round.summary.gist, region: round.summary.region });
+      pages = await gov.search({ query: round.summary.gist, region: round.summary.region }, cancelled);
       govCall.ok();
     } catch (error) {
+      if (cancelled.aborted) return;
       govCall.failed(error);
       onError(error);
       return;
@@ -233,17 +244,19 @@ function startCall(
   }
 
   /** 结论边生成边上屏；更新一轮的法规上屏之后，这一轮的结论不再上屏。 */
-  async function writeConclusion(round: Round, statutes: Statute[]) {
+  async function writeConclusion(round: Round, statutes: Statute[], signal: AbortSignal) {
     const outdated = () => ended || round.id < shownStatutesFor;
     let text = '';
     const llmCall = status.begin('大模型后端');
     try {
-      for await (text of conclude(llm, { ...round, statutes })) {
+      for await (text of conclude(llm, { ...round, statutes }, signal)) {
         if (outdated()) return;
         put({ type: 'conclusion', at: clock.now(), text, done: false }, round);
       }
       llmCall.ok();
     } catch (error) {
+      // 被取消的不算大模型后端出错
+      if (signal.aborted) return;
       llmCall.failed(error);
       onError(error);
       // 已写出的部分留在副屏上，但标明没写完、引用照样核对，不让它看着像还在写、引用没人核过
@@ -275,6 +288,7 @@ function startCall(
     end() {
       if (ended) return null;
       ended = true;
+      callScope.abort();
       if (!transcript.some((segment) => segment.speaker === '连麦者')) return null;
       return { startedAt, endedAt: clock.now(), entries };
     },
