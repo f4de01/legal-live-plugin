@@ -35,7 +35,7 @@ function fixedClock(at: number) {
 }
 
 function said(speaker: TranscriptSegment['speaker'], atMs: number, text: string): TranscriptSegment {
-  return { speaker, atMs, text, final: true };
+  return { id: `${speaker}@${atMs}`, speaker, atMs, text, final: true };
 }
 
 /** 替身检索：不管问什么，都按顺序给出预先写好的结果，并记下收到的请求。 */
@@ -250,7 +250,7 @@ describe('核心管线：问题总结和追问', () => {
 
   it('转写片段原样上屏，临时片段不进总结', async () => {
     const { pipeline, events, summaries } = setup(scriptedLlm(辞退回答), 5_000);
-    const partial: TranscriptSegment = { speaker: '连麦者', atMs: 0, text: '我在公', final: false };
+    const partial: TranscriptSegment = { id: '连麦者@0', speaker: '连麦者', atMs: 0, text: '我在公', final: false };
     const final = said('连麦者', 0, '我在公司干了三年。');
 
     pipeline.ingest(partial);
@@ -453,7 +453,7 @@ describe('核心管线：触发规则与案情状态', () => {
     const { pipeline } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
 
     pipeline.ingest(said('连麦者', 0, '我在公司干了三年，昨天老板口头让我别来了。'));
-    pipeline.ingest({ speaker: '连麦者', atMs: 4_000, text: '我就想问', final: false });
+    pipeline.ingest({ id: '连麦者@4000', speaker: '连麦者', atMs: 4_000, text: '我就想问', final: false });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(law.calls).toBe(1);
@@ -1030,6 +1030,92 @@ describe('核心管线：结论与引用核对', () => {
   });
 });
 
+describe('核心管线：名称里套着法规名的引用核对', () => {
+  /** 法睿返回的名称里，套着的法规名用《》。 */
+  const 婚姻家庭编解释第七十八条: Statute = {
+    lawName: '最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）',
+    article: '第七十八条',
+    text: '夫妻一方未经另一方同意出售夫妻共同所有的房屋，第三人善意购买、支付合理对价并已办理不动产登记，另一方主张追回该房屋的，人民法院不予支持。',
+    validity: '现行有效',
+    inForce: true,
+    level: '司法解释',
+  };
+  const 民法典第一千零八十七条: Statute = {
+    lawName: '中华人民共和国民法典',
+    article: '第一千零八十七条',
+    text: '离婚时，夫妻的共同财产由双方协议处理；协议不成的，由人民法院根据财产的具体情况，按照照顾子女、女方和无过错方权益的原则判决。',
+    validity: '现行有效',
+    inForce: true,
+    level: '法律',
+  };
+  const 写法 = [
+    ['外层《》内层《》', '《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》'],
+    ['外层《》内层〈〉', '《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》'],
+    ['不加外层书名号、内层《》', '最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）'],
+    ['不加外层书名号、内层〈〉', '最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）'],
+  ] as const;
+
+  async function citationsOf(结论: string, found: Statute[]) {
+    const llm = scriptedLlm(辞退回答).concluding(结论);
+    const { pipeline, conclusions } = setup(llm, 1_000, scriptedLaw(found));
+    pipeline.ingest(said('连麦者', 0, '我们要离婚，房子怎么分。'));
+    await pipeline.idle();
+    const final = conclusions().at(-1);
+    return final?.done && final.citations.map(({ cited, start, check }) => ({ cited, start, check }));
+  }
+
+  it.each(写法)('%s：检索结果里有这条，核对通过，引用从名称开头到条号结尾', async (_, 名称) => {
+    const 结论 = `对方擅自卖房，买方善意的追不回来，依照${名称}第七十八条。`;
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      { cited: `${名称}第七十八条`, start: 结论.indexOf(名称), check: 'verified' },
+    ]);
+  });
+
+  it.each(写法)('%s：检索结果里没有这一条，标为未核实', async (_, 名称) => {
+    const 结论 = `夫妻债务另说，依照${名称}第三十三条。`;
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      { cited: `${名称}第三十三条`, start: 结论.indexOf(名称), check: 'unverified' },
+    ]);
+  });
+
+  it('名称里套着书名号、整部不在检索结果里的法规，带条号引用时标为未核实', async () => {
+    const 名称 = '《最高人民法院办公厅关于印发〈人民法院审理涉未成年人民事案件工作指引〉的通知》';
+    const 结论 = `孩子跟谁要看孩子意愿，依照${名称}第十八条。`;
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      { cited: `${名称}第十八条`, start: 结论.indexOf(名称), check: 'unverified' },
+    ]);
+  });
+
+  it('内层的法规名单独引用时，按那部法规核对，不被外层名称吞掉', async () => {
+    const 结论 =
+      '房子按照顾女方的原则分，依照《中华人民共和国民法典》第一千零八十七条；' +
+      '擅自卖掉的追不回，依照《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第七十八条。';
+    expect(await citationsOf(结论, [民法典第一千零八十七条, 婚姻家庭编解释第七十八条])).toEqual([
+      { cited: '《中华人民共和国民法典》第一千零八十七条', start: 结论.indexOf('《中华'), check: 'verified' },
+      {
+        cited: '《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》第七十八条',
+        start: 结论.indexOf('《最高'),
+        check: 'verified',
+      },
+    ]);
+  });
+
+  it('套书名号的法规后接「、第X条」「该法第X条」，按该法规核对', async () => {
+    const 结论 =
+      '依照《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第三十三条、第七十八条；' +
+      '该法第七十八条也写明了。';
+    expect(await citationsOf(结论, [婚姻家庭编解释第七十八条])).toEqual([
+      {
+        cited: '《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》第三十三条',
+        start: 结论.indexOf('《最高'),
+        check: 'unverified',
+      },
+      { cited: '第七十八条', start: 结论.indexOf('第七十八条'), check: 'verified' },
+      { cited: '该法第七十八条', start: 结论.indexOf('该法'), check: 'verified' },
+    ]);
+  });
+});
+
 describe('核心管线：一次连麦', () => {
   const 借钱 = {
     gist: '朋友借钱不还',
@@ -1197,7 +1283,7 @@ describe('核心管线：文字记录', () => {
       scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]),
       scriptedGov([苏州指南]),
     );
-    pipeline.ingest({ speaker: '连麦者', atMs: 0, text: '我在公司', final: false });
+    pipeline.ingest({ id: '连麦者@0', speaker: '连麦者', atMs: 0, text: '我在公司', final: false });
     pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
     await pipeline.idle();
     pipeline.recheck();
@@ -1759,6 +1845,123 @@ describe('核心管线：不再有人等的外部请求被取消', () => {
     expect(signals.map((s) => s?.aborted)).toEqual([true]);
     expect(errors).toEqual([]);
     expect(searchStatus(events)).toEqual([]);
+  });
+});
+
+/** 一次拿在手里、由测试决定何时成功或失败的调用。 */
+function held<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+}
+
+/** 替身检索：第 n 次调用返回 calls[n] 的结果，由测试放行。 */
+function heldLaw(...calls: ReturnType<typeof held<Statute[]>>[]): LawSearch {
+  let n = 0;
+  return { search: () => calls[n++]!.promise };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('核心管线：检索指示以最近发起的调用为准', () => {
+  it('重新查的检索失败后，较早一轮的检索晚到成功，不把失败清掉', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events } = setup(scriptedLlm(辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await tick();
+
+    pipeline.recheck();
+    second.reject(new Error('HTTP 500'));
+    await tick();
+    first.resolve([劳动合同法第四十七条]);
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500']);
+  });
+
+  it('新一轮问题总结时大模型后端失败后，较早一轮的结论晚到写完，不把失败清掉', async () => {
+    const conclusion = held<void>();
+    let concluding!: () => void;
+    const conclusionStarted = new Promise<void>((resolve) => (concluding = resolve));
+    let summaryCalls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (!request.json) {
+          concluding();
+          await conclusion.promise;
+          yield 默认结论;
+          return;
+        }
+        summaryCalls += 1;
+        if (summaryCalls === 2) throw new Error('连接被重置');
+        yield 辞退回答;
+      },
+    };
+    const { pipeline, events } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]));
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await conclusionStarted;
+
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await tick();
+    conclusion.resolve();
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['大模型后端出错：连接被重置']);
+  });
+
+  it('切到下一位后这一位的检索失败，上一位的检索晚到成功，不把失败清掉', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await tick();
+
+    pipeline.nextCaller();
+    pipeline.ingest(said('连麦者', 5_000, '我工伤了，公司不给认定。'));
+    await tick();
+    second.reject(new Error('HTTP 500'));
+    await tick();
+    first.resolve([劳动合同法第四十七条]);
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500']);
+  });
+
+  it('反过来，较新的检索成功后，较早一轮的检索晚到失败，不把指示盖成失败', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events, errors } = setup(scriptedLlm(辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await tick();
+
+    pipeline.recheck();
+    second.resolve([劳动合同法第四十七条]);
+    await tick();
+    first.reject(new Error('HTTP 500'));
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual([]);
+    // 出错本身照常报出去
+    expect(errors).toHaveLength(1);
+  });
+
+  it('较新的检索还没返回时，较早一轮的结果照常改变指示', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events } = setup(scriptedLlm(辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await tick();
+
+    pipeline.recheck();
+    first.reject(new Error('HTTP 500'));
+    await tick();
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500']);
+
+    second.resolve([劳动合同法第四十七条]);
+    await pipeline.idle();
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500', '正常']);
   });
 });
 

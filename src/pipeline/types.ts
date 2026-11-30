@@ -6,8 +6,12 @@ import type { Region } from '../region.ts';
 
 export type Speaker = '连麦者' | '律师';
 
-/** 一段转写：谁、在一次连麦开始后第几毫秒、说了什么。定稿之前的是临时片段。 */
+/**
+ * 一段转写：谁、在一次连麦开始后第几毫秒、说了什么。定稿之前的是临时片段。
+ * id 是句子编号：同一句的临时片段和定稿片段相同，不同句子不同（同一位连麦者范围内不重复）；副屏按它替换。
+ */
 export interface TranscriptSegment {
+  id: string;
   speaker: Speaker;
   atMs: number;
   text: string;

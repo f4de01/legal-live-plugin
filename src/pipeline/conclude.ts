@@ -51,6 +51,18 @@ const SAME_LAW_JOINER = /^\s*(?:、|，|,|和|及|与|或|以及)\s*$/;
 /** 指回上一部法规的说法，如「该法第四十八条」。 */
 const SAME_LAW_REFERENCE = /(?:该法|本法|同法|此法)\s*$/;
 
+/**
+ * 书名号括起来的法规名称，名称里可以套一层书名号，如
+ * 「《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》」，内层写《》或〈〉都认。
+ */
+const QUOTED_LAW = /《((?:[^《》〈〉]|[《〈][^《》〈〉]*[》〉])+)》/g;
+
+/** 检索结果里的名称按字面找，〈〉和《》当同一种书名号。 */
+function namePattern(name: string): RegExp {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[《〈]/g, '[《〈]').replace(/[》〉]/g, '[》〉]');
+  return new RegExp(escaped, 'g');
+}
+
 /** 结论里一处法规名称：书名号括起来的任意名称，或不带书名号、但出现在检索结果里的名称。 */
 interface LawMention {
   name: string;
@@ -59,7 +71,7 @@ interface LawMention {
 }
 
 function lawMentions(text: string, statutes: readonly Statute[]): LawMention[] {
-  const quoted = [...text.matchAll(/《([^《》]+)》/g)].map((m) => ({ name: m[1] ?? '', start: m.index, end: m.index + m[0].length }));
+  const quoted = [...text.matchAll(QUOTED_LAW)].map((m) => ({ name: m[1] ?? '', start: m.index, end: m.index + m[0].length }));
   const known = [
     ...new Set(
       statutes.flatMap((s) => {
@@ -69,11 +81,7 @@ function lawMentions(text: string, statutes: readonly Statute[]): LawMention[] {
     ),
   ].filter(Boolean);
   const bare = known.flatMap((name) =>
-    [...text.matchAll(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((m) => ({
-      name,
-      start: m.index,
-      end: m.index + name.length,
-    })),
+    [...text.matchAll(namePattern(name))].map((m) => ({ name, start: m.index, end: m.index + m[0].length })),
   );
   // 书名号里的、和较长名称重叠的较短名称都不另算
   const mentions: LawMention[] = [];
@@ -87,6 +95,7 @@ function lawMentions(text: string, statutes: readonly Statute[]): LawMention[] {
 /**
  * 引用核对：逐条比对结论里引用的法规名称和条号是否出现在本次检索返回的结果里。
  * 认得出的引用：法规名称紧跟条号；同一部法规连写的后几个条号；「该法第X条」指回上一部法规。
+ * 名称里可以套一层书名号（司法解释、实施办法之类），外层加不加书名号、内层写《》还是〈〉都认。
  * 名称不计「中华人民共和国」前缀和空白，条号不计汉字和阿拉伯数字的写法差别。
  * 同名同条既有现行有效又有失效的，按现行有效算。
  */
@@ -128,13 +137,13 @@ function check(cited: string, start: number, lawName: string, article: string, s
   return { cited, start, check: found.inForce ? 'verified' : 'not-in-force', statute: found };
 }
 
-/** 两个法规名称是不是同一部法规，按引用核对的规则：不计「中华人民共和国」前缀、书名号、空白和版本后缀。 */
+/** 两个法规名称是不是同一部法规，按引用核对的规则：不计「中华人民共和国」前缀、书名号（《》〈〉）、空白和版本后缀。 */
 export function sameLawName(a: string, b: string): boolean {
   return lawKey(a) === lawKey(b);
 }
 
 function lawKey(name: string): string {
-  return withoutVersion(name.replace(/[\s《》]/g, '')).replace(/^中华人民共和国/, '');
+  return withoutVersion(name.replace(/[\s《》〈〉]/g, '')).replace(/^中华人民共和国/, '');
 }
 
 /** 检索结果的法规名称可能带版本后缀，如「中华人民共和国劳动合同法（2012年修正）」；结论里引用时不写。 */

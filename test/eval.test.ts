@@ -26,7 +26,7 @@ const 预期: ScriptExpectations = {
 };
 
 function said(at: number, speaker: Speaker, text: string): Observed {
-  return { event: { type: 'transcript', at, segment: { speaker, atMs: at, text, final: true } } };
+  return { event: { type: 'transcript', at, segment: { id: `${speaker}@${at}`, speaker, atMs: at, text, final: true } } };
 }
 function summary(at: number, round: RoundInfo, followUps: string[] = [], s: CaseSummary = 辞退, regionLabel = '全国'): Observed {
   return { event: { type: 'summary', at, summary: s, regionLabel, followUps }, round };
@@ -129,6 +129,12 @@ describe('评测：只写了名称的预期法规', () => {
 
   it('名称整个对上才算查到，不计「中华人民共和国」前缀和版本后缀', () => {
     expect(measureScenario('甲', 查到('劳动合同法（2012年修正）'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(true);
+  });
+
+  it('名称里套着的书名号写成〈〉还是《》，算同一部法规', () => {
+    expect(
+      measureScenario('甲', 查到('江苏省实施《工伤保险条例》办法'), 只写名称('江苏省实施〈工伤保险条例〉办法')).expected.statutes[0]?.retrieved,
+    ).toBe(true);
   });
 
   it('只是名称里含着、或被含着的另一部法规，不算查到', () => {

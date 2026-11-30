@@ -168,12 +168,13 @@ function startCall(
           const heard = [...transcript];
           const triggeredAt = lastTriggerAt;
           let result: SummaryResult;
+          const llmCall = status.begin('大模型后端');
           try {
             result = await summarize(llm, { transcript: heard, asked: [...asked] }, cancelled);
-            status.ok('大模型后端');
+            llmCall.ok();
           } catch (error) {
             if (cancelled.aborted) break;
-            status.failed('大模型后端', error);
+            llmCall.failed(error);
             throw error;
           }
           if (ended) break;
@@ -205,12 +206,13 @@ function startCall(
   /** 法规检索不挡下一次总结；结果原样上屏，不经大模型。上屏之后接着生成这一轮的结论。 */
   async function searchThenConclude(round: Round) {
     let statutes: Statute[];
+    const lawCall = status.begin('法律检索');
     try {
       statutes = await searchStatutes(law, round.summary, round.searchTerms, cancelled);
-      status.ok('法律检索');
+      lawCall.ok();
     } catch (error) {
       if (cancelled.aborted) return;
-      status.failed('法律检索', error);
+      lawCall.failed(error);
       onError(error);
       return;
     }
@@ -226,12 +228,13 @@ function startCall(
   /** 政府网站搜索和法规检索同时发起，互不等待；结果原样上屏，晚到的旧结果丢掉。 */
   async function searchGov(round: Round) {
     let pages: GovPage[];
+    const govCall = status.begin('政府网站搜索');
     try {
       pages = await gov.search({ query: round.summary.gist, region: round.summary.region }, cancelled);
-      status.ok('政府网站搜索');
+      govCall.ok();
     } catch (error) {
       if (cancelled.aborted) return;
-      status.failed('政府网站搜索', error);
+      govCall.failed(error);
       onError(error);
       return;
     }
@@ -244,16 +247,17 @@ function startCall(
   async function writeConclusion(round: Round, statutes: Statute[], signal: AbortSignal) {
     const outdated = () => ended || round.id < shownStatutesFor;
     let text = '';
+    const llmCall = status.begin('大模型后端');
     try {
       for await (text of conclude(llm, { ...round, statutes }, signal)) {
         if (outdated()) return;
         put({ type: 'conclusion', at: clock.now(), text, done: false }, round);
       }
-      status.ok('大模型后端');
+      llmCall.ok();
     } catch (error) {
       // 被取消的不算大模型后端出错
       if (signal.aborted) return;
-      status.failed('大模型后端', error);
+      llmCall.failed(error);
       onError(error);
       // 已写出的部分留在副屏上，但标明没写完、引用照样核对，不让它看着像还在写、引用没人核过
       if (text && !outdated()) {
