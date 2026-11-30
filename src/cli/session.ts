@@ -94,10 +94,20 @@ export async function startSession({ port, open }: { port: string | undefined; o
       }
     },
   });
-  // 直播结束（Ctrl+C）时，最后一位的记录也写下来
-  process.once('SIGINT', () => {
+  // 直播结束（Ctrl+C，或标准输入上的一行 q）时，最后一位的记录也写下来。
+  // q 是给代理和自测用的：Git Bash 发的 SIGINT 到不了 Windows 上的 node，直接杀进程又不走 exit 里的收尾（#47）
+  const quit = () => {
     pipeline.close();
     process.exit(0);
+  };
+  process.once('SIGINT', quit);
+  let typed = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (text: string) => {
+    typed += text;
+    const lines = typed.split(/\r?\n/);
+    typed = lines.pop() ?? '';
+    if (lines.some((line) => line.trim() === 'q')) quit();
   });
 
   console.log(`副屏：${screen.url}`);
@@ -119,7 +129,7 @@ export async function endSession(session: Session, { open, what }: { open: boole
     console.log(`${what}完毕，法规检索共 ${session.lawCalls()} 次。`);
     process.exit(0);
   }
-  console.log(`${what}完毕，法规检索共 ${session.lawCalls()} 次。副屏保持打开，可以在副屏上切到下一位、重新查；按 Ctrl+C 退出并写下文字记录。`);
+  console.log(`${what}完毕，法规检索共 ${session.lawCalls()} 次。副屏保持打开，可以在副屏上切到下一位、重新查；按 Ctrl+C（或输入 q 回车）退出并写下文字记录。`);
 }
 
 /**

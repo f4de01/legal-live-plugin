@@ -18,6 +18,8 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 Before writing or changing code against an external API, record one real response first: `npm run probe:law-search -- --save` and `npm run probe:gov-search -- --save` write `tools/fixtures/`, and the smoke check replays those recordings. Vendor docs and examples have been wrong (see `docs/接口/通义法睿.md`), so a hand-written fake only repeats the docs' mistakes. Record what a real call confirms in `docs/接口/`.
 
+The same holds for signals from the streaming app: a threshold on captured audio (what counts as sound or silence) comes from levels measured on the real app with `checkpoints/01W-采集验证`, recorded in `docs/采集.md` (#42: an idle-noise floor of 1/32767 blocked the silence warning under a "non-zero means sound" rule).
+
 Before running `npm run eval` or `probe:law-search`, read the 成本 section of `docs/评测.md`.
 
 ### Domain docs
