@@ -4,7 +4,7 @@ import { QuotaExhaustedError, SearchUnavailableError } from '../src/law/search.t
 
 describe('法睿：积分用尽、暂不可用和别的失败分得开（评测靠它停下）', () => {
   // 返回码和原文来自 #10 评测时积分用尽的真实返回，见 docs/接口/通义法睿.md
-  it('3226 算积分用尽，原文照样写出', () => {
+  it('3226 算积分用尽，原文照样写出（回归保护）', () => {
     const error = thrown(() => parseLawResult({ success: false, code: '3226', message: '您的积分额度已用尽' }));
     expect(error).toBeInstanceOf(QuotaExhaustedError);
     expect(error).toHaveProperty('message', '法睿检索失败：3226 您的积分额度已用尽');
