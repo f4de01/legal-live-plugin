@@ -216,7 +216,7 @@ describe('采集：律师一路长时间没出字（#46）', () => {
     expect(indicators.map((i) => i.level).slice(-3)).toEqual(['warning', 'ok', 'warning']);
   });
 
-  it('小工具退出后、重启起来还没报状态时，没出字的计时不把退出原因盖成「正在启动」', async () => {
+  it('小工具退出后、重启起来还没报状态时，没出字的计时不把退出原因盖成「正在启动」（回归保护）', async () => {
     const { indicators } = run([[...bothOk, { wait: 20 }, { exit: 3 }], [{ wait: 5000 }]], { lawyerQuietMs: 150 });
     await until(() => JSON.stringify(indicators).includes('退出了'));
     await new Promise((resolve) => setTimeout(resolve, 300));
