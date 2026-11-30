@@ -25,16 +25,14 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../src/config.ts';
-import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
+import type { ScenarioResult } from '../src/eval/measure.ts';
+import { evaluateScenario } from '../src/eval/replay.ts';
 import { renderReport } from '../src/eval/report.ts';
 import { admitRun, buildRunFile, mergeScenarios, planResume, resumeMeta, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
 import { createGovSearch } from '../src/gov/create.ts';
 import { createLawSearch } from '../src/law/create.ts';
 import { QuotaExhaustedError } from '../src/law/search.ts';
 import { createLlmBackend } from '../src/llm/create.ts';
-import { createPipeline } from '../src/pipeline/pipeline.ts';
-import { parseExpectations } from '../src/script/expectations.ts';
-import { parseScript } from '../src/script/parse.ts';
 
 const DIR = 'scenarios';
 
@@ -103,10 +101,15 @@ for (const [index, name] of toRun.entries()) {
   const text = readFileSync(join(DIR, file), 'utf8');
   const t0 = Date.now();
   console.log(`\n[${index + 1}/${toRun.length}] ${name}`);
-  const callsBefore = lawCalls;
-  const { observed, errors } = await replay(parseScript(text, file));
+  const result = await evaluateScenario(name, text, {
+    llm,
+    law: countedLaw,
+    gov,
+    speed,
+    stopped: () => stopped.quota !== null,
+    onError: (message) => console.error(`  出错：${message}`),
+  });
   if (stopped.quota) break;
-  const result = { ...measureScenario(name, observed, parseExpectations(text, file), errors), lawSearches: lawCalls - callsBefore };
   results.push(result);
   printScenario(result, Date.now() - t0);
   all = mergeScenarios(previous, results, allNames);
@@ -163,52 +166,10 @@ function latestRun(out: string): unknown {
   return null;
 }
 
-/** 回放一段剧本，收下 emit 的每一条（带轮次）。管线空闲时跳过剩下的空等。 */
-async function replay(segments: ReturnType<typeof parseScript>): Promise<{ observed: Observed[]; errors: string[] }> {
-  const observed: Observed[] = [];
-  const errors: string[] = [];
-  /**
-   * 检索指示现在写的字。onError 只给错误本身（如「15 秒没有返回」），不说是哪个依赖；
-   * 管线在调 onError 之前先更新检索指示，所以出错那一刻的指示写明了是谁。指示没变时不另发事件，沿用上一条。
-   */
-  let failing: string | null = null;
-  const pipeline = createPipeline({
-    llm,
-    law: countedLaw,
-    gov,
-    clock: { now: () => Date.now() },
-    emit: (event, round) => {
-      observed.push(round ? { event, round } : { event });
-      if (event.type === 'status') failing = event.ok ? null : event.reason;
-    },
-    onError: (error) => {
-      const message = failing ?? (error instanceof Error ? error.message : String(error));
-      errors.push(message);
-      console.error(`  出错：${message}`);
-    },
-  });
-  const start = Date.now();
-  /** 跳过的空等累计多少毫秒，后面的转写片段跟着提前。 */
-  let skipped = 0;
-  for (const segment of segments) {
-    if (stopped.quota) break;
-    const due = start + segment.atMs / speed - skipped;
-    const wait = due - Date.now();
-    if (wait > 0) {
-      let timer: NodeJS.Timeout | undefined;
-      await Promise.race([new Promise((resolve) => (timer = setTimeout(resolve, wait))), pipeline.idle()]);
-      clearTimeout(timer);
-      skipped += Math.max(0, due - Date.now());
-    }
-    pipeline.ingest(segment);
-  }
-  await pipeline.idle();
-  pipeline.close();
-  return { observed, errors };
-}
-
 function printScenario(result: ScenarioResult, elapsedMs: number) {
   const { rounds, citations, expected } = result;
+  const reused = result.searches?.filter((s) => s.reused).length ?? 0;
+  console.log(`  法规检索：真检索 ${result.lawSearches ?? 0} 次，沿用 ${reused} 次`);
   for (const r of rounds) {
     console.log(`  第 ${r.id} 轮：问题总结 ${seconds(r.summaryMs)}，法规原文 ${seconds(r.statutesMs)}，结论开始 ${seconds(r.conclusionStartMs)}`);
   }

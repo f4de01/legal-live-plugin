@@ -159,6 +159,8 @@ const 辞退 = {
   ],
 };
 const 辞退回答 = JSON.stringify(辞退);
+/** 同一案情换了检索词：同一位连麦者检索词和地域都没变时沿用上次的法规，要下一轮真检索就用它。 */
+const 辞退换了检索词 = JSON.stringify({ ...辞退, searchTerms: ['经济补偿'] });
 
 describe('核心管线：问题总结和追问', () => {
   it('连麦者说完一段话后，副屏收到问题总结和追问', async () => {
@@ -571,8 +573,9 @@ describe('核心管线：地域', () => {
 
     expect(summaries().map((e) => e.regionLabel)).toEqual(['江苏省苏州市', '江苏省苏州市']);
     expect(summaries().at(-1)?.followUps).not.toContain('您在哪个城市？');
-    expect(law.requests.map((r) => r.region)).toEqual([苏州, 苏州]);
-    expect(statutes().at(-1)?.statutes).toEqual([苏州市工伤规定]);
+    // 地域没退回全国，第二轮的检索词和地域都和第一轮一样，沿用第一轮查到的
+    expect(law.requests.map((r) => r.region)).toEqual([苏州]);
+    expect(statutes().map((e) => e.statutes)).toEqual([[苏州市工伤规定], [苏州市工伤规定]]);
   });
 });
 
@@ -621,7 +624,7 @@ describe('核心管线：法规原文', () => {
   it('检索词是一句字符串、或数组里混着认不出的项时，认得出的照常用', async () => {
     const llm = scriptedLlm(
       JSON.stringify({ ...辞退, searchTerms: ' 违法解除劳动合同 赔偿金 ' }),
-      JSON.stringify({ ...辞退, searchTerms: [null, '违法解除劳动合同', 3, ' ', '赔偿金'] }),
+      JSON.stringify({ ...辞退, searchTerms: [null, '违法解除劳动合同', 3, ' ', '经济补偿'] }),
     );
     const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第八十七条]);
     const { pipeline } = setup(llm, 1_000, law);
@@ -631,7 +634,7 @@ describe('核心管线：法规原文', () => {
     pipeline.ingest(said('连麦者', 5_000, '老板也没给任何理由。'));
     await pipeline.idle();
 
-    expect(law.requests.map((r) => r.query)).toEqual(['违法解除劳动合同 赔偿金', '违法解除劳动合同 赔偿金']);
+    expect(law.requests.map((r) => r.query)).toEqual(['违法解除劳动合同 赔偿金', '违法解除劳动合同 经济补偿']);
   });
 
   it('问题总结之后，副屏收到检索返回的法规原文，条文一字不改', async () => {
@@ -680,7 +683,7 @@ describe('核心管线：法规原文', () => {
 
   it('检索出错时，副屏上已有的法规保持不动，管线继续工作', async () => {
     const law = scriptedLaw([劳动合同法第四十七条]); // 第二次检索没有结果可给，替身会报错
-    const { pipeline, statutes, summaries, errors } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+    const { pipeline, statutes, summaries, errors } = setup(scriptedLlm(辞退回答, 辞退换了检索词), 1_000, law);
 
     pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
     await pipeline.idle();
@@ -739,6 +742,120 @@ describe('核心管线：法规原文', () => {
     expect(llmCallsWhenShown).toBe(1);
     const shown = events.find((e) => e.type === 'statutes');
     expect(shown?.statutes[0]?.text).toBe(劳动合同法第八十七条.text);
+  });
+});
+
+describe('核心管线：同一位连麦者检索词和地域没变时沿用上次的法规', () => {
+  const 检索词 = (searchTerms: string | string[], region: typeof 苏州 | null = 苏州) => JSON.stringify({ ...辞退, region, searchTerms });
+
+  it('两轮检索词和地域相同：只检索一次，两轮副屏都有法规、都写结论', async () => {
+    const llm = scriptedLlm(检索词(['违法解除劳动合同', '赔偿金']), 检索词(' 违法解除劳动合同   赔偿金 ')).concluding('第一版', '第二版');
+    const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条]);
+    const { pipeline, statutes, conclusions } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '月薪八千。'));
+    await pipeline.idle();
+
+    expect(law.calls).toBe(1);
+    expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第八十七条], [劳动合同法第八十七条]]);
+    expect(conclusions().filter((e) => e.done).map((e) => e.text)).toEqual(['第一版', '第二版']);
+  });
+
+  it('检索词或地域有一样变了：各检索一次', async () => {
+    const llm = scriptedLlm(检索词('违法解除劳动合同'), 检索词('经济补偿'), 检索词('经济补偿', 无锡));
+    const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条], [劳动合同法第四十七条]);
+    const { pipeline } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '月薪八千。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 9_000, '说错了，公司在无锡。'));
+    await pipeline.idle();
+
+    expect(law.requests).toEqual([
+      { query: '违法解除劳动合同', region: 苏州 },
+      { query: '经济补偿', region: 苏州 },
+      { query: '经济补偿', region: 无锡 },
+    ]);
+  });
+
+  it('上次同样的检索出错了：下一轮照样真检索', async () => {
+    let calls = 0;
+    const law: LawSearch = {
+      search() {
+        calls += 1;
+        return calls === 1 ? Promise.reject(new Error('法睿出错')) : Promise.resolve([劳动合同法第八十七条]);
+      },
+    };
+    const { pipeline, statutes } = setup(scriptedLlm(检索词('违法解除劳动合同'), 检索词('违法解除劳动合同')), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '月薪八千。'));
+    await pipeline.idle();
+
+    expect(calls).toBe(2);
+    expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第八十七条]]);
+  });
+
+  it('切到下一位后，同样的检索词和地域照样真检索', async () => {
+    const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条]);
+    const { pipeline, statutes } = setup(scriptedLlm(检索词('违法解除劳动合同'), 检索词('违法解除劳动合同')), 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.nextCaller();
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(law.calls).toBe(2);
+    expect(statutes().at(-1)?.statutes).toEqual([劳动合同法第四十七条]);
+  });
+
+  it('重新查不沿用，照旧真检索；之后同样的检索词沿用重新查到的', async () => {
+    const llm = scriptedLlm(检索词('违法解除劳动合同'), 检索词('违法解除劳动合同'));
+    const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条]);
+    const { pipeline, statutes } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.recheck();
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '月薪八千。'));
+    await pipeline.idle();
+
+    expect(law.calls).toBe(2);
+    expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第八十七条], [劳动合同法第四十七条], [劳动合同法第四十七条]]);
+  });
+
+  it('每一轮（含重新查）报一次用的检索词、地域，和是真检索还是沿用', async () => {
+    const llm = scriptedLlm(检索词('违法解除劳动合同'), 检索词('  违法解除劳动合同 '));
+    const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条]);
+    const used: unknown[] = [];
+    const pipeline = createPipeline({
+      llm,
+      law,
+      gov: scriptedGov(),
+      clock: fixedClock(1_000),
+      emit: () => {},
+      lawSearched: (search, round) => used.push({ round: round.id, ...search }),
+    });
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 5_000, '月薪八千。'));
+    await pipeline.idle();
+    pipeline.recheck();
+    await pipeline.idle();
+
+    expect(used).toEqual([
+      { round: 1, query: '违法解除劳动合同', region: 苏州, reused: false },
+      { round: 2, query: '违法解除劳动合同', region: 苏州, reused: true },
+      { round: 3, query: '违法解除劳动合同', region: 苏州, reused: false },
+    ]);
   });
 });
 
@@ -1240,7 +1357,7 @@ describe('核心管线：重新查', () => {
         }
         summaryCalls += 1;
         if (summaryCalls === 2) await secondHeld;
-        yield 辞退回答;
+        yield summaryCalls === 2 ? 辞退换了检索词 : 辞退回答;
       },
     };
     const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条], [已失效的条例]);
@@ -1449,7 +1566,7 @@ function searchStatus(events: ScreenEvent[]) {
 describe('核心管线：出错不打断与状态指示', () => {
   it('法律检索出错时，检索指示变色并写明原因，副屏上已有的问题总结和法规不动', async () => {
     const law = scriptedLaw([劳动合同法第四十七条]); // 第二次检索没有结果可给，替身会报错
-    const { pipeline, events } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, law);
+    const { pipeline, events } = setup(scriptedLlm(辞退回答, 辞退换了检索词), 1_000, law);
 
     pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
     await pipeline.idle();

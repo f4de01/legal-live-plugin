@@ -24,6 +24,15 @@ export interface PipelineDeps {
   timeoutsMs?: Partial<Record<Dependency, number>>;
   /** 一次连麦结束时（切到下一位或直播结束）收到它的文字记录；连麦者一句话没说的不给。 */
   archive?: (record: CallRecord) => void;
+  /** 每一轮（含重新查）要法规时调用一次：用的检索词、地域，和这一轮是真检索还是沿用这一位之前查过的。评测按它记每轮检索词。 */
+  lawSearched?: (search: LawSearchUse, round: RoundInfo) => void;
+}
+
+/** 一轮的法规从哪来：query 是规整后的检索词；reused 为 true 时没发出检索，沿用这一位之前同样检索词和地域的结果。 */
+export interface LawSearchUse {
+  query: string;
+  region: Region | null;
+  reused: boolean;
 }
 
 export interface Pipeline {
@@ -106,8 +115,13 @@ function recordEntryOf(event: ScreenEvent): RecordEntry | null {
 }
 
 /** 一次连麦：自己的转写和案情状态，切到下一位时整个换掉。 */
+/** 检索词的最基本规整：去首尾空白、连着的空白并成一个空格。 */
+function normalizeQuery(searchTerms: string): string {
+  return searchTerms.trim().replace(/\s+/g, ' ');
+}
+
 function startCall(
-  { llm, law, gov, clock, emit, onError = console.error }: PipelineDeps,
+  { llm, law, gov, clock, emit, onError = console.error, lawSearched = () => {} }: PipelineDeps,
   inFlight: Set<Promise<void>>,
   status: SearchStatus,
 ): Call {
@@ -136,6 +150,8 @@ function startCall(
   let writing: AbortController | null = null;
   /** 副屏上现在这一轮，重新查时照它再来一次。 */
   let latest: Round | null = null;
+  /** 这一位检索成功过的法规，按（规整后的检索词, 地域）存；切到下一位时随这一位一起丢掉。 */
+  const searched = new Map<string, Statute[]>();
   /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里，检索词跟着每一轮走。 */
   const asked: string[] = [];
   let region: Region | null = null;
@@ -203,18 +219,28 @@ function startCall(
     void work.finally(() => inFlight.delete(work));
   }
 
-  /** 法规检索不挡下一次总结；结果原样上屏，不经大模型。上屏之后接着生成这一轮的结论。 */
-  async function searchThenConclude(round: Round) {
-    let statutes: Statute[];
-    const lawCall = status.begin('法律检索');
-    try {
-      statutes = await searchStatutes(law, round.summary, round.searchTerms, cancelled);
-      lawCall.ok();
-    } catch (error) {
-      if (cancelled.aborted) return;
-      lawCall.failed(error);
-      onError(error);
-      return;
+  /**
+   * 法规检索不挡下一次总结；结果原样上屏，不经大模型。上屏之后接着生成这一轮的结论。
+   * 这一位之前某轮用同样的检索词和地域检索成功过时，沿用那次的法规、不再检索（法睿每次检索扣积分）；
+   * 重新查（fresh）照旧真检索，查到的替换掉沿用的那份。出错或超时的不留。
+   */
+  async function searchThenConclude(round: Round, fresh = false) {
+    const query = normalizeQuery(round.searchTerms);
+    const key = JSON.stringify([query, round.summary.region]);
+    let statutes = fresh ? undefined : searched.get(key);
+    lawSearched({ query, region: round.summary.region, reused: statutes !== undefined }, { id: round.id, triggeredAt: round.triggeredAt });
+    if (statutes === undefined) {
+      const lawCall = status.begin('法律检索');
+      try {
+        statutes = await searchStatutes(law, round.summary, query, cancelled);
+        lawCall.ok();
+      } catch (error) {
+        if (cancelled.aborted) return;
+        lawCall.failed(error);
+        onError(error);
+        return;
+      }
+      searched.set(key, statutes);
     }
     if (ended || round.id <= shownStatutesFor) return;
     shownStatutesFor = round.id;
@@ -283,7 +309,7 @@ function startCall(
       if (ended || !latest || running) return;
       entries.push({ type: 'recheck', at: clock.now() });
       // 编一个新号：重新查的结果比原来那版新，原来那版还在写的结论就此不再上屏
-      trackInFlight(searchThenConclude({ ...latest, id: (summaryCount += 1), triggeredAt: clock.now() }));
+      trackInFlight(searchThenConclude({ ...latest, id: (summaryCount += 1), triggeredAt: clock.now() }, true));
     },
     end() {
       if (ended) return null;
