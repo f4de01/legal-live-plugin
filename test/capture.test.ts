@@ -231,6 +231,15 @@ describe('采集：律师一路长时间没出字（#46）', () => {
     await until(() => indicators.at(-1)?.level === 'warning');
     expect(JSON.stringify(indicators.at(-1))).toContain('「默认麦克风」');
   });
+
+  it('状态帧带了 device 字段时，提醒里的麦克风名用它，不从提示文字里抠（#48）', async () => {
+    const { indicators } = run([[
+      { status: { channel: 'caller', ok: true, level: 'ok', message: '在采 直播伴侣.exe' } },
+      { status: { channel: 'lawyer', ok: true, level: 'ok', message: 'Recording from the microphone', device: '麦克风阵列 (Realtek(R) Audio)' } },
+    ]], { lawyerQuietMs: 100 });
+    await until(() => indicators.at(-1)?.level === 'warning');
+    expect(JSON.stringify(indicators.at(-1))).toContain('「麦克风阵列 (Realtek(R) Audio)」');
+  });
 });
 
 describe('采集：小工具退出或起不来', () => {
