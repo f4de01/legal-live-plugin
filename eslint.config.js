@@ -32,4 +32,9 @@ export default tseslint.config(
     files: ['src/screen/**/*.js'],
     languageOptions: { sourceType: 'module', globals: globals.browser },
   },
+  {
+    // Claude Code 的钩子脚本，由 node 直接跑
+    files: ['.claude/hooks/**/*.mjs'],
+    languageOptions: { sourceType: 'module', globals: globals.node },
+  },
 );

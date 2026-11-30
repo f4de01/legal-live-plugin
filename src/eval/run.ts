@@ -1,4 +1,5 @@
 /** 整套剧本评测的汇总：三段耗时的分布、虚构引用的总数、和预期对照的命中数；以及一次评测的结果文件和记分表。 */
+import { isRecord } from '../json.ts';
 import type { CitationTally, RoundTiming, ScenarioResult } from './measure.ts';
 
 /**
@@ -109,9 +110,55 @@ export interface RunFile {
   scenarios: ScenarioResult[];
 }
 
-export function buildRunFile(meta: Pick<RunFile, 'label' | 'startedAt' | 'commit'>, results: readonly ScenarioResult[]): RunFile {
+export function buildRunFile(meta: RunMeta, results: readonly ScenarioResult[]): RunFile {
   const summary = summarizeRun(results);
   return { ...meta, summary, scorecard: scorecard(summary, results), scenarios: [...results] };
+}
+
+type RunMeta = Pick<RunFile, 'label' | 'startedAt' | 'commit'>;
+
+/**
+ * 补跑（如法睿积分用尽、中途停下之后）：读回上一次的结果文件，挑出没跑到的和出过错的剧本。
+ * 后端不同的两次不能合在一份结果里。开始时间沿用上一次，代码版本不同时两个都记下。
+ */
+export function planResume(
+  previous: unknown,
+  label: string,
+  commit: string,
+  names: readonly string[],
+): { meta: RunMeta; previous: ScenarioResult[]; rerun: string[] } {
+  if (!isRecord(previous) || typeof previous.label !== 'string' || typeof previous.startedAt !== 'string' || !Array.isArray(previous.scenarios)) {
+    throw new Error('要补跑的文件不是评测结果（缺 label、startedAt 或 scenarios）');
+  }
+  if (previous.label !== label) throw new Error(`上一次用的后端是「${previous.label}」，这次是「${label}」，不能合在一份结果里`);
+  const before = typeof previous.commit === 'string' ? previous.commit : '未知';
+  const scenarios = previous.scenarios.filter(isScenarioResult).filter((s) => names.includes(s.name));
+  return {
+    meta: { label, startedAt: previous.startedAt, commit: before === commit ? before : `${before}，补跑 ${commit}` },
+    previous: scenarios,
+    rerun: names.filter((name) => !scenarios.some((s) => s.name === name && s.errors.length === 0)),
+  };
+}
+
+/** 补跑的结果插回上一次的，按剧本顺序排；同名的取补跑的，没补跑的（包括出过错的）原样留着。 */
+export function mergeScenarios(previous: readonly ScenarioResult[], fresh: readonly ScenarioResult[], names: readonly string[]): ScenarioResult[] {
+  return names.flatMap((name) => {
+    const result = fresh.find((s) => s.name === name) ?? previous.find((s) => s.name === name);
+    return result ? [result] : [];
+  });
+}
+
+/** 结果文件是本工具自己写的，只防拿错文件：看得出是一段剧本的结果就收下。 */
+function isScenarioResult(value: unknown): value is ScenarioResult {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    Array.isArray(value.rounds) &&
+    Array.isArray(value.errors) &&
+    isRecord(value.citations) &&
+    isRecord(value.expected) &&
+    isRecord(value.screen)
+  );
 }
 
 function scorecard(summary: RunSummary, results: readonly ScenarioResult[]): ScoreSection[] {

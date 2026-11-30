@@ -29,6 +29,14 @@ export interface Statute {
   level: string;
 }
 
+/**
+ * 检索源的额度用完了：充值或额度恢复前，之后的每次检索都会失败。直播中和别的出错一样只报给检索指示；
+ * 评测碰到它就停下，不再拿注定空手的检索跑完剩下的剧本。
+ */
+export class QuotaExhaustedError extends Error {
+  override name = 'QuotaExhaustedError';
+}
+
 export interface LawSearch {
   search(request: LawSearchRequest): Promise<Statute[]>;
 }
