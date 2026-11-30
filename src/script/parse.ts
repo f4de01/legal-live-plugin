@@ -3,7 +3,7 @@ import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 /**
  * 解析文字剧本。格式见 scenarios/README.md：
  *   00:05 连麦者：律师你好……
- * 空行和以 # 开头的行忽略。剧本里的每一行都当作定稿片段，句子编号是它在剧本里的行号。
+ * 空行和以 # 开头的行忽略。剧本里的每一行都当作定稿片段，片段编号是它在剧本里的行号。
  */
 export function parseScript(text: string, source = '剧本'): TranscriptSegment[] {
   const segments: TranscriptSegment[] = [];

@@ -53,14 +53,13 @@ const SAME_LAW_REFERENCE = /(?:该法|本法|同法|此法)\s*$/;
 
 /**
  * 书名号括起来的法规名称，名称里可以套一层书名号，如
- * 「《最高人民法院关于适用〈中华人民共和国民法典〉婚姻家庭编的解释（一）》」，内层写《》或〈〉都认。
+ * 「《最高人民法院关于适用《中华人民共和国民法典》婚姻家庭编的解释（一）》」。只对 unifyBrackets 过的文字用。
  */
-const QUOTED_LAW = /《((?:[^《》〈〉]|[《〈][^《》〈〉]*[》〉])+)》/g;
+const QUOTED_LAW = /《((?:[^《》]|《[^《》]*》)+)》/g;
 
-/** 检索结果里的名称按字面找，〈〉和《》当同一种书名号。 */
-function namePattern(name: string): RegExp {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[《〈]/g, '[《〈]').replace(/[》〉]/g, '[》〉]');
-  return new RegExp(escaped, 'g');
+/** 〈〉和《》当同一种书名号：〈〉一律换成《》。一字换一字，换完的文字里位置照旧。 */
+function unifyBrackets(text: string): string {
+  return text.replace(/〈/g, '《').replace(/〉/g, '》');
 }
 
 /** 结论里一处法规名称：书名号括起来的任意名称，或不带书名号、但出现在检索结果里的名称。 */
@@ -70,18 +69,21 @@ interface LawMention {
   end: number;
 }
 
-function lawMentions(text: string, statutes: readonly Statute[]): LawMention[] {
+function lawMentions(original: string, statutes: readonly Statute[]): LawMention[] {
+  const text = unifyBrackets(original);
   const quoted = [...text.matchAll(QUOTED_LAW)].map((m) => ({ name: m[1] ?? '', start: m.index, end: m.index + m[0].length }));
   const known = [
     ...new Set(
       statutes.flatMap((s) => {
-        const name = withoutVersion(s.lawName);
-        return [s.lawName, name, name.replace(/^中华人民共和国/, '')];
+        const full = unifyBrackets(s.lawName);
+        const name = withoutVersion(full);
+        return [full, name, name.replace(/^中华人民共和国/, '')];
       }),
     ),
   ].filter(Boolean);
+  // 检索结果里的名称按字面找
   const bare = known.flatMap((name) =>
-    [...text.matchAll(namePattern(name))].map((m) => ({ name, start: m.index, end: m.index + m[0].length })),
+    [...text.matchAll(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'))].map((m) => ({ name, start: m.index, end: m.index + name.length })),
   );
   // 书名号里的、和较长名称重叠的较短名称都不另算
   const mentions: LawMention[] = [];
@@ -143,7 +145,7 @@ export function sameLawName(a: string, b: string): boolean {
 }
 
 function lawKey(name: string): string {
-  return withoutVersion(name.replace(/[\s《》〈〉]/g, '')).replace(/^中华人民共和国/, '');
+  return withoutVersion(unifyBrackets(name).replace(/[\s《》]/g, '')).replace(/^中华人民共和国/, '');
 }
 
 /** 检索结果的法规名称可能带版本后缀，如「中华人民共和国劳动合同法（2012年修正）」；结论里引用时不写。 */
