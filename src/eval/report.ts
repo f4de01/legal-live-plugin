@@ -116,6 +116,12 @@ function renderScenario(s: ScenarioResult, index: number): string[] {
     '',
     '「—」是这一段没上屏：被新一轮取代，或出了错；重新查的轮次不重做问题总结。',
     '',
+    ...(s.searches
+      ? [
+          `法规检索：真检索 ${s.searches.filter((x) => !x.reused).length} 次，沿用 ${s.searches.filter((x) => x.reused).length} 次（检索词和地域与这一位之前某次成功的检索相同时沿用，不再检索）。`,
+          '',
+        ]
+      : []),
     ...(s.errors.length ? [`### 出错（${s.errors.length} 次）`, '', ...s.errors.map((e) => `- ${e}`), ''] : []),
     '### 律师打分',
     '',
