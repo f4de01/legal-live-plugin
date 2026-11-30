@@ -763,7 +763,8 @@ describe('核心管线：同一位连麦者检索词和地域没变时沿用上�
     expect(conclusions().filter((e) => e.done).map((e) => e.text)).toEqual(['第一版', '第二版']);
   });
 
-  it('检索词或地域有一样变了：各检索一次', async () => {
+  // 下面三条是沿用的边界：改动前每轮都真检索，本来就成立；写下来防沿用的范围放得过宽
+  it('检索词或地域有一样变了：各检索一次（回归保护）', async () => {
     const llm = scriptedLlm(检索词('违法解除劳动合同'), 检索词('经济补偿'), 检索词('经济补偿', 无锡));
     const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条], [劳动合同法第四十七条]);
     const { pipeline } = setup(llm, 1_000, law);
@@ -782,7 +783,7 @@ describe('核心管线：同一位连麦者检索词和地域没变时沿用上�
     ]);
   });
 
-  it('上次同样的检索出错了：下一轮照样真检索', async () => {
+  it('上次同样的检索出错了：下一轮照样真检索（回归保护）', async () => {
     let calls = 0;
     const law: LawSearch = {
       search() {
@@ -801,7 +802,7 @@ describe('核心管线：同一位连麦者检索词和地域没变时沿用上�
     expect(statutes().map((e) => e.statutes)).toEqual([[劳动合同法第八十七条]]);
   });
 
-  it('切到下一位后，同样的检索词和地域照样真检索', async () => {
+  it('切到下一位后，同样的检索词和地域照样真检索（回归保护）', async () => {
     const law = scriptedLaw([劳动合同法第八十七条], [劳动合同法第四十七条]);
     const { pipeline, statutes } = setup(scriptedLlm(检索词('违法解除劳动合同'), 检索词('违法解除劳动合同')), 1_000, law);
 
