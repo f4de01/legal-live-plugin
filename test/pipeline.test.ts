@@ -1580,6 +1580,123 @@ describe('核心管线：出错不打断与状态指示', () => {
   });
 });
 
+/** 一次拿在手里、由测试决定何时成功或失败的调用。 */
+function held<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+  return { promise, resolve, reject };
+}
+
+/** 替身检索：第 n 次调用返回 calls[n] 的结果，由测试放行。 */
+function heldLaw(...calls: ReturnType<typeof held<Statute[]>>[]): LawSearch {
+  let n = 0;
+  return { search: () => calls[n++]!.promise };
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('核心管线：检索指示以最近发起的调用为准', () => {
+  it('重新查的检索失败后，较早一轮的检索晚到成功，不把失败清掉', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events } = setup(scriptedLlm(辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await tick();
+
+    pipeline.recheck();
+    second.reject(new Error('HTTP 500'));
+    await tick();
+    first.resolve([劳动合同法第四十七条]);
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500']);
+  });
+
+  it('新一轮问题总结时大模型后端失败后，较早一轮的结论晚到写完，不把失败清掉', async () => {
+    const conclusion = held<void>();
+    let concluding!: () => void;
+    const conclusionStarted = new Promise<void>((resolve) => (concluding = resolve));
+    let summaryCalls = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (!request.json) {
+          concluding();
+          await conclusion.promise;
+          yield 默认结论;
+          return;
+        }
+        summaryCalls += 1;
+        if (summaryCalls === 2) throw new Error('连接被重置');
+        yield 辞退回答;
+      },
+    };
+    const { pipeline, events } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]));
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await conclusionStarted;
+
+    pipeline.ingest(said('连麦者', 3_000, '干了三年。'));
+    await tick();
+    conclusion.resolve();
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['大模型后端出错：连接被重置']);
+  });
+
+  it('切到下一位后这一位的检索失败，上一位的检索晚到成功，不把失败清掉', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events } = setup(scriptedLlm(辞退回答, 辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await tick();
+
+    pipeline.nextCaller();
+    pipeline.ingest(said('连麦者', 5_000, '我工伤了，公司不给认定。'));
+    await tick();
+    second.reject(new Error('HTTP 500'));
+    await tick();
+    first.resolve([劳动合同法第四十七条]);
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500']);
+  });
+
+  it('反过来，较新的检索成功后，较早一轮的检索晚到失败，不把指示盖成失败', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events, errors } = setup(scriptedLlm(辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await tick();
+
+    pipeline.recheck();
+    second.resolve([劳动合同法第四十七条]);
+    await tick();
+    first.reject(new Error('HTTP 500'));
+    await pipeline.idle();
+
+    expect(searchStatus(events)).toEqual([]);
+    // 出错本身照常报出去
+    expect(errors).toHaveLength(1);
+  });
+
+  it('较新的检索还没返回时，较早一轮的结果照常改变指示', async () => {
+    const first = held<Statute[]>();
+    const second = held<Statute[]>();
+    const { pipeline, events } = setup(scriptedLlm(辞退回答), 1_000, heldLaw(first, second));
+    pipeline.ingest(said('连麦者', 0, '我在公司干了三年，老板口头让我别来了。'));
+    await tick();
+
+    pipeline.recheck();
+    first.reject(new Error('HTTP 500'));
+    await tick();
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500']);
+
+    second.resolve([劳动合同法第四十七条]);
+    await pipeline.idle();
+    expect(searchStatus(events)).toEqual(['法律检索出错：HTTP 500', '正常']);
+  });
+});
+
 describe('核心管线：每一轮的触发时刻（评测按它算耗时）', () => {
   /** 时钟可拨；第一次问题总结要等放行才回答。emit 收到的轮次标注一并记下。 */
   function heldSetup() {
