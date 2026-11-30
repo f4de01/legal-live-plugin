@@ -16,9 +16,6 @@ const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
 ## 替身 `fake-capture.mjs` 不引 `capture.ts` 的常量
 
 路名 `caller`/`lawyer` 和帧类型 1/2/3 在 `capture.ts`、`LiveCapture.cs`、`test/fixtures/fake-capture.mjs` 里各写一份，这是故意的。替身扮演的是**另一个程序**（C# 小工具），它照线上协议自己写字面量，测试才能验证 `capture.ts` 读得懂按协议写出的帧。替身要是引用 `capture.ts` 的常量，`capture.ts` 里的常量改错了，替身跟着一起错，测试照样通过，可真实的小工具已经对不上了。
-
-另外，替身是用 `node` 直接起的子进程，引 `.ts` 要靠 Node 的类型剥离。`package.json` 的 `engines` 写的是 `>=22`，Node 22 默认不开类型剥离。
-
 ## `LiveCapture.cs` 的 `lastAudioAt` 不改下标
 
 `lastAudioAt` 直接按帧类型（1 连麦者、2 律师）当下标，读写的地方都是 `lastAudioAt[kind]`，和帧类型一一对应，不用再做一层换算。第 0 格和状态帧那格空着不用，这点浪费换来的是读写处不用换算，划算。

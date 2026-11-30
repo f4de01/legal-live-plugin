@@ -19,7 +19,7 @@ if (shown === undefined) reportChannels();
 
 重复的只有四行，两份各跟着自己的模块变，没有「改一处忘一处」的风险。合并的代价比收益大。
 
-C# 小工具（`capture/windows/LiveCapture.cs`）的 `Report` 也有一份同样的去重。它在另一个进程、另一种语言里，本来就没法和 TypeScript 共用；它去重是为了少往管道里写帧，和核心程序这边的去重各管各的。
+C# 小工具（`capture/windows/LiveCapture.cs`）的 `Report` 也有一份类似的去重。它在另一个进程、另一种语言里，本来就没法和 TypeScript 共用。它只比较出错原因的文字，为的是重试循环每 2 秒撞上同一个错误时，不反复写日志、发状态帧，和核心程序这边的去重各管各的。
 
 ## Prior requests
 
