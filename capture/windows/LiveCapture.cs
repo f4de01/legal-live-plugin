@@ -137,9 +137,12 @@ namespace LiveCaptureW
                             if (!quietReported && now - lastSound > QuietSeconds)
                             {
                                 quietReported = true;
+                                // 副屏只写一行；怎么查留在日志里给工程师
+                                log.WriteLine(
+                                    "连麦中出现无声提醒：在任务管理器「详细信息」里看出声的 MediaSDK_Server.exe 还是不是 {0}（PID {1}）的直接子进程，按进程采集只带得上直接子进程",
+                                    processName, pid);
                                 Status("caller", Warning, string.Format(
-                                    "连续 {0} 秒没有一点声音。没在连麦可以不管；连麦中出现这条，在任务管理器「详细信息」里看出声的 MediaSDK_Server.exe 还是不是 {1}（PID {2}）的直接子进程，按进程采集只带得上直接子进程",
-                                    QuietSeconds, processName, pid));
+                                    "连续 {0} 秒没声音，没在连麦可不管", QuietSeconds));
                             }
                             return true;
                         },

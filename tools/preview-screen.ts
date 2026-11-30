@@ -98,7 +98,7 @@ pipeline.ingest({ id: '连麦者-1', speaker: '连麦者', atMs: 3_000, text: '�
 pipeline.ingest({ id: '律师-2', speaker: '律师', atMs: 9_000, text: '有没有签书面的劳动', final: false });
 await pipeline.idle();
 // 三个指示各一种级别：替身都不出错，这几条手写，只为看样式
-events.push({ type: 'status', at: 0, stage: 'capture', level: 'warning', reason: '连麦者一路：连续 60 秒没有一点声音。没在连麦可以不管；连麦中出现这条，检查出声进程是否还是主程序的直接子进程' });
+events.push({ type: 'status', at: 0, stage: 'capture', level: 'warning', reason: '连麦者一路：连续 60 秒没声音，没在连麦可不管' });
 events.push({ type: 'status', at: 0, stage: 'recognition', level: 'ok' });
 events.push({ type: 'status', at: 0, stage: 'search', level: 'error', reason: '政府网站搜索超时：15 秒没有返回' });
 
