@@ -16,7 +16,7 @@ import { createRecognizer } from '../asr/recognizer.ts';
 import { loadConfig } from '../config.ts';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { formatScript } from '../script/parse.ts';
-import { endSession, startSession, statusIndicator } from './session.ts';
+import { endSession, errorOrOk, startSession, statusIndicator } from './session.ts';
 
 const { values } = parseArgs({
   options: {
@@ -52,7 +52,8 @@ for (const [model, skipped] of [['流式模型', recognizer.skippedHotwords.stre
   if (skipped.length) console.warn(`热词表里 ${skipped.length} 个术语${model}的词表拼不出来，没挂上：${skipped.join('、')}`);
 }
 
-const reportRecognition = statusIndicator(session, 'recognition', '识别');
+const recognitionIndicator = statusIndicator(session, 'recognition', '识别');
+const reportRecognition = (problem: string | null) => recognitionIndicator(errorOrOk(problem));
 reportRecognition(null);
 
 /** 延迟：片段给出的时刻减去它在录音里对应的时刻（按真实速度喂，录音第 atMs 毫秒在 feedStart + atMs 时喂进去）。 */

@@ -5,15 +5,17 @@
  * 采集小工具在 Windows 上是 capture/windows/ 的 C# 程序，在 Mac 上是 Swift 程序（#13）；核心程序只认下面的输出格式，
  * 换平台只换子进程。标准输出是一串帧，每帧：1 字节类型、4 字节小端的长度、正文。
  *   - 类型 1：连麦者一路的音频；类型 2：律师一路的音频。正文是 16kHz、单声道、16 位小端的 PCM。
- *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "message": 字符串 }。
- *     ok 为 false 时 message 写明原因和处理办法，原样上副屏；为 true 时 message 说在采什么，只打印。
+ *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "level": "ok" | "warning" | "error", "message": 字符串 }。
+ *     level 是这一路的状态指示级别：warning 是提醒（不算故障，如连麦者一路长时间没声音），error 是出错；ok 为 level 是不是 "ok"。
+ *     提醒和出错时 message 写明原因和处理办法，原样上副屏；正常时 message 说在采什么，只打印。
+ *     没有 level 的（旧版小工具）照 ok 理解：false 是出错。
  *   - 认不出的类型跳过这一帧；长度超过 1MB 的算输出乱了，重启小工具。
  * 标准错误是给人看的日志，原样转到本程序的标准错误。
  * 参数：`--process <进程名>`，连麦者一路采哪个开播软件（配置 capture.processName）。
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { isRecord } from '../json.ts';
-import type { Speaker } from '../pipeline/types.ts';
+import type { Indicator, Speaker } from '../pipeline/types.ts';
 
 export const SAMPLE_RATE = 16000;
 
@@ -21,8 +23,8 @@ export interface CaptureOptions {
   command: string;
   args: string[];
   onAudio(speaker: Speaker, samples: Float32Array, sampleRate: number): void;
-  /** 采集指示：null 是两路都正常，否则是原因。只在变化时给。 */
-  onStatus(problem: string | null): void;
+  /** 采集指示：两路合起来的级别和原因。只在变化时给。 */
+  onStatus(indicator: Indicator): void;
   /** 小工具报的状态和日志，给工程师在终端里看。 */
   onLog?(line: string): void;
   /** 小工具退出后等多久重启。 */
@@ -50,21 +52,26 @@ type Channel = keyof typeof CHANNELS;
 export function startCapture(options: CaptureOptions): Capture {
   const restartDelayMs = options.restartDelayMs ?? 2000;
   const log = options.onLog ?? ((line: string) => console.error(line));
-  /** 每一路最近一次报的状态：null 是正常，还没报过的是 undefined。 */
-  const channels: Record<Channel, string | null | undefined> = { caller: undefined, lawyer: undefined };
-  let shown: string | null | undefined;
-  const report = (problem: string | null) => {
-    if (problem === shown) return;
-    shown = problem;
-    options.onStatus(problem);
+  /** 每一路最近一次报的状态，还没报过的是 undefined（算出错：正在启动）。 */
+  const channels: Record<Channel, Indicator | undefined> = { caller: undefined, lawyer: undefined };
+  let shown: string | undefined;
+  const report = (indicator: Indicator) => {
+    const key = JSON.stringify(indicator);
+    if (key === shown) return;
+    shown = key;
+    options.onStatus(indicator);
   };
+  /** 两路合起来：有一路出错就是出错，否则有提醒就是提醒；不正常的每一路都写上。 */
   const reportChannels = () => {
     const problems = (['caller', 'lawyer'] as const).flatMap((channel) => {
       const state = channels[channel];
-      if (state === null) return [];
-      return [`${CHANNELS[channel]}一路${state === undefined ? '正在启动' : `：${state}`}`];
+      if (state === undefined) return [{ level: 'error' as const, reason: `${CHANNELS[channel]}一路正在启动` }];
+      if (state.level === 'ok') return [];
+      return [{ level: state.level, reason: `${CHANNELS[channel]}一路：${state.reason}` }];
     });
-    report(problems.length ? problems.join('；') : null);
+    if (!problems.length) return report({ level: 'ok' });
+    const level = problems.some((p) => p.level === 'error') ? 'error' : 'warning';
+    report({ level, reason: problems.map((p) => p.reason).join('；') });
   };
 
   let stopped = false;
@@ -95,7 +102,7 @@ export function startCapture(options: CaptureOptions): Capture {
       if (current.exitCode === null) current.kill();
       if (stopped) return;
       flush();
-      report(`${problem}，${Math.round(restartDelayMs / 1000)} 秒后重启`);
+      report({ level: 'error', reason: `${problem}，${Math.round(restartDelayMs / 1000)} 秒后重启` });
       restartTimer = setTimeout(launch, restartDelayMs);
     };
 
@@ -134,7 +141,7 @@ export function startCapture(options: CaptureOptions): Capture {
           const status = readStatus(body);
           // 不打印：小工具在标准错误里已经说过一遍
           if (!status) continue;
-          channels[status.channel] = status.ok ? null : status.message;
+          channels[status.channel] = status.indicator;
           reportChannels();
         } else {
           const samples = new Float32Array(body.length >> 1);
@@ -160,8 +167,11 @@ export function startCapture(options: CaptureOptions): Capture {
   };
 }
 
-/** 状态帧：认不出的整帧丢掉（小工具的日志在标准错误里，丢一帧状态最多让指示晚一次变）。 */
-function readStatus(body: Buffer): { channel: Channel; ok: boolean; message: string } | null {
+/**
+ * 状态帧：认不出的整帧丢掉（小工具的日志在标准错误里，丢一帧状态最多让指示晚一次变）。
+ * 没有 level 或 level 认不出的（旧版小工具）照 ok 理解：true 是正常，false 是出错。
+ */
+function readStatus(body: Buffer): { channel: Channel; indicator: Indicator } | null {
   let value: unknown;
   try {
     value = JSON.parse(body.toString('utf8'));
@@ -171,6 +181,8 @@ function readStatus(body: Buffer): { channel: Channel; ok: boolean; message: str
   if (!isRecord(value) || typeof value.ok !== 'boolean') return null;
   const channel = value.channel === 'caller' || value.channel === 'lawyer' ? value.channel : null;
   if (!channel) return null;
-  const message = typeof value.message === 'string' && value.message.trim() ? value.message.trim() : '出错了，小工具没写原因';
-  return { channel, ok: value.ok, message };
+  const level = value.level === 'ok' || value.level === 'warning' || value.level === 'error' ? value.level : value.ok ? 'ok' : 'error';
+  if (level === 'ok') return { channel, indicator: { level } };
+  const reason = typeof value.message === 'string' && value.message.trim() ? value.message.trim() : '出错了，小工具没写原因';
+  return { channel, indicator: { level, reason } };
 }

@@ -255,11 +255,11 @@ describe('副屏服务：状态指示', () => {
     const screen = await startScreenServer(0);
     const controller = new AbortController();
     try {
-      screen.publish({ type: 'status', at: 1, stage: 'search', ok: false, reason: '法律检索出错：HTTP 500' });
+      screen.publish({ type: 'status', at: 1, stage: 'search', level: 'error', reason: '法律检索出错：HTTP 500' });
       screen.publish({ type: 'transcript', at: 2, segment: { id: '连麦者-1', speaker: '连麦者', atMs: 0, text: '我被辞退了。', final: true } });
       screen.publish({ type: 'next-caller', at: 3 });
-      screen.publish({ type: 'status', at: 4, stage: 'search', ok: true });
-      screen.publish({ type: 'status', at: 5, stage: 'search', ok: false, reason: '政府网站搜索出错：HTTP 502' });
+      screen.publish({ type: 'status', at: 4, stage: 'search', level: 'ok' });
+      screen.publish({ type: 'status', at: 5, stage: 'search', level: 'error', reason: '政府网站搜索出错：HTTP 502' });
 
       const response = await fetch(new URL('events', screen.url), { signal: controller.signal });
       const reader = response.body!.getReader();
@@ -270,7 +270,7 @@ describe('副屏服务：状态指示', () => {
       while (messages().length < 2) received += decoder.decode((await reader.read()).value, { stream: true });
 
       expect(messages()).toEqual([
-        { type: 'status', at: 5, stage: 'search', ok: false, reason: '政府网站搜索出错：HTTP 502' },
+        { type: 'status', at: 5, stage: 'search', level: 'error', reason: '政府网站搜索出错：HTTP 502' },
         { type: 'next-caller', at: 3 },
       ]);
     } finally {

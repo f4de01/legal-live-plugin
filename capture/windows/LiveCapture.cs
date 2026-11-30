@@ -4,7 +4,8 @@
 //   live-capture.exe [--process 直播伴侣.exe]
 //
 // 标准输出是一串帧，格式见 src/capture/capture.ts：1 字节类型（1 连麦者音频、2 律师音频、3 状态 JSON）、4 字节小端长度、正文。
-// 音频是 16kHz、单声道、16 位小端 PCM；状态是 {"channel":"caller"|"lawyer","ok":布尔,"message":"…"}，出错时 message 写明原因和处理办法。
+// 音频是 16kHz、单声道、16 位小端 PCM；状态是 {"channel":"caller"|"lawyer","ok":布尔,"level":"ok"|"warning"|"error","message":"…"}，
+// 提醒和出错时 message 写明原因和处理办法。
 // 标准错误是给人看的日志。核心程序退出、管道断了，本工具跟着退出。
 //
 // 按进程采集只读声音，不改变声音的去向，律师照样从耳机里听到连麦者。
@@ -32,6 +33,10 @@ namespace LiveCaptureW
         const int RetryMs = 2000;
         // 连麦者一路连着这么久一点声音都没有，提示检查出声进程
         const double QuietSeconds = 60;
+        // 状态帧的级别，见 Status
+        const string Ok = "ok";
+        const string Warning = "warning";
+        const string Error = "error";
 
         static readonly object OutGate = new object();
         // 每一路（按帧类型）上次写出音频的时刻（Stopwatch 时间戳），由 OutGate 保护
@@ -80,7 +85,7 @@ namespace LiveCaptureW
             int build = WindowsBuild();
             if (build < 20348)
             {
-                Status("caller", false, string.Format("Windows 版本太旧（build {0}），按进程采集要 Windows 10 build 20348 以上：升级 Windows", build));
+                Status("caller", Error, string.Format("Windows 版本太旧（build {0}），按进程采集要 Windows 10 build 20348 以上：升级 Windows", build));
                 Thread.Sleep(Timeout.Infinite);
             }
             string lastProblem = null;
@@ -114,7 +119,7 @@ namespace LiveCaptureW
                 bool quietReported = false;
                 bool exited = false;
                 string capturing = string.Format("在采 {0}（PID {1}）连子进程树", processName, pid);
-                Status("caller", true, capturing);
+                Status("caller", Ok, capturing);
                 lastProblem = null;
                 afterExit = false;
                 try
@@ -128,11 +133,12 @@ namespace LiveCaptureW
                                 return false;
                             }
                             double now = clock.Elapsed.TotalSeconds;
+                            // 无声只报提醒、不报出错：开播前、两次连麦之间本来就没声音
                             if (!quietReported && now - lastSound > QuietSeconds)
                             {
                                 quietReported = true;
-                                Status("caller", false, string.Format(
-                                    "连麦者一路 {0} 秒没有一点声音：没在连麦可以不管；连麦中出现这条，在任务管理器「详细信息」里看出声的 MediaSDK_Server.exe 还是不是 {1}（PID {2}）的直接子进程，按进程采集只带得上直接子进程",
+                                Status("caller", Warning, string.Format(
+                                    "连续 {0} 秒没有一点声音。没在连麦可以不管；连麦中出现这条，在任务管理器「详细信息」里看出声的 MediaSDK_Server.exe 还是不是 {1}（PID {2}）的直接子进程，按进程采集只带得上直接子进程",
                                     QuietSeconds, processName, pid));
                             }
                             return true;
@@ -145,7 +151,7 @@ namespace LiveCaptureW
                                 if (quietReported)
                                 {
                                     quietReported = false;
-                                    Status("caller", true, capturing);
+                                    Status("caller", Ok, capturing);
                                 }
                             }
                             Frame(KindCaller, data, bytes);
@@ -262,7 +268,7 @@ namespace LiveCaptureW
                         (name, id) =>
                         {
                             openedId = id;
-                            Status("lawyer", true, "在采麦克风：" + name);
+                            Status("lawyer", Ok, "在采麦克风：" + name);
                             lastProblem = null;
                         },
                         () =>
@@ -326,14 +332,17 @@ namespace LiveCaptureW
         // 出错状态只在原因变了时报一次，免得每 2 秒重试都刷一遍。返回这次报的原因。
         static string Report(string channel, string lastProblem, string problem)
         {
-            if (problem != lastProblem) Status(channel, false, problem);
+            if (problem != lastProblem) Status(channel, Error, problem);
             return problem;
         }
 
-        static void Status(string channel, bool ok, string message)
+        // level 是状态指示的级别：Ok 正常、Warning 提醒（不算故障，如连麦者一路长时间没声音）、Error 出错。
+        // ok 字段照旧写（level 为 Ok 时 true），给只认 ok 的旧版核心程序。
+        static void Status(string channel, string level, string message)
         {
             log.WriteLine("{0}：{1}", channel == "caller" ? "连麦者一路" : "律师一路", message);
-            string json = string.Format("{{\"channel\":\"{0}\",\"ok\":{1},\"message\":\"{2}\"}}", channel, ok ? "true" : "false", Escape(message));
+            string json = string.Format("{{\"channel\":\"{0}\",\"ok\":{1},\"level\":\"{2}\",\"message\":\"{3}\"}}",
+                channel, level == Ok ? "true" : "false", level, Escape(message));
             byte[] body = Encoding.UTF8.GetBytes(json);
             Frame(KindStatus, body, body.Length);
         }

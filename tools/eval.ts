@@ -179,7 +179,7 @@ async function replay(segments: ReturnType<typeof parseScript>): Promise<{ obser
     clock: { now: () => Date.now() },
     emit: (event, round) => {
       observed.push(round ? { event, round } : { event });
-      if (event.type === 'status') failing = event.ok ? null : event.reason;
+      if (event.type === 'status') failing = event.level === 'error' ? event.reason : null;
     },
     onError: (error) => {
       const message = failing ?? (error instanceof Error ? error.message : String(error));

@@ -1443,7 +1443,7 @@ describe('核心管线：文字记录', () => {
 
 /** 副屏上检索指示收到的每一次变化，只看状态和原因。 */
 function searchStatus(events: ScreenEvent[]) {
-  return events.flatMap((e) => (e.type === 'status' && e.stage === 'search' ? [e.ok ? '正常' : e.reason] : []));
+  return events.flatMap((e) => (e.type === 'status' && e.stage === 'search' ? [e.level === 'ok' ? '正常' : e.reason] : []));
 }
 
 describe('核心管线：出错不打断与状态指示', () => {
