@@ -20,10 +20,11 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
 | `npm run listen -- --caller 连麦者.wav --lawyer 律师.wav [--out 识别结果.txt]` | 两路录音按真实速度进本机语音识别，转写送进核心管线，副屏和回放一样；结束时打印识别延迟和处理器占用。要先 `npm run asr:models` 并在配置里加 `asr`，见 `docs/语音识别.md` |
 | `npm run live [-- --no-open] [--port 0]` | 只在 Windows 上：一条命令起采集小工具、本机语音识别、核心管线和副屏，连麦者一路采直播伴侣（配置 `capture.processName`）连子进程树播放的声音，律师一路采默认麦克风。小工具没编译或源码改过时自动编译。供工程师开发测试，见 `docs/采集.md` |
+| `npm run live:selftest` | 只在 Windows 上：假开播软件念两句话，跑一遍真的 `npm run live`，查采集指示和连麦者的转写。不联网、不花钱，会放出约 15 秒合成语音。改了采集就跑 |
 | `npm run capture:build` | 用 Windows 自带的 C# 编译器编出采集小工具 `capture/windows/bin/live-capture.exe`（不进仓库），不用装 SDK、不用 Docker |
 | `npm run asr:models` | 下载语音识别的两个模型到 `models/`（不进仓库），已有的跳过 |
 | `npm run asr:score -- <剧本> <识别结果>` | 对照剧本给识别结果打分：分说话人的错字率，热词表里法律术语认对几次 |
-| `npm run check` | 类型检查、lint、测试、冒烟检查，最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
+| `npm run check` | 类型检查、lint、测试、冒烟检查、C# 工具编译检查（只在 Windows 上），最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
 | `npm test` | 核心管线的测试，用替身后端和替身检索，不联网 |
 | `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网；假法睿第一次故意出错，查回放不退出、检索指示报错后恢复 |
 | `npm run preview:screen -- <输出.html> [--scroll 像素]` | 生成一份不连事件流的副屏静态网页，三段式输出、三种引用核对结果和出错的检索指示都在里面；`--scroll` 让主区域往下滚，看吸顶的状态指示。改副屏样式后用它看效果；截图用无头浏览器，如 `msedge --headless=new --screenshot=<png> --window-size=1600,1400 file:///<输出.html>` |
