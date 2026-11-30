@@ -37,6 +37,15 @@ export class QuotaExhaustedError extends Error {
   override name = 'QuotaExhaustedError';
 }
 
+/**
+ * 检索源说这一次暂不可用（法睿 3404）。单次只算这一次检索出错：积分够时也会偶尔出现，下一次又正常。
+ * 但积分用尽后法睿也只回它、不再恢复，所以评测数连续出现几次，到数就按额度用完停下（见 src/eval/quota.ts）。
+ * 检索实现本身不计数。
+ */
+export class SearchUnavailableError extends Error {
+  override name = 'SearchUnavailableError';
+}
+
 export interface LawSearch {
   /** signal 触发时这次请求不再有人等：超时、切到下一位或直播结束。实现应随之中止请求。 */
   search(request: LawSearchRequest, signal?: AbortSignal): Promise<Statute[]>;

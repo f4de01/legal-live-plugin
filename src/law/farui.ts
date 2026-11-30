@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isRecord, parseJsonObject } from '../json.ts';
 import { regionName } from '../region.ts';
-import { QuotaExhaustedError, type LawSearch, type LawSearchRequest, type Statute } from './search.ts';
+import { QuotaExhaustedError, SearchUnavailableError, type LawSearch, type LawSearchRequest, type Statute } from './search.ts';
 
 export interface FaRuiOptions {
   /** 法睿开放平台的 API Key，原样放进 Authorization 请求头。 */
@@ -69,9 +69,10 @@ export async function postLawSearch(
 
 /**
  * 积分用尽时的返回码（实测，见 docs/接口/通义法睿.md）：先是 3226「积分额度已用尽」，之后一直是 3404「开放能力暂不可用」。
- * 3404 字面上像临时故障，但实测紧跟 3226 出现、一直不恢复，按积分用尽算。
+ * 3226 一定是积分用尽。3404 积分够时也会偶尔出现、下一次又正常，所以单次只报暂不可用，连续几次算用尽由评测判断。
  */
-const QUOTA_CODES = new Set(['3226', '3404']);
+const QUOTA_CODE = '3226';
+const UNAVAILABLE_CODE = '3404';
 
 /** 实测写「现行有效」；文档的返回示例写「有效」，两种都算。 */
 const IN_FORCE = new Set(['现行有效', '有效']);
@@ -85,7 +86,10 @@ const IN_FORCE = new Set(['现行有效', '有效']);
 export function parseLawResult(raw: Record<string, unknown>): Statute[] {
   if (raw.success !== true) {
     const message = `法睿检索失败：${String(raw.code)} ${String(raw.message)}`;
-    throw QUOTA_CODES.has(String(raw.code)) ? new QuotaExhaustedError(message) : new Error(message);
+    const code = String(raw.code);
+    if (code === QUOTA_CODE) throw new QuotaExhaustedError(message);
+    if (code === UNAVAILABLE_CODE) throw new SearchUnavailableError(message);
+    throw new Error(message);
   }
   const data = isRecord(raw.data) ? raw.data : {};
   const records: unknown[] = Array.isArray(data.records) ? data.records : [];
