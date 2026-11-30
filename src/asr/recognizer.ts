@@ -2,7 +2,7 @@
  * 本机语音识别（sherpa-onnx）：每路声音一个识别流，边说边出临时片段；流式模型判断一句话说完后，
  * 把这一句的音频交给非流式模型重新识别，结果作为定稿片段，副屏上替换这一句的临时文字。两个模型都挂法律术语热词表。
  *
- * 输出不确定，不进自动化测试；质量用录音打分（npm run asr:score），接口实测见 docs/接口/sherpa-onnx.md。
+ * 认出的字不确定，不进自动化测试（片段编号、临时片段和定稿的对应由 test/asr-recognizer.test.ts 用模型替身测）；质量用录音打分（npm run asr:score），接口实测见 docs/接口/sherpa-onnx.md。
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,8 @@ export interface RecognizerOptions {
 
 export interface ChannelHandlers {
   /**
-   * 临时片段（同一句越认越长，每变一次给一次）和定稿片段，同一句的编号相同（`连麦者-3`）。
+   * 临时片段（同一句越认越长，每变一次给一次）和定稿片段，同一句的编号相同（`连麦者-3`）；
+   * 同一个识别器给出的不同句，编号不重复，不论开了几路。
    * 同一路里一句的定稿给出之前，不会给下一句的临时片段；副屏按编号替换，不靠这个顺序。
    */
   onSegment(segment: TranscriptSegment): void;
@@ -108,6 +109,16 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
     return run;
   };
 
+  /**
+   * 片段编号的序号在整个识别器里往上数，不按路重来：同一个说话人重开一路（如采集中断后恢复），
+   * 编号也不会和之前的撞上，副屏不会把旧的一句当成要替换的那一句。
+   */
+  let segmentCount = 0;
+  const nextSegmentId = (speaker: Speaker) => {
+    segmentCount += 1;
+    return `${speaker}-${segmentCount}`;
+  };
+
   return {
     skippedHotwords,
     channel(speaker, { onSegment, onFinalized }) {
@@ -127,8 +138,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
       let heldTemp: TranscriptSegment | null = null;
       let finals: Promise<void> = Promise.resolve();
       /** 正在说的这一句的片段编号：临时片段和它的定稿用同一个，断句后换下一个。 */
-      let segmentNo = 1;
-      const segmentId = () => `${speaker}-${segmentNo}`;
+      let segmentId = nextSegmentId(speaker);
 
       /** 最后一个字在这一路音频里的秒数。 */
       const lastWordAt = (result: OnlineRecognizerResult) => result.start_time + (result.timestamps.at(-1) ?? 0);
@@ -146,8 +156,8 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         audio = audio.slice(Math.max(0, to - kept));
         kept = Math.max(kept, to);
         const atMs = Math.round(lastWordAt(result) * 1000);
-        const id = segmentId();
-        segmentNo += 1;
+        const id = segmentId;
+        segmentId = nextSegmentId(speaker);
         queued += 1;
         heldTemp = null;
         finals = finals.then(async () => {
@@ -178,7 +188,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         const text = tidy(result.text);
         if (text && text !== heard?.text) {
           heard = { text, result };
-          showTemp({ id: segmentId(), speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
+          showTemp({ id: segmentId, speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
         }
       }
 
