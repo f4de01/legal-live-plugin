@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
 import { compareRuns } from '../src/eval/compare.ts';
 import { admitRun, buildRunFile, mergeScenarios, planResume, resumeMeta, summarizeRun } from '../src/eval/run.ts';
+import { evaluateScenario } from '../src/eval/replay.ts';
+import { renderReport } from '../src/eval/report.ts';
 import type { Statute } from '../src/law/search.ts';
 import type { CaseSummary, Citation, RoundInfo, Speaker } from '../src/pipeline/types.ts';
 import type { ScriptExpectations } from '../src/script/expectations.ts';
@@ -422,5 +424,64 @@ describe('评测：开跑前报预估积分，整套要加 --all', () => {
 
   it('--into 补跑时没有要补的剧本，不用 --all 也不拦', () => {
     expect(admitRun([], { byName: false, all: false }, null).go).toBe(true);
+  });
+});
+
+describe('评测：替身跑一段剧本，记下每轮的检索词', () => {
+  const 剧本 = [
+    '# 劳动争议：口头辞退',
+    '# 情况：口语化',
+    '# 预期案由：劳动争议',
+    '# 预期地域：江苏省苏州市',
+    '# 预期追问：有没有签书面劳动合同',
+    '# 预期法规：《中华人民共和国劳动合同法》第四十七条',
+    '00:00 连麦者：我在苏州一家公司干了三年，老板口头让我明天别来了。',
+    '00:01 连麦者：月薪八千，每个月银行卡发。',
+    '00:02 连麦者：公司也没给书面通知。',
+  ].join('\n');
+  const 苏州 = { province: '江苏省', city: '苏州市' };
+  /** 替身问题总结三轮依次给出的检索词，第二轮和第一轮只差空白。 */
+  const 检索词 = [['违法解除劳动合同', '赔偿金'], [' 违法解除劳动合同  赔偿金'], ['经济补偿']];
+
+  it('结果.json 里每段有每轮的检索词、地域和是否沿用，lawSearches 只数真检索；报告写明沿用了几次', async () => {
+    let summaries = 0;
+    let searches = 0;
+    const result = await evaluateScenario('劳动-口头辞退', 剧本, {
+      llm: {
+        async *stream(request) {
+          if (!request.json) {
+            yield '可以要赔偿。';
+            return;
+          }
+          const searchTerms = 检索词[summaries++] ?? ['经济补偿'];
+          yield JSON.stringify({ ...辞退, region: 苏州, searchTerms, followUps: [] });
+        },
+      },
+      law: {
+        search() {
+          searches += 1;
+          return Promise.resolve([劳动合同法第四十七条]);
+        },
+      },
+      gov: { search: () => Promise.resolve([]) },
+    });
+    const run: unknown = JSON.parse(JSON.stringify(buildRunFile({ label: '替身', startedAt: '2026-11-30T00:00:00Z', commit: 'abc' }, [result])));
+
+    expect(run).toMatchObject({
+      scenarios: [
+        {
+          lawSearches: 2,
+          searches: [
+            { round: 1, query: '违法解除劳动合同 赔偿金', region: '江苏省苏州市', reused: false },
+            { round: 2, query: '违法解除劳动合同 赔偿金', region: '江苏省苏州市', reused: true },
+            { round: 3, query: '经济补偿', region: '江苏省苏州市', reused: false },
+          ],
+        },
+      ],
+    });
+    expect(searches).toBe(2);
+    expect(renderReport(buildRunFile({ label: '替身', startedAt: '2026-11-30T00:00:00Z', commit: 'abc' }, [result]))).toContain(
+      '法规检索：真检索 2 次，沿用 1 次',
+    );
   });
 });
