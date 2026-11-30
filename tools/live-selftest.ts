@@ -6,14 +6,15 @@
  * 做法：把 Windows PowerShell 复制成一个独有名字的「开播软件」，配置里 capture.processName 指向它；
  * 大模型、法律检索、政府网站搜索指向本机没人听的端口（检索指示会报错，不花钱）；语音识别用仓库 models/ 里的模型。
  * 等 live 报出「找不到开播软件」（说明采集已经起来）再让假开播软件用 Windows 自带的中文语音念两句连麦者的话，念完退出。
- * 通过的条件：采集指示依次是「找不到」→「正常」→「开播软件退出了」，并且出现一句连麦者的定稿转写。
+ * 通过的条件：采集指示依次是「找不到」→「正常」→「开播软件退出了」，并且出现一句连麦者的定稿转写；
+ * 最后往标准输入写 q，live 正常退出，--out 文件里有那句连麦者的定稿。
  *
  * 会从扬声器或耳机放出约 15 秒的合成语音；律师一路照常采默认麦克风。
  * 踩过的坑（#26）：live 在没人打开副屏时要先等 10 秒才起采集，机器忙时加载模型还要几十秒，
  * 所以按输出里的那一行起假开播软件，不按固定的秒数。
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,10 +63,11 @@ writeFileSync(config, JSON.stringify({
 }));
 
 const lines: string[] = [];
-const live = spawn(process.execPath, ['--import', 'tsx', 'src/cli/live.ts', '--no-open', '--port', '0'], {
+const out = join(dir, '识别结果.txt');
+const live = spawn(process.execPath, ['--import', 'tsx', 'src/cli/live.ts', '--no-open', '--port', '0', '--out', out], {
   cwd: root,
   env: { ...process.env, LEGAL_LIVE_CONFIG: config },
-  stdio: ['ignore', 'pipe', 'pipe'],
+  stdio: ['pipe', 'pipe', 'pipe'],
 });
 for (const stream of [live.stdout, live.stderr]) {
   stream.setEncoding('utf8');
@@ -104,10 +106,16 @@ try {
   results.push(['开播软件打开后，采集指示恢复正常', seen(/采集指示：正常/, startedAt)]);
   results.push(['连麦者的话出了定稿转写（含「赔偿」）', seen(/\] 连麦者：.*赔偿/, startedAt)]);
   results.push(['开播软件退出后，采集指示写「开播软件退出了」', true]);
+  // 和律师按 Ctrl+C 一样走正常收尾：exit 里写 --out（#47）
+  live.stdin.write('q\n');
+  await new Promise((resolve) => (live.exitCode !== null ? resolve(null) : live.once('exit', resolve)));
+  results.push(['输入 q 后 live 正常退出（退出码 0）', live.exitCode === 0]);
+  const written = existsSync(out) ? readFileSync(out, 'utf8') : '';
+  results.push(['--out 写下了连麦者的定稿（含「赔偿」）', /连麦者：.*赔偿/.test(written)]);
 } catch (error) {
   results.push([error instanceof Error ? error.message : String(error), false]);
 } finally {
-  live.kill();
+  if (live.exitCode === null) live.kill();
   await new Promise((resolve) => (live.exitCode !== null ? resolve(null) : live.once('exit', resolve)));
   rmSync(dir, { recursive: true, force: true });
 }

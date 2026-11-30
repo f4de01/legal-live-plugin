@@ -64,7 +64,7 @@ const channels: Record<Speaker, ReturnType<typeof recognizer.channel>> = {
 };
 const out = values.out;
 if (out) {
-  // Ctrl+C 时 session 直接 process.exit，只有 exit 事件里还能同步写
+  // Ctrl+C 或 q 时 session 直接 process.exit，只有 exit 事件里还能同步写
   process.on('exit', () => {
     writeFileSync(out, formatScript(finals));
     console.log(`定稿片段 ${finals.length} 段写进 ${out}，打分：npm run asr:score -- <剧本> ${out}`);
@@ -81,7 +81,7 @@ const capture = startCapture({
 });
 // 退出（Ctrl+C）时带走采集小工具
 process.on('exit', () => void capture.stop());
-console.log(`实时采集中：连麦者一路采 ${config.capture.processName} 连子进程树，律师一路采默认麦克风。按 Ctrl+C 退出并写下文字记录。`);
+console.log(`实时采集中：连麦者一路采 ${config.capture.processName} 连子进程树，律师一路采默认麦克风。按 Ctrl+C（或输入 q 回车）退出并写下文字记录。`);
 
 /** 采集小工具没编译、或源码改过了：用 Windows 自带的 C# 编译器重新编一遍。 */
 function buildIfStale() {
