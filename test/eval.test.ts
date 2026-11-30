@@ -1,0 +1,305 @@
+import { describe, expect, it } from 'vitest';
+import { measureScenario, type Observed, type ScenarioResult } from '../src/eval/measure.ts';
+import { compareRuns } from '../src/eval/compare.ts';
+import { buildRunFile, summarizeRun } from '../src/eval/run.ts';
+import type { Statute } from '../src/law/search.ts';
+import type { CaseSummary, Citation, RoundInfo, Speaker } from '../src/pipeline/types.ts';
+import type { ScriptExpectations } from '../src/script/expectations.ts';
+
+const 劳动合同法第四十七条: Statute = {
+  lawName: '中华人民共和国劳动合同法',
+  article: '第四十七条',
+  text: '经济补偿按劳动者在本单位工作的年限……',
+  validity: '现行有效',
+  inForce: true,
+  level: '法律',
+};
+
+const 辞退: CaseSummary = { gist: '被公司口头辞退', facts: ['干了三年'], caseType: '劳动争议', region: null };
+
+const 预期: ScriptExpectations = {
+  situations: ['口语化'],
+  caseTypes: ['劳动争议'],
+  region: '全国',
+  followUps: ['有没有签书面劳动合同'],
+  statutes: [{ lawName: '中华人民共和国劳动合同法', article: '第四十七条' }],
+};
+
+function said(at: number, speaker: Speaker, text: string): Observed {
+  return { event: { type: 'transcript', at, segment: { speaker, atMs: at, text, final: true } } };
+}
+function summary(at: number, round: RoundInfo, followUps: string[] = [], s: CaseSummary = 辞退, regionLabel = '全国'): Observed {
+  return { event: { type: 'summary', at, summary: s, regionLabel, followUps }, round };
+}
+function statutes(at: number, round: RoundInfo, list: Statute[] = [劳动合同法第四十七条]): Observed {
+  return { event: { type: 'statutes', at, statutes: list }, round };
+}
+function writing(at: number, round: RoundInfo, text = '可以'): Observed {
+  return { event: { type: 'conclusion', at, text, done: false }, round };
+}
+function done(at: number, round: RoundInfo, citations: Citation[] = [], text = '可以要赔偿。'): Observed {
+  return { event: { type: 'conclusion', at, text, done: true, citations }, round };
+}
+
+describe('评测：一段剧本与预期的对照', () => {
+  const 借贷: CaseSummary = { gist: '表哥借钱不还', facts: [], caseType: '民间借贷', region: null };
+  const 两个问题: ScriptExpectations = { ...预期, caseTypes: ['劳动争议', '民间借贷'] };
+
+  it('案由按先后都出现过、连麦结束时显示的是最后一个，才算命中', () => {
+    const r = (id: number) => ({ id, triggeredAt: 0 });
+    const 先后都有 = measureScenario('劳动-改口后换问题', [summary(1, r(1)), summary(2, r(2), [], 借贷)], 两个问题);
+    const 只有前一个 = measureScenario('劳动-改口后换问题', [summary(1, r(1)), summary(2, r(2))], 两个问题);
+    const 最后又回去了 = measureScenario('劳动-改口后换问题', [summary(1, r(1)), summary(2, r(2), [], 借贷), summary(3, r(3))], 两个问题);
+
+    expect(先后都有.expected.caseTypes).toEqual({ expected: ['劳动争议', '民间借贷'], shown: ['劳动争议', '民间借贷'], hit: true });
+    expect(只有前一个.expected.caseTypes).toEqual({ expected: ['劳动争议', '民间借贷'], shown: ['劳动争议'], hit: false });
+    expect(最后又回去了.expected.caseTypes.hit).toBe(false);
+  });
+
+  it('地域按连麦结束时副屏地域标签上的字对照', () => {
+    const r = (id: number) => ({ id, triggeredAt: 0 });
+    const 苏州 = { province: '江苏省', city: '苏州市' };
+    const result = measureScenario('劳动-工伤公司不认', [
+      summary(1, r(1)),
+      summary(2, r(2), [], { ...辞退, region: 苏州 }, '江苏省苏州市'),
+    ], { ...预期, region: '江苏省苏州市' });
+    const 没出总结 = measureScenario('劳动-工伤公司不认', [], 预期);
+
+    expect(result.expected.region).toEqual({ expected: '江苏省苏州市', shown: '江苏省苏州市', hit: true });
+    expect(没出总结.expected.region).toEqual({ expected: '全国', shown: null, hit: false });
+  });
+
+  it('预期追问按意思相近对照副屏出现过的追问；律师先问出口的不算系统命中', () => {
+    const r1 = { id: 1, triggeredAt: 0 };
+    const result = measureScenario('劳动-口头辞退', [
+      said(1_000, '连麦者', '我被辞退了。'),
+      said(4_000, '律师', '您在哪个城市？'),
+      summary(5_000, r1, ['您在哪个城市？', '您和公司签过书面劳动合同吗？', '公司给出的辞退理由是什么？']),
+    ], { ...预期, followUps: ['有没有签书面劳动合同', '您在哪个城市', '对方一个月收入多少'] });
+
+    expect(result.expected.followUps).toEqual([
+      { expected: '有没有签书面劳动合同', verdict: 'hit', shown: '您和公司签过书面劳动合同吗？' },
+      { expected: '您在哪个城市', verdict: 'lawyer-first', shown: '您在哪个城市？' },
+      { expected: '对方一个月收入多少', verdict: 'missing', shown: null },
+    ]);
+  });
+
+  it('预期追问和模型原话换了说法、语序时也认得出（取自一次真跑）', () => {
+    const r1 = { id: 1, triggeredAt: 0 };
+    const result = measureScenario('消费-饭店吃坏肚子', [
+      summary(5_000, r1, [
+        '医院病历上有没有记载“食物中毒”或“疑似与饮食有关”？',
+        '是否保留了饭店消费的付款记录、小票或点菜单？',
+        '和餐厅沟通过吗？对方是什么态度？',
+      ]),
+    ], { ...预期, followUps: ['医院的诊断有没有写是食物中毒或者跟吃的有关', '有没有留着小票或付款记录', '吃剩的饭菜有没有留下、拍照'] });
+
+    expect(result.expected.followUps.map((f) => f.verdict)).toEqual(['hit', 'hit', 'missing']);
+  });
+
+  it('预期法规分别看法规原文里查到没有、结论里核对通过地引用了没有', () => {
+    const r1 = { id: 1, triggeredAt: 0 };
+    const 第八十七条: Statute = { ...劳动合同法第四十七条, lawName: '中华人民共和国劳动合同法（2012年修正）', article: '第八十七条' };
+    const 江苏工伤办法: Statute = { ...劳动合同法第四十七条, lawName: '江苏省实施《工伤保险条例》办法', article: '第五条' };
+    const result = measureScenario('劳动-口头辞退', [
+      statutes(1_000, r1, [劳动合同法第四十七条, 第八十七条, 江苏工伤办法]),
+      done(2_000, r1, [{ cited: '《劳动合同法》第四十七条', start: 0, check: 'verified', statute: 劳动合同法第四十七条 }]),
+    ], {
+      ...预期,
+      statutes: [
+        { lawName: '中华人民共和国劳动合同法', article: '第四十七条' },
+        { lawName: '中华人民共和国劳动合同法', article: '第八十七条' },
+        { lawName: '中华人民共和国劳动合同法', article: '第四十八条' },
+        { lawName: '江苏省实施《工伤保险条例》办法', article: '' },
+      ],
+    });
+
+    expect(result.expected.statutes).toEqual([
+      { expected: '《中华人民共和国劳动合同法》第四十七条', retrieved: true, cited: true },
+      { expected: '《中华人民共和国劳动合同法》第八十七条', retrieved: true, cited: false },
+      { expected: '《中华人民共和国劳动合同法》第四十八条', retrieved: false, cited: false },
+      { expected: '《江苏省实施〈工伤保险条例〉办法》', retrieved: true, cited: false },
+    ]);
+  });
+});
+
+describe('评测：只写了名称的预期法规', () => {
+  const 只写名称 = (lawName: string): ScriptExpectations => ({ ...预期, statutes: [{ lawName, article: '' }] });
+  const 查到 = (lawName: string) => [statutes(1_000, { id: 1, triggeredAt: 0 }, [{ ...劳动合同法第四十七条, lawName }])];
+
+  it('名称整个对上才算查到，不计「中华人民共和国」前缀和版本后缀', () => {
+    expect(measureScenario('甲', 查到('劳动合同法（2012年修正）'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(true);
+  });
+
+  it('只是名称里含着、或被含着的另一部法规，不算查到', () => {
+    expect(measureScenario('甲', 查到('工伤保险条例'), 只写名称('江苏省实施《工伤保险条例》办法')).expected.statutes[0]?.retrieved).toBe(false);
+    expect(measureScenario('甲', 查到('中华人民共和国劳动合同法实施条例'), 只写名称('中华人民共和国劳动合同法')).expected.statutes[0]?.retrieved).toBe(false);
+  });
+});
+
+describe('评测：一段剧本的引用核对统计', () => {
+  it('写完的结论里每一处引用都计数，未核实的另外列出原文；写到一半的不重复计', () => {
+    const r1 = { id: 1, triggeredAt: 0 };
+    const r2 = { id: 2, triggeredAt: 20_000 };
+    const result = measureScenario('劳动-口头辞退', [
+      writing(5_000, r1, '依照《中华人民共和国劳动合同法》第四十七条'),
+      done(6_000, r1, [
+        { cited: '《中华人民共和国劳动合同法》第四十七条', start: 2, check: 'verified', statute: 劳动合同法第四十七条 },
+        { cited: '《劳动法》第二十八条', start: 30, check: 'unverified' },
+      ]),
+      { event: { type: 'conclusion', at: 26_000, text: '依照', done: true, interrupted: true, citations: [
+        { cited: '《国营企业辞退违纪职工暂行规定》第二条', start: 2, check: 'not-in-force', statute: { ...劳动合同法第四十七条, inForce: false } },
+        { cited: '《劳动法》第二十八条', start: 30, check: 'unverified' },
+      ] }, round: r2 },
+    ], 预期);
+
+    expect(result.citations).toEqual({
+      total: 4,
+      verified: 1,
+      notInForce: 1,
+      unverified: 2,
+      unverifiedCited: ['《劳动法》第二十八条', '《劳动法》第二十八条'],
+      interrupted: 1,
+    });
+  });
+});
+
+describe('评测：一段剧本的三段耗时', () => {
+  it('每一轮的问题总结、法规原文、结论开始输出，各自从触发时刻算到上屏', () => {
+    const r1 = { id: 1, triggeredAt: 10_000 };
+    const r2 = { id: 2, triggeredAt: 30_000 };
+    const result = measureScenario('劳动-口头辞退', [
+      said(10_000, '连麦者', '我被辞退了。'),
+      summary(12_500, r1),
+      statutes(14_000, r1),
+      writing(16_000, r1),
+      writing(17_000, r1),
+      done(19_000, r1),
+      said(30_000, '连麦者', '干了三年。'),
+      summary(32_000, r2),
+      // 律师问了一条追问，副屏就地撤下：同一轮再发一次问题总结，不算新的耗时
+      summary(33_000, r2),
+      statutes(36_000, r2),
+      writing(39_500, r2),
+      done(41_000, r2),
+    ], 预期);
+
+    expect(result.rounds).toEqual([
+      { id: 1, summaryMs: 2_500, statutesMs: 4_000, conclusionStartMs: 6_000, conclusionDoneMs: 9_000 },
+      { id: 2, summaryMs: 2_000, statutesMs: 6_000, conclusionStartMs: 9_500, conclusionDoneMs: 11_000 },
+    ]);
+  });
+
+  it('被新一轮取代、没上屏的那一段记为空，重新查的轮次没有问题总结', () => {
+    const r1 = { id: 1, triggeredAt: 0 };
+    const r2 = { id: 2, triggeredAt: 1_000 };
+    const r3 = { id: 3, triggeredAt: 50_000 };
+    const result = measureScenario('劳动-口头辞退', [
+      summary(2_000, r1),
+      summary(3_500, r2),
+      statutes(6_000, r2),
+      writing(8_000, r2),
+      done(9_000, r2),
+      statutes(53_000, r3),
+      writing(55_000, r3),
+      done(56_000, r3),
+    ], 预期);
+
+    expect(result.rounds).toEqual([
+      { id: 1, summaryMs: 2_000, statutesMs: null, conclusionStartMs: null, conclusionDoneMs: null },
+      { id: 2, summaryMs: 2_500, statutesMs: 5_000, conclusionStartMs: 7_000, conclusionDoneMs: 8_000 },
+      { id: 3, summaryMs: null, statutesMs: 3_000, conclusionStartMs: 5_000, conclusionDoneMs: 6_000 },
+    ]);
+  });
+});
+
+/** 一段只带耗时和引用统计的结果，其余按全中填（乙的地域没中）。 */
+function scenario(name: string, summaryMs: (number | null)[], unverified: number): ScenarioResult {
+  return {
+    name,
+    situations: ['口语化'],
+    rounds: summaryMs.map((ms, i) => ({ id: i + 1, summaryMs: ms, statutesMs: null, conclusionStartMs: null, conclusionDoneMs: null })),
+    citations: { total: unverified + 1, verified: 1, notInForce: 0, unverified, unverifiedCited: [], interrupted: 0 },
+    expected: {
+      caseTypes: { expected: ['劳动争议'], shown: ['劳动争议'], hit: true },
+      region: { expected: '全国', shown: '全国', hit: name !== '乙' },
+      followUps: [{ expected: '有没有签合同', verdict: 'hit', shown: '有没有签合同？' }, { expected: '工资多少', verdict: 'missing', shown: null }],
+      statutes: [{ expected: '《民法典》第六百七十五条', retrieved: true, cited: false }],
+    },
+    screen: { summary: null, followUps: [], statutes: [], conclusion: null },
+    errors: [],
+  };
+}
+
+describe('评测：整套汇总', () => {
+  it('三段耗时各给中位数、九成分位、最长和达标的轮数；虚构引用和预期命中按整套加总', () => {
+    const run = summarizeRun([
+      scenario('甲', [1_000, 2_000, 3_000, 4_000, null], 0),
+      scenario('乙', [5_000, 6_000, 7_000, 8_000, 9_000, 10_000], 2),
+    ]);
+
+    expect(run.latency.summary).toEqual({ targetMs: 3_000, count: 10, missed: 0, p50: 5_000, p90: 9_000, max: 10_000, withinTarget: 3 });
+    expect(run.citations).toEqual({ total: 4, verified: 2, notInForce: 0, unverified: 2, interrupted: 0 });
+    expect(run.hits).toEqual({
+      caseTypes: { hit: 2, of: 2 },
+      region: { hit: 1, of: 2 },
+      followUps: { hit: 2, of: 4 },
+      statutesRetrieved: { hit: 2, of: 2 },
+      statutesCited: { hit: 0, of: 2 },
+    });
+  });
+});
+
+describe('评测：整套汇总里没上屏的轮次', () => {
+  it('出错没上屏、之后也没有更新的一轮补上的，算没达标；被更新一轮取代的不算', () => {
+    const timing = (id: number, statutesMs: number | null) => ({ id, summaryMs: 2_000, statutesMs, conclusionStartMs: null, conclusionDoneMs: null });
+    const result: ScenarioResult = {
+      ...scenario('甲', [], 0),
+      // 第 1 轮被第 2 轮取代；第 4 轮之后再没有法规原文上屏（如法律检索超时）
+      rounds: [timing(1, null), timing(2, 4_000), timing(3, 6_000), timing(4, null)],
+    };
+
+    expect(summarizeRun([result]).latency.statutes).toEqual({
+      targetMs: 5_000, count: 2, missed: 1, p50: 4_000, p90: 6_000, max: 6_000, withinTarget: 1,
+    });
+  });
+});
+
+describe('评测：两次结果并排比较', () => {
+  /** 存成文件再读回来：比较读的是结果文件。 */
+  const saved = (label: string, results: ScenarioResult[], commit = 'abc1234'): unknown =>
+    JSON.parse(JSON.stringify(buildRunFile({ label, startedAt: '2026-11-29T08:00:00.000Z', commit }, results)));
+
+  it('整套和每段剧本的指标一行一项，两次的值并排，后一次比前一次的变化另起一列', () => {
+    const before = saved('deepseek-flash', [scenario('甲', [2_000, 3_000, 4_000], 0)]);
+    const after = saved('deepseek-pro', [scenario('甲', [3_000, 4_000, 5_000], 2), scenario('丙', [1_000], 0)]);
+
+    const table = compareRuns(before, after);
+
+    expect(table).toContain('| 问题总结和追问耗时中位（秒） | 3.0 | 4.0 | +1.0 |');
+    expect(table).toContain('| 未核实的引用（处） | 0 | 2 | +2 |');
+    expect(table).toContain('| 追问命中 | 1/2 | 1/2 | 0 |');
+    // 只在后一次里有的剧本，前一次那列空着
+    expect(table).toMatch(/## 丙[\s\S]*\| 问题总结和追问耗时中位（秒） \| — \| 1\.0 \| — \|/);
+  });
+
+  it('后端一样（如只改了提示词）时，列名靠代码版本分清前后', () => {
+    const table = compareRuns(saved('deepseek-flash', [], 'abc1234'), saved('deepseek-flash', [], 'def5678'));
+
+    expect(table).toMatch(/\| 指标 \| deepseek-flash（abc1234[^|]*） \| deepseek-flash（def5678[^|]*） \| 变化 \|/);
+  });
+
+  it('命中数的分母变了（如剧本改了预期）时不算变化', () => {
+    const fewer = scenario('甲', [], 0);
+    const more: ScenarioResult = {
+      ...fewer,
+      expected: { ...fewer.expected, followUps: [...fewer.expected.followUps, { expected: '有没有借条', verdict: 'hit', shown: '有借条吗？' }] },
+    };
+
+    expect(compareRuns(saved('a', [fewer]), saved('b', [more]))).toContain('| 追问命中 | 1/2 | 2/3 | — |');
+  });
+
+  it('不是评测结果的文件报错，不出一张空表', () => {
+    expect(() => compareRuns({ hello: 1 }, saved('x', []))).toThrow('不是评测结果');
+  });
+});

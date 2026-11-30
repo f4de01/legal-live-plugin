@@ -3,7 +3,7 @@ import { createPipeline, type PipelineDeps } from '../src/pipeline/pipeline.ts';
 import type { LlmBackend, LlmRequest } from '../src/llm/backend.ts';
 import type { LawSearch, LawSearchRequest, Statute } from '../src/law/search.ts';
 import type { GovPage, GovSearch, GovSearchRequest } from '../src/gov/search.ts';
-import type { CallRecord, ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
+import type { CallRecord, RoundInfo, ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 
 const 默认结论 = '可以主张赔偿，具体看工作年限和工资。';
 
@@ -1577,5 +1577,75 @@ describe('核心管线：出错不打断与状态指示', () => {
 
     expect(statutes()).toHaveLength(1);
     expect(searchStatus(events)).toEqual(['大模型后端出错：请求超出限额']);
+  });
+});
+
+describe('核心管线：每一轮的触发时刻（评测按它算耗时）', () => {
+  /** 时钟可拨；第一次问题总结要等放行才回答。emit 收到的轮次标注一并记下。 */
+  function heldSetup() {
+    let now = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let summaries = 0;
+    const llm: LlmBackend = {
+      async *stream(request) {
+        if (!request.json) {
+          yield 默认结论;
+          return;
+        }
+        summaries += 1;
+        if (summaries === 1) await held;
+        yield 辞退回答;
+      },
+    };
+    const tagged: { event: ScreenEvent; round: RoundInfo | undefined }[] = [];
+    const pipeline = createPipeline({
+      llm,
+      law: scriptedLaw(...Array.from({ length: 5 }, () => [劳动合同法第四十七条])),
+      gov: scriptedGov(),
+      clock: { now: () => now },
+      emit: (event, round) => tagged.push({ event, round }),
+      onError: () => {},
+    });
+    const of = (type: ScreenEvent['type']) => tagged.filter((t) => t.event.type === type).map((t) => t.round);
+    return { pipeline, release, of, setNow: (at: number) => (now = at) };
+  }
+
+  it('总结在途时连麦者又说了话，合并成的下一轮从最后一句实质更新说完时算起，寒暄不算', async () => {
+    const { pipeline, release, of, setNow } = heldSetup();
+
+    setNow(1_000);
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    setNow(3_000);
+    pipeline.ingest(said('连麦者', 2_000, '我在那干了三年，月薪八千。'));
+    setNow(3_500);
+    pipeline.ingest(said('连麦者', 2_500, '谢谢律师。'));
+    setNow(6_000);
+    release();
+    await pipeline.idle();
+
+    expect(of('summary')).toEqual([
+      { id: 1, triggeredAt: 1_000 },
+      { id: 2, triggeredAt: 3_000 },
+    ]);
+    expect(of('statutes').at(-1)).toEqual({ id: 2, triggeredAt: 3_000 });
+    expect(of('gov').at(-1)).toEqual({ id: 2, triggeredAt: 3_000 });
+    expect(of('conclusion').at(-1)).toEqual({ id: 2, triggeredAt: 3_000 });
+    expect(of('transcript')).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('重新查的法规原文和结论，从律师按下重新查时算起', async () => {
+    const { pipeline, release, of, setNow } = heldSetup();
+    setNow(1_000);
+    pipeline.ingest(said('连麦者', 0, '我被公司口头辞退了。'));
+    release();
+    await pipeline.idle();
+
+    setNow(20_000);
+    pipeline.recheck();
+    await pipeline.idle();
+
+    expect(of('statutes').at(-1)).toEqual({ id: 2, triggeredAt: 20_000 });
+    expect(of('conclusion').at(-1)).toEqual({ id: 2, triggeredAt: 20_000 });
   });
 });

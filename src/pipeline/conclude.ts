@@ -124,6 +124,11 @@ function check(cited: string, start: number, lawName: string, article: string, s
   return { cited, start, check: found.inForce ? 'verified' : 'not-in-force', statute: found };
 }
 
+/** 两个法规名称是不是同一部法规，按引用核对的规则：不计「中华人民共和国」前缀、书名号、空白和版本后缀。 */
+export function sameLawName(a: string, b: string): boolean {
+  return lawKey(a) === lawKey(b);
+}
+
 function lawKey(name: string): string {
   return withoutVersion(name.replace(/[\s《》]/g, '')).replace(/^中华人民共和国/, '');
 }

@@ -76,6 +76,16 @@ export type Citation =
   | { cited: string; start: number; check: 'verified' | 'not-in-force'; statute: Statute }
   | { cited: string; start: number; check: 'unverified' };
 
+/**
+ * 副屏上一条内容属于哪一轮三段式输出，随问题总结、法规原文、政府网站搜索结果和结论一起交给 emit，副屏不用，评测按它算耗时。
+ * triggeredAt 是时钟给出的触发时刻：这一轮所依据的对话里，最后一句实质更新说完（进管线）的那一刻；重新查的轮次是律师按下的那一刻。
+ * id 越大越新，重新查也编新号。
+ */
+export interface RoundInfo {
+  id: number;
+  triggeredAt: number;
+}
+
 export interface Clock {
   now(): number;
 }
