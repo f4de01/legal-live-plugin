@@ -19,7 +19,10 @@ export interface RecognizerOptions {
 }
 
 export interface ChannelHandlers {
-  /** 临时片段（同一句越认越长，每变一次给一次）和定稿片段。同一路里一句的定稿给出之前，不会给下一句的临时片段。 */
+  /**
+   * 临时片段（同一句越认越长，每变一次给一次）和定稿片段，同一句的编号相同（`连麦者-3`）。
+   * 同一路里一句的定稿给出之前，不会给下一句的临时片段；副屏按编号替换，不靠这个顺序。
+   */
   onSegment(segment: TranscriptSegment): void;
   /** 每句定稿之后报一次：null 是定稿模型正常；否则是出错原因，这一句改用流式模型的字定稿。 */
   onFinalized(problem: string | null): void;
@@ -123,6 +126,9 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
       let queued = 0;
       let heldTemp: TranscriptSegment | null = null;
       let finals: Promise<void> = Promise.resolve();
+      /** 正在说的这一句的编号：临时片段和它的定稿用同一个，断句后换下一个。 */
+      let sentence = 1;
+      const sentenceId = () => `${speaker}-${sentence}`;
 
       /** 最后一个字在这一路音频里的秒数。 */
       const lastWordAt = (result: OnlineRecognizerResult) => result.start_time + (result.timestamps.at(-1) ?? 0);
@@ -140,6 +146,8 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         audio = audio.slice(Math.max(0, to - kept));
         kept = Math.max(kept, to);
         const atMs = Math.round(lastWordAt(result) * 1000);
+        const id = sentenceId();
+        sentence += 1;
         queued += 1;
         heldTemp = null;
         finals = finals.then(async () => {
@@ -155,7 +163,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
           const held = queued === 0 ? heldTemp : null;
           if (held) heldTemp = null;
           try {
-            onSegment({ speaker, atMs, text, final: true });
+            onSegment({ id, speaker, atMs, text, final: true });
             onFinalized(problem);
             if (held) onSegment(held);
           } catch (error) {
@@ -170,7 +178,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         const text = tidy(result.text);
         if (text && text !== heard?.text) {
           heard = { text, result };
-          showTemp({ speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
+          showTemp({ id: sentenceId(), speaker, atMs: Math.round(lastWordAt(result) * 1000), text, final: false });
         }
       }
 

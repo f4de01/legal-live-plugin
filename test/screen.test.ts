@@ -2,7 +2,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 import { startScreenServer } from '../src/screen/server.ts';
+import { transcriptAfter } from '../src/screen/transcript.js';
 
 const source = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
 
@@ -46,6 +48,45 @@ describe('副屏网页', () => {
     expect(script).not.toMatch(/el\(\s*'(a|button|input|select|textarea)'/);
     expect(script).not.toMatch(/contentEditable|createElement\(\s*'/);
     expect(markup).not.toMatch(/contenteditable/i);
+  });
+});
+
+describe('副屏转写区：按句子编号放片段', () => {
+  const temp = (id: string, speaker: TranscriptSegment['speaker'], text: string): TranscriptSegment => ({ id, speaker, atMs: 0, text, final: false });
+  const final = (id: string, speaker: TranscriptSegment['speaker'], text: string): TranscriptSegment => ({ id, speaker, atMs: 0, text, final: true });
+  const shown = (lines: readonly TranscriptSegment[]) => lines.map((l) => `${l.speaker}${l.final ? '' : '（灰）'}：${l.text}`);
+  const asEvents = (segments: (TranscriptSegment | 'next-caller')[]): ScreenEvent[] =>
+    segments.map((s) => (s === 'next-caller' ? { type: 'next-caller', at: 0 } : { type: 'transcript', at: 0, segment: s }));
+  const play = (segments: (TranscriptSegment | 'next-caller')[], start: readonly TranscriptSegment[] = []) => asEvents(segments).reduce(transcriptAfter, start);
+
+  it('同一句先临时后定稿，只占一行，最后是定稿的字', () => {
+    expect(shown(play([temp('c1', '连麦者', '我被'), temp('c1', '连麦者', '我被辞退'), final('c1', '连麦者', '我被辞退了。')]))).toEqual(['连麦者：我被辞退了。']);
+  });
+
+  it('下一句的临时片段先于上一句的定稿到，两句各占一行，都是对的字，不留灰字', () => {
+    const lines = play([temp('c1', '连麦者', '我被辞'), temp('c2', '连麦者', '老板'), final('c1', '连麦者', '我被辞退了。'), final('c2', '连麦者', '老板没给补偿。')]);
+    expect(shown(lines)).toEqual(['连麦者：我被辞退了。', '连麦者：老板没给补偿。']);
+  });
+
+  it('两路交错到达，各句各占一行，不串行', () => {
+    const lines = play([temp('c1', '连麦者', '我在'), temp('l1', '律师', '你'), final('c1', '连麦者', '我在苏州。'), temp('c2', '连麦者', '上班'), final('l1', '律师', '你说。')]);
+    expect(shown(lines)).toEqual(['连麦者：我在苏州。', '律师：你说。', '连麦者（灰）：上班']);
+  });
+
+  it('重连后服务端从头重发这一位的历史，已显示的句子原样覆盖，不重复', () => {
+    const history = [temp('c1', '连麦者', '我被'), final('c1', '连麦者', '我被辞退了。'), temp('l1', '律师', '签')];
+    const before = play(history);
+    expect(play(history, before)).toEqual(before);
+  });
+
+  it('重连时服务端历史为空（核心程序重启过），已有的转写不清', () => {
+    const before = play([final('c1', '连麦者', '我被辞退了。')]);
+    expect(play([], before)).toEqual(before);
+  });
+
+  it('切到下一位清空转写，新连麦者的句子照常显示', () => {
+    const lines = play(['next-caller', temp('c1', '连麦者', '我'), final('c1', '连麦者', '我欠了钱。')], play([final('c1', '连麦者', '我被辞退了。')]));
+    expect(shown(lines)).toEqual(['连麦者：我欠了钱。']);
   });
 });
 
@@ -215,7 +256,7 @@ describe('副屏服务：状态指示', () => {
     const controller = new AbortController();
     try {
       screen.publish({ type: 'status', at: 1, stage: 'search', ok: false, reason: '法律检索出错：HTTP 500' });
-      screen.publish({ type: 'transcript', at: 2, segment: { speaker: '连麦者', atMs: 0, text: '我被辞退了。', final: true } });
+      screen.publish({ type: 'transcript', at: 2, segment: { id: '连麦者-1', speaker: '连麦者', atMs: 0, text: '我被辞退了。', final: true } });
       screen.publish({ type: 'next-caller', at: 3 });
       screen.publish({ type: 'status', at: 4, stage: 'search', ok: true });
       screen.publish({ type: 'status', at: 5, stage: 'search', ok: false, reason: '政府网站搜索出错：HTTP 502' });

@@ -92,10 +92,10 @@ const pipeline = createPipeline({
   clock: { now: () => 0 },
   emit: (event) => events.push(event),
 });
-pipeline.ingest({ speaker: '律师', atMs: 0, text: '你好，请说。', final: true });
-pipeline.ingest({ speaker: '连麦者', atMs: 3_000, text: '我在装修公司干了三年，月薪八千，老板口头让我明天别来了。', final: true });
+pipeline.ingest({ id: '律师-1', speaker: '律师', atMs: 0, text: '你好，请说。', final: true });
+pipeline.ingest({ id: '连麦者-1', speaker: '连麦者', atMs: 3_000, text: '我在装修公司干了三年，月薪八千，老板口头让我明天别来了。', final: true });
 // 律师正在说的一句：临时片段，还没定稿
-pipeline.ingest({ speaker: '律师', atMs: 9_000, text: '有没有签书面的劳动', final: false });
+pipeline.ingest({ id: '律师-2', speaker: '律师', atMs: 9_000, text: '有没有签书面的劳动', final: false });
 await pipeline.idle();
 // 出错时的检索指示：替身都不出错，这一条手写，只为看样式
 events.push({ type: 'status', at: 0, stage: 'search', ok: false, reason: '政府网站搜索超时：15 秒没有返回' });
