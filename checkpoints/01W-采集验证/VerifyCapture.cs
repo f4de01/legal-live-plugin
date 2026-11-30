@@ -97,8 +97,8 @@ namespace VerifyCaptureW
         public const int SampleRate = 16000;
 
         const string ProcessLoopbackDevice = "VAD\\Process_Loopback";
-        static readonly Guid IID_IAudioClient = new Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2");
-        static readonly Guid IID_IAudioCaptureClient = new Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317");
+        static readonly Guid IID_IAudioClient = typeof(IAudioClient).GUID;
+        static readonly Guid IID_IAudioCaptureClient = typeof(IAudioCaptureClient).GUID;
 
         const uint AUDCLNT_STREAMFLAGS_LOOPBACK = 0x00020000;
         const uint AUDCLNT_STREAMFLAGS_EVENTCALLBACK = 0x00040000;
@@ -197,6 +197,8 @@ namespace VerifyCaptureW
             // PROPVARIANT：vt = VT_BLOB，blob 的长度在偏移 8，指针紧随其后（按指针宽度对齐）
             int propVariantSize = 8 + 2 * IntPtr.Size;
             IntPtr propVariant = Marshal.AllocHGlobal(propVariantSize);
+            // 超时时激活可能还在读这两块内存，宁可不释放（一次性工具，漏几十字节无妨）
+            bool pending = false;
             try
             {
                 Marshal.WriteInt32(parameters, 0, 1);
@@ -210,19 +212,31 @@ namespace VerifyCaptureW
                 var handler = new ActivationHandler();
                 IActivateAudioInterfaceAsyncOperation operation;
                 ActivateAudioInterfaceAsync(ProcessLoopbackDevice, IID_IAudioClient, propVariant, handler, out operation);
-                if (!handler.Done.WaitOne(10000)) throw new TimeoutException("激活按进程采集超过 10 秒没有完成");
-
-                int hr;
-                object activated;
-                operation.GetActivateResult(out hr, out activated);
-                Marshal.ReleaseComObject(operation);
-                if (hr < 0) Marshal.ThrowExceptionForHR(hr);
-                return (IAudioClient)activated;
+                try
+                {
+                    if (!handler.Done.WaitOne(10000))
+                    {
+                        pending = true;
+                        throw new TimeoutException("激活按进程采集超过 10 秒没有完成");
+                    }
+                    int hr;
+                    object activated;
+                    operation.GetActivateResult(out hr, out activated);
+                    if (hr < 0) Marshal.ThrowExceptionForHR(hr);
+                    return (IAudioClient)activated;
+                }
+                finally
+                {
+                    Marshal.ReleaseComObject(operation);
+                }
             }
             finally
             {
-                Marshal.FreeHGlobal(propVariant);
-                Marshal.FreeHGlobal(parameters);
+                if (!pending)
+                {
+                    Marshal.FreeHGlobal(propVariant);
+                    Marshal.FreeHGlobal(parameters);
+                }
             }
         }
 
@@ -321,69 +335,95 @@ namespace VerifyCaptureW
         public string Device;
         public int ProcessId;
         public string State;
+        // 会话已结束（进程关掉了声音流），不再列为候选
+        public bool Expired;
         public float Peak;
     }
 
     public static class AudioSessions
     {
-        static readonly Guid IID_IAudioSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+        static readonly Guid IID_IAudioSessionManager2 = typeof(IAudioSessionManager2).GUID;
         const int eRender = 0;
         const int DEVICE_STATE_ACTIVE = 1;
         const int CLSCTX_ALL = 23;
+        const int AudioSessionStateActive = 1;
+        const int AudioSessionStateExpired = 2;
+
+        [DllImport("ole32.dll")]
+        static extern int PropVariantClear(IntPtr value);
 
         // 列出所有在用的播放设备上的音频会话；Peak 是在 sampleSeconds 秒里多次读到的最大电平（0~1）。
         public static List<AudioSession> List(double sampleSeconds)
         {
             var sessions = new List<AudioSession>();
             var meters = new List<IAudioSessionControl2>();
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-            IMMDeviceCollection devices;
-            enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out devices);
-            int deviceCount;
-            devices.GetCount(out deviceCount);
-            for (int d = 0; d < deviceCount; d++)
+            // 用到的 COM 对象最后统一释放
+            var held = new List<object>();
+            try
             {
-                IMMDevice device;
-                devices.Item(d, out device);
-                string deviceName = FriendlyName(device);
-                object managerObject;
-                device.Activate(IID_IAudioSessionManager2, CLSCTX_ALL, IntPtr.Zero, out managerObject);
-                var manager = (IAudioSessionManager2)managerObject;
-                IAudioSessionEnumerator list;
-                manager.GetSessionEnumerator(out list);
-                int count;
-                list.GetCount(out count);
-                for (int i = 0; i < count; i++)
+                var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
+                held.Add(enumerator);
+                IMMDeviceCollection devices;
+                enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out devices);
+                held.Add(devices);
+                int deviceCount;
+                devices.GetCount(out deviceCount);
+                for (int d = 0; d < deviceCount; d++)
                 {
-                    IAudioSessionControl2 control;
-                    list.GetSession(i, out control);
-                    int state, pid;
-                    control.GetState(out state);
-                    control.GetProcessId(out pid);
-                    sessions.Add(new AudioSession
+                    IMMDevice device;
+                    devices.Item(d, out device);
+                    held.Add(device);
+                    string deviceName = FriendlyName(device);
+                    object managerObject;
+                    device.Activate(IID_IAudioSessionManager2, CLSCTX_ALL, IntPtr.Zero, out managerObject);
+                    held.Add(managerObject);
+                    IAudioSessionEnumerator list;
+                    ((IAudioSessionManager2)managerObject).GetSessionEnumerator(out list);
+                    held.Add(list);
+                    int count;
+                    list.GetCount(out count);
+                    for (int i = 0; i < count; i++)
                     {
-                        Device = deviceName,
-                        ProcessId = pid,
-                        State = state == 1 ? "播放中" : state == 0 ? "未播放" : "已结束",
-                    });
-                    meters.Add(control);
+                        IAudioSessionControl2 control;
+                        list.GetSession(i, out control);
+                        held.Add(control);
+                        int state, pid;
+                        control.GetState(out state);
+                        control.GetProcessId(out pid);
+                        sessions.Add(new AudioSession
+                        {
+                            Device = deviceName,
+                            ProcessId = pid,
+                            State = state == AudioSessionStateActive ? "播放中" : state == AudioSessionStateExpired ? "已结束" : "未播放",
+                            Expired = state == AudioSessionStateExpired,
+                        });
+                        meters.Add(control);
+                    }
                 }
-            }
 
-            var clock = Stopwatch.StartNew();
-            while (clock.Elapsed.TotalSeconds < sampleSeconds)
-            {
-                for (int i = 0; i < meters.Count; i++)
+                var clock = Stopwatch.StartNew();
+                while (clock.Elapsed.TotalSeconds < sampleSeconds)
                 {
-                    var meter = meters[i] as IAudioMeterInformation;
-                    if (meter == null) continue;
-                    float peak;
-                    meter.GetPeakValue(out peak);
-                    if (peak > sessions[i].Peak) sessions[i].Peak = peak;
+                    for (int i = 0; i < meters.Count; i++)
+                    {
+                        var meter = meters[i] as IAudioMeterInformation;
+                        if (meter == null) continue;
+                        float peak;
+                        meter.GetPeakValue(out peak);
+                        if (peak > sessions[i].Peak) sessions[i].Peak = peak;
+                    }
+                    Thread.Sleep(50);
                 }
-                Thread.Sleep(50);
+                return sessions;
             }
-            return sessions;
+            finally
+            {
+                // 同一个 RCW 可能被加入两次（QI 回同一对象），只放一次
+                foreach (var o in held.Distinct())
+                {
+                    if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o);
+                }
+            }
         }
 
         static string FriendlyName(IMMDevice device)
@@ -391,9 +431,10 @@ namespace VerifyCaptureW
             // PKEY_Device_FriendlyName
             var key = new PropertyKey { FormatId = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), PropertyId = 14 };
             IntPtr value = Marshal.AllocHGlobal(8 + 2 * IntPtr.Size);
+            IPropertyStore store = null;
+            for (int i = 0; i < 8 + 2 * IntPtr.Size; i++) Marshal.WriteByte(value, i, 0);
             try
             {
-                IPropertyStore store;
                 device.OpenPropertyStore(0, out store);
                 store.GetValue(ref key, value);
                 // VT_LPWSTR = 31
@@ -404,7 +445,9 @@ namespace VerifyCaptureW
             }
             finally
             {
+                PropVariantClear(value);
                 Marshal.FreeHGlobal(value);
+                if (store != null) Marshal.ReleaseComObject(store);
             }
             string id;
             device.GetId(out id);
@@ -486,8 +529,19 @@ namespace VerifyCaptureW
         public readonly List<ProcessInfo> Children = new List<ProcessInfo>();
         // 为什么列为候选：关键词、关键词进程的子进程、有音频会话
         public readonly List<string> Reasons = new List<string>();
-        public Loudness Tree;
+        // 连子进程树采到的音量；没采（超出候选上限）时为 null
+        public Loudness TreeLoudness;
         public string Error;
+
+        public bool Measured { get { return TreeLoudness != null && Error == null; } }
+        public bool HeardInTree { get { return Measured && TreeLoudness.Heard; } }
+    }
+
+    public static class Reason
+    {
+        public const string Keyword = "关键词";
+        public const string Child = "子进程";
+        public const string Session = "有音频会话";
     }
 
     public static class ProcessTable
@@ -552,7 +606,8 @@ namespace VerifyCaptureW
         const double AllSeconds = 20;
         const double PidSeconds = 5;
         const int MaxCandidates = 40;
-        const string DefaultKeywords = "直播伴侣|douyin|webcast|抖音|mediasdk|快手|kuaishou|视频号|wechat|weixin|obs64";
+        // 只认直播伴侣相关的名字；微信等别的软件不默认纳入，免得录到无关的声音
+        const string DefaultKeywords = "直播伴侣|douyin|webcast|抖音|mediasdk";
 
         static StreamWriter report;
 
@@ -610,7 +665,7 @@ namespace VerifyCaptureW
             Say("直播平台: {0}", platform.Length == 0 ? "未填写" : platform);
 
             Console.WriteLine();
-            Console.WriteLine("请确认：测试直播已开、连麦已接通、工程师戴着耳机、连麦者正在持续说话。");
+            Console.WriteLine("请确认：测试直播已开、连麦已接通、这台电脑戴着耳机收听、连麦者正在持续说话。");
             Console.Write("准备好后按回车开始（共约 {0} 秒起）...", AllSeconds + 5);
             Console.ReadLine();
 
@@ -652,12 +707,12 @@ namespace VerifyCaptureW
             Say("-- 测试 B：逐个进程按「连子进程树」采 {0} 秒，找出是谁在播放连麦者的声音 --", PidSeconds);
             Say("关键词: {0}", keywords);
             var candidates = Candidates(table, sessions, keywords, self);
-            if (!candidates.Any(p => p.Reasons.Contains("关键词")))
+            if (!candidates.Any(p => p.Reasons.Contains(Reason.Keyword)))
             {
                 Say("没有进程名或路径匹配关键词。请在任务管理器「详细信息」里查到直播软件的进程名后重跑: verify-capture.cmd \"名字\"");
             }
 
-            var mains = candidates.Where(p => p.Reasons.Contains("关键词") && !HasKeywordAncestor(table, p)).ToList();
+            var mains = candidates.Where(p => p.Reasons.Contains(Reason.Keyword) && !HasKeywordAncestor(table, p)).ToList();
             foreach (var p in mains)
             {
                 Say("主程序: PID {0} {1}  版本 {2}  路径 {3}", p.Id, p.Name, ProcessTable.Version(p.Path), p.Path ?? "未知");
@@ -670,9 +725,9 @@ namespace VerifyCaptureW
                 Console.Write("  [{0}/{1}] PID {2} {3} ...", index, candidates.Count, p.Id, p.Name);
                 var r = ProcessLoopback.Capture(p.Id, LoopbackMode.IncludeTree, PidSeconds);
                 Console.WriteLine();
-                p.Tree = Loudness.Of(r.Pcm, ProcessLoopback.SampleRate);
+                p.TreeLoudness = Loudness.Of(r.Pcm, ProcessLoopback.SampleRate);
                 p.Error = r.Error;
-                if (p.Tree.Heard)
+                if (p.TreeLoudness.Heard)
                 {
                     Wav.Write(Path.Combine(outDir, string.Format("B-进程{0}-{1}.wav", p.Id, SafeFileName(p.Name))), r.Pcm, ProcessLoopback.SampleRate);
                 }
@@ -689,17 +744,19 @@ namespace VerifyCaptureW
                     continue;
                 }
                 Say("{0,-6} {1,-6} {2,-28} {3,-4} {4,-6} {5,-6} {6,-20} {7}  {8}",
-                    p.Id, p.ParentId, p.Name, p.Children.Count, p.Tree.Peak, p.Tree.LoudSeconds,
-                    SingleVerdict(p), string.Join("、", p.Reasons), p.Tree.Bar);
+                    p.Id, p.ParentId, p.Name, p.Children.Count, p.TreeLoudness.Peak, p.TreeLoudness.LoudSeconds,
+                    SingleVerdict(p), string.Join("、", p.Reasons), p.TreeLoudness.Bar);
             }
 
             Say("");
             Say("说明: Windows 的按进程采集只有「包含进程树」「排除进程树」两种模式，不能只采一个进程而不带子进程。");
-            Say("      没有子进程的进程，树采就是单采；有子进程的进程，若树采有声而所有子进程的树采都无声，声音就是它自己发的。");
+            Say("      没有子进程的进程，树采就是单采；有子进程的进程，若树采有声而所有子进程都采到了、都无声，声音就是它自己发的。");
+            Say("      实测「包含进程树」只带得上直接子进程，孙进程的声音采不到；单采一栏写「树采没覆盖到有声的子孙」就是这种情况。");
+            Say("      各进程不是同一时间采的，连麦者恰好停顿会让某段无声；父进程和子进程的结果对不上时，请重跑一次核对。");
 
             Say("");
             Say("== 结论 ==");
-            var sources = candidates.Where(p => p.Error == null && p.Tree.Heard && p.Children.All(c => !Heard(c))).ToList();
+            var sources = candidates.Where(IsSource).ToList();
             if (allLoudness.Seconds == 0)
             {
                 Say("不通过：采集全部系统声音时没有收到任何音频。{0}", all.Error ?? "");
@@ -719,20 +776,27 @@ namespace VerifyCaptureW
                 {
                     Say("测试 B 通过：出声的进程是 {0}。请试听对应的 B-进程*.wav。",
                         string.Join("、", sources.Select(p => string.Format("PID {0}（{1}，父进程 {2}）", p.Id, p.Name, p.ParentId))));
-                    foreach (var m in mains)
-                    {
-                        Say("按主程序 PID {0}（{1}）连子进程树采: {2}", m.Id, m.Name,
-                            m.Error != null ? "采集出错" : m.Tree.Heard ? "有声，够用" : "无声，不够用");
-                    }
                 }
                 else
                 {
                     Say("测试 B 未定位到进程：按进程采集暂不可用，需要换关键词重跑，或退回采集全部系统声音。");
                 }
+                if (mains.Count == 0) Say("按主程序连子进程树采: 没有关键词命中的主程序，无法判断。");
+                foreach (var m in mains)
+                {
+                    string verdict;
+                    if (!m.Measured) verdict = "采集出错，无法判断";
+                    else if (m.TreeLoudness.Heard) verdict = "有声，够用";
+                    else if (HeardDescendants(m).Any())
+                        verdict = string.Format("无声，不够用：有声的子孙进程 {0} 不在它的树采里，要锁定更靠近出声进程的那一层",
+                            string.Join("、", HeardDescendants(m).Select(d => string.Format("PID {0}（{1}）", d.Id, d.Name))));
+                    else verdict = "无声，不够用";
+                    Say("按主程序 PID {0}（{1}）连子进程树采: {2}", m.Id, m.Name, verdict);
+                }
             }
             Say("");
             Say("结果目录: {0}", outDir);
-            Say("请把 report.txt 发回给工程师；wav 含连麦者的声音，试听确认后请删除。");
+            Say("请把 report.txt 的要点和结论写到 #25 下；wav 含连麦者的声音，试听确认后请删除。");
             return 0;
         }
 
@@ -752,17 +816,17 @@ namespace VerifyCaptureW
             foreach (var p in table.Values.OrderBy(p => p.Id))
             {
                 string haystack = (p.Name + " " + (p.Path ?? "")).ToLowerInvariant();
-                if (words.Any(w => haystack.Contains(w))) p.Reasons.Add("关键词");
+                if (words.Any(w => haystack.Contains(w))) p.Reasons.Add(Reason.Keyword);
             }
-            foreach (var p in table.Values.Where(p => p.Reasons.Contains("关键词") && !HasKeywordAncestor(table, p)).OrderBy(p => p.Id))
+            foreach (var p in table.Values.Where(p => p.Reasons.Contains(Reason.Keyword) && !HasKeywordAncestor(table, p)).OrderBy(p => p.Id))
             {
-                add(p, "关键词");
-                foreach (var d in ProcessTable.Descendants(p)) add(d, d.Reasons.Contains("关键词") ? "关键词" : "子进程");
+                add(p, Reason.Keyword);
+                foreach (var d in ProcessTable.Descendants(p)) add(d, d.Reasons.Contains(Reason.Keyword) ? Reason.Keyword : Reason.Child);
             }
-            foreach (var s in sessions.Where(s => s.State != "已结束"))
+            foreach (var s in sessions.Where(s => !s.Expired))
             {
                 ProcessInfo p;
-                if (table.TryGetValue(s.ProcessId, out p)) add(p, "有音频会话");
+                if (table.TryGetValue(s.ProcessId, out p)) add(p, Reason.Session);
             }
             if (ordered.Count > MaxCandidates)
             {
@@ -781,24 +845,33 @@ namespace VerifyCaptureW
             // 只顺着 Snapshot 连上的父子关系走，进程号被复用、指回自己的都不会绕圈
             while (table.TryGetValue(child.ParentId, out parent) && parent.Children.Contains(child) && visited.Add(parent.Id))
             {
-                if (parent.Reasons.Contains("关键词")) return true;
+                if (parent.Reasons.Contains(Reason.Keyword)) return true;
                 child = parent;
             }
             return false;
         }
 
-        static bool Heard(ProcessInfo p)
+        // 实测（Windows 11 build 26200）：「包含进程树」采得到直接子进程的声音，采不到孙进程的。
+        // 祖先树采无声、子孙却有声时，就是这种情况。
+        static IEnumerable<ProcessInfo> HeardDescendants(ProcessInfo p)
         {
-            return p.Tree != null && p.Error == null && p.Tree.Heard;
+            return ProcessTable.Descendants(p).Where(d => d.HeardInTree);
+        }
+
+        // 声音是这个进程自己发的：树采有声，子进程全都采到了且都无声。
+        static bool IsSource(ProcessInfo p)
+        {
+            return p.HeardInTree && p.Children.All(c => c.Measured && !c.TreeLoudness.Heard);
         }
 
         static string SingleVerdict(ProcessInfo p)
         {
-            if (p.Children.Count == 0) return p.Tree.Heard ? "有声（无子进程=树采）" : "无声（无子进程=树采）";
-            if (!p.Tree.Heard) return "无声（树采已无声）";
-            if (p.Children.Any(c => c.Tree == null)) return "不确定（有子进程未采）";
+            if (p.Children.Count == 0) return p.TreeLoudness.Heard ? "有声（无子进程=树采）" : "无声（无子进程=树采）";
+            if (!p.TreeLoudness.Heard) return HeardDescendants(p).Any() ? "无声（树采没覆盖到有声的子孙）" : "无声（树采已无声）";
+            if (IsSource(p)) return "有声（子进程都无声）";
+            if (p.Children.Any(c => !c.Measured)) return "不确定（有子进程未采到）";
             // 子进程也有声时，分不出它自己有没有同时出声
-            return p.Children.All(c => !Heard(c)) ? "有声（子进程都无声）" : "不确定（子进程有声）";
+            return "不确定（子进程有声）";
         }
 
         static string WindowsVersion(out int build)
