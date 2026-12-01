@@ -14,6 +14,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord, parseJsonObject } from '../src/json.ts';
+import { sameLawName } from '../src/pipeline/conclude.ts';
 
 const TIMEOUT_MS = 30_000;
 const SCRIPT = 'scenarios/劳动-口头辞退.txt';
@@ -24,10 +25,13 @@ const CONCLUSION = '能要赔偿。依照《劳动人事争议仲裁办案规则
 /**
  * 假冒的法睿开放平台法规检索：原样回放一次真实返回（npm run probe:law-search -- --save 录的），不手编。
  * 手编的假接口和解析代码出自同一份假设，文档写错时两边一起错、冒烟照样通过（#17 就是这样）。
- * 录制里 10 条：有没有条号的整篇文件（应当被丢掉）、外地的地方性法规（剧本地域是苏州，应当被核心管线筛掉）、
- * 效力级别是 JSON 字符串、正文换行是字面的 \r\n、时效有「已被修改」。
+ * 录制是不带地域、不带地方级别的一次请求（#51），替身模型因此不给地域、检索词也和录制的一样，管线发出的请求和录制的对得上。
+ * 录制里 30 条：有没有条号的整篇文件（应当被丢掉）、效力级别是 JSON 字符串、正文换行是字面的 \r\n、时效有「已被修改」。
  */
 const LAW_FIXTURE = parseJsonObject(readFileSync(new URL('./fixtures/farui-law-search.json', import.meta.url), 'utf8'), '法睿的录制');
+const LAW_FIXTURE_REQUEST = isRecord(LAW_FIXTURE.request) ? LAW_FIXTURE.request : {};
+/** 替身模型给的检索词：照录制请求的检索问题拆开（录制没带地域，检索问题就是检索词用空格连起来）。 */
+const SEARCH_TERMS = String(LAW_FIXTURE_REQUEST.query).split(' ');
 const LAW_API_KEY = 'smoke-farui-key';
 /** 假问题总结给的案由；法睿的检索问题里不该出现它。 */
 const CASE_TYPE = '劳动争议';
@@ -85,8 +89,8 @@ const fakeApis = createServer((req, res) => {
       gist: '冒烟检查的问题总结',
       facts: ['干了三年'],
       caseType: CASE_TYPE,
-      region: { province: '江苏省', city: '苏州市' },
-      searchTerms: ['冒烟检查的检索词', '赔偿金'],
+      // 不给地域：剧本里连麦者没说所在地，法睿的录制也是不带地域的请求
+      searchTerms: SEARCH_TERMS,
       followUps: [
         { question: '第二重要的追问', priority: 2 },
         { question: '最重要的追问', priority: 1 },
@@ -242,7 +246,8 @@ let sawGov = false;
 function checkSummary(event: object) {
   const text = JSON.stringify(event);
   if (!text.includes('冒烟检查的问题总结')) fail(`问题总结内容不对：${text}`);
-  if (!text.includes('"followUps":["最重要的追问","第二重要的追问"]')) fail(`追问没有按重要性排序：${text}`);
+  // 没识别出地域：问所在地排第一，模型给的追问按重要性排在后面
+  if (!text.includes('"followUps":["您在哪个城市？","最重要的追问","第二重要的追问"]')) fail(`追问没有按重要性排序，或没把问所在地排第一：${text}`);
   const request = requests[0];
   if (request?.model !== 'deepseek-flash') fail(`请求里的模型不对：${String(request?.model)}`);
   if (JSON.stringify(request.thinking) !== '{"type":"disabled"}') fail('请求没有关闭思考');
@@ -284,7 +289,7 @@ function checkStatutes(event: object) {
   const summary = shown.map(({ lawName, article, validity, inForce, level }) => ({ lawName, article, validity, inForce, level }));
   if (JSON.stringify(summary) !== JSON.stringify(expected)) fail(`法规原文不对：${JSON.stringify(summary)}`);
   // 仲裁办案规则第五十条的录制正文里有字面的 \r\n
-  const arbitration = String(shown.find((s) => s.lawName === '劳动人事争议仲裁办案规则')?.text);
+  const arbitration = String(shown.find((s) => sameLawName(String(s.lawName), '劳动人事争议仲裁办案规则'))?.text);
   if (!arbitration.startsWith('仲裁庭裁决案件时') || arbitration.includes('\\r\\n') || !arbitration.includes('\n')) {
     fail(`条文没有原样上屏，或字面的 \\r\\n 没还原成换行：${JSON.stringify(arbitration.slice(0, 80))}`);
   }
@@ -295,14 +300,14 @@ function checkStatutes(event: object) {
   const date = String(request.headers['x-acs-date']);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(date)) fail(`法睿的请求 x-acs-date 不是精确到秒的 UTC 时间：${date}`);
   const query = String(request.body.query);
-  if (!['冒烟检查的检索词 赔偿金', '江苏省苏州市'].every((part) => query.includes(part))) {
-    fail(`法睿的检索问题没带上检索词和地域：${query}`);
-  }
   if (query.includes(CASE_TYPE)) fail(`法睿的检索问题不该拼上案由（会把劳动案带偏到仲裁程序）：${query}`);
   if (query.includes('冒烟检查的问题总结')) fail(`模型给了检索词，法睿的检索问题却还带着问题总结那句话：${query}`);
   if (request.body.queryKeywords !== undefined) fail(`法睿的请求不该带 queryKeywords（会把结果筛得几乎不剩）：${JSON.stringify(request.body.queryKeywords)}`);
-  const filter = JSON.stringify(request.body.lawFilterAndStatisticTree);
-  if (!filter.includes('"法律"') || filter.includes('地方规范性文件')) fail(`法睿的请求没有按效力级别筛选：${filter}`);
+  // 回放的返回要和发出的请求对得上：除了每次新编的 searchId，请求体和录制的一样（检索问题、每页条数、不带地方级别的效力级别）
+  const withoutSearchId = (body: Record<string, unknown>) => JSON.stringify({ ...body, searchId: undefined });
+  if (withoutSearchId(request.body) !== withoutSearchId(LAW_FIXTURE_REQUEST)) {
+    fail(`法睿的请求和录制的请求对不上：${withoutSearchId(request.body)}，录制的是 ${withoutSearchId(LAW_FIXTURE_REQUEST)}`);
+  }
   sawStatutes = true;
 }
 
@@ -320,7 +325,7 @@ function checkGov(event: object) {
   if (request?.headers.authorization !== 'Bearer smoke') fail('DeepSeek 搜索的请求没有带密钥');
   const query = String(request.body.query);
   if (!query.endsWith('site:gov.cn')) fail(`DeepSeek 搜索没有限定政府网站域名：${query}`);
-  if (!query.includes('江苏省苏州市')) fail(`DeepSeek 搜索没有带上地域：${query}`);
+  if (!query.startsWith('冒烟检查的问题总结 site:')) fail(`没识别出地域时 DeepSeek 搜索应当只用问题总结、不带地名：${query}`);
   if ([...query].length > 128) fail(`DeepSeek 搜索的 query 超过 128 字：${query}`);
   sawGov = true;
 }

@@ -1,15 +1,14 @@
-import { fetchRetryingConnect } from '../connect.ts';
+import { fetchRetryingConnect, type ConnectRetry } from '../connect.ts';
+import { deepSeekUrl } from '../deepseek.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import { regionName } from '../region.ts';
 import type { GovPage, GovSearch, GovSearchRequest } from './search.ts';
 
-export interface DeepSeekSearchOptions {
+export interface DeepSeekSearchOptions extends Pick<ConnectRetry, 'onLog'> {
   apiKey: string;
   /** 限定的政府网站域名，如 ["gov.cn"]，来自配置文件。 */
   domains: string[];
   baseUrl?: string;
-  /** 连接没建起来、重试成功时打的那一行，默认打到终端。 */
-  onLog?: (line: string) => void;
 }
 
 /** 接口规定 query 最多 128 个字符。 */
@@ -33,12 +32,12 @@ export function createDeepSeekGovSearch(options: DeepSeekSearchOptions): GovSear
 
 /** 发一次搜索，返回接口的原始 JSON。探测工具也用它看未经域名过滤的结果。 */
 export async function postSearch(
-  { apiKey, baseUrl = 'https://api.deepseek.com', onLog }: Pick<DeepSeekSearchOptions, 'apiKey' | 'baseUrl' | 'onLog'>,
+  { apiKey, baseUrl, onLog }: Pick<DeepSeekSearchOptions, 'apiKey' | 'baseUrl' | 'onLog'>,
   query: string,
   count: number,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const response = await fetchRetryingConnect(`${baseUrl.replace(/\/$/, '')}/v1/tools/search`, {
+  const response = await fetchRetryingConnect(deepSeekUrl(baseUrl, '/v1/tools/search'), {
     method: 'POST',
     signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },

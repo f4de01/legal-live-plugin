@@ -1,15 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { fetchRetryingConnect } from '../connect.ts';
+import { fetchRetryingConnect, type ConnectRetry } from '../connect.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import { regionName } from '../region.ts';
 import { QuotaExhaustedError, SearchUnavailableError, type LawSearch, type LawSearchRequest, type Statute } from './search.ts';
 
-export interface FaRuiOptions {
+export interface FaRuiOptions extends Pick<ConnectRetry, 'onLog'> {
   /** 法睿开放平台的 API Key，原样放进 Authorization 请求头。 */
   apiKey: string;
   endpoint?: string;
-  /** 连接没建起来、重试成功时打的那一行，默认打到终端。 */
-  onLog?: (line: string) => void;
 }
 
 const PATH = '/open/v1/law/search';
@@ -64,19 +62,14 @@ export function lawSearchBody(request: LawSearchRequest, tuning: LawSearchTuning
 
 /** 发一次检索，返回接口的原始 JSON。探测工具用它看、录未经解析的真实返回。 */
 export async function postLawSearch(
-  { apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com', onLog }: FaRuiOptions,
+  { apiKey, endpoint, onLog }: FaRuiOptions,
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const response = await fetchRetryingConnect(new URL(PATH, endpoint), {
+  const response = await fetchRetryingConnect(lawSearchUrl(endpoint), {
     method: 'POST',
     signal,
-    headers: {
-      Authorization: apiKey,
-      'Content-Type': 'application/json',
-      'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      'x-acs-version': VERSION,
-    },
+    headers: { ...lawSearchHeaders(), Authorization: apiKey },
     body: JSON.stringify(body),
   }, { who: '法律检索', onLog });
   const text = await response.text();
@@ -89,19 +82,28 @@ export async function postLawSearch(
  * 法睿网关立刻答 400 MissingAccessKeyId（实测，见 docs/接口/连接失败.md「开播前自检」），请求到不了检索，
  * 不认得是哪个账号，收到 HTTP 响应（不论状态码）就算连得上。不重试；Connection: close 理由同 selfCheckDeepSeek。
  */
-export async function selfCheckFaRui({ endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: Pick<FaRuiOptions, 'endpoint'>, signal: AbortSignal): Promise<void> {
-  const response = await fetch(new URL(PATH, endpoint), {
+export async function selfCheckFaRui({ endpoint }: Pick<FaRuiOptions, 'endpoint'>, signal: AbortSignal): Promise<void> {
+  const response = await fetch(lawSearchUrl(endpoint), {
     method: 'POST',
     signal,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      'x-acs-version': VERSION,
-      Connection: 'close',
-    },
+    headers: { ...lawSearchHeaders(), Connection: 'close' },
     body: '{}',
   });
   await response.text();
+}
+
+/** 检索接口的地址：endpoint 没给时用北京区域的官方地址。 */
+function lawSearchUrl(endpoint: string | undefined): URL {
+  return new URL(PATH, endpoint ?? 'https://farui.cn-beijing.aliyuncs.com');
+}
+
+/** 检索请求除鉴权外的请求头：x-acs-date 是此刻的 UTC 时间、精确到秒。 */
+function lawSearchHeaders(): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    'x-acs-version': VERSION,
+  };
 }
 
 /**

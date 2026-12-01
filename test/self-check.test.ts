@@ -105,7 +105,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const { pipeline, events } = setupPipeline();
 
-    await selfCheck(config(deepseek.url, farui.url), { warn: pipeline.selfCheckWarning, log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { warn: pipeline.beginSelfCheck(), log: quiet });
 
     const shown = searchStatus(events);
     expect(shown.every((s) => s.startsWith('warning：'))).toBe(true);
@@ -128,8 +128,9 @@ describe('开播前自检', () => {
       emit: (event) => events.push(event),
       onError: () => {},
     });
-    pipeline.selfCheckWarning('法律检索', '开播前自检偏慢');
-    pipeline.selfCheckWarning('政府网站搜索', '开播前自检偏慢');
+    const warn = pipeline.beginSelfCheck();
+    warn('法律检索', '开播前自检偏慢');
+    warn('政府网站搜索', '开播前自检偏慢');
 
     pipeline.ingest({ id: '1', speaker: '连麦者', atMs: 0, text: '我被公司辞退了，能要赔偿吗？', final: true });
     await pipeline.idle();
@@ -142,16 +143,31 @@ describe('开播前自检', () => {
     expect(searchStatus(events).at(-1)).toBe('正常');
   });
 
+  it('自检开始后某依赖的真实调用已成功过，晚到的提醒不挂；没成功过的依赖照旧挂', async () => {
+    const { pipeline, events } = setupPipeline();
+    const warn = pipeline.beginSelfCheck();
+
+    // 自检还在跑，连麦者先问了：三个依赖的真实调用都成功
+    pipeline.ingest({ id: '1', speaker: '连麦者', atMs: 0, text: '我被公司辞退了，能要赔偿吗？', final: true });
+    await pipeline.idle();
+    warn('大模型后端', '开播前自检偏慢');
+    expect(searchStatus(events)).toEqual([]);
+
+    // 自检开始之前成功的不算：新一次自检的提醒照旧挂
+    pipeline.beginSelfCheck()('法律检索', '开播前自检偏慢');
+    expect(searchStatus(events).at(-1)).toBe('warning：法律检索开播前自检偏慢');
+  });
+
   it('响应慢于阈值：报「慢」的提醒；都正常：不报', async () => {
     const slow = await substitute([200, 200, 200]);
     const farui = await faruiGateway();
     const first = setupPipeline();
-    await selfCheck(config(slow.url, farui.url), { warn: first.pipeline.selfCheckWarning, log: quiet, slowMs: 100 });
+    await selfCheck(config(slow.url, farui.url), { warn: first.pipeline.beginSelfCheck(), log: quiet, slowMs: 100 });
     expect(searchStatus(first.events).at(-1)).toMatch(/^warning：大模型后端.*慢/);
 
     const fast = await substitute([]);
     const second = setupPipeline();
-    await selfCheck(config(fast.url, farui.url), { warn: second.pipeline.selfCheckWarning, log: quiet, slowMs: 1_000 });
+    await selfCheck(config(fast.url, farui.url), { warn: second.pipeline.beginSelfCheck(), log: quiet, slowMs: 1_000 });
     expect(searchStatus(second.events)).toEqual([]);
   });
 
@@ -162,7 +178,7 @@ describe('开播前自检', () => {
     const { pipeline, events } = setupPipeline();
     const lines: string[] = [];
 
-    const results = await selfCheck(config(deadUrl, deadUrl), { warn: pipeline.selfCheckWarning, log: (line) => lines.push(line) });
+    const results = await selfCheck(config(deadUrl, deadUrl), { warn: pipeline.beginSelfCheck(), log: (line) => lines.push(line) });
 
     expect(results.map((r) => r.dependency)).toEqual(['大模型后端', '法律检索', '政府网站搜索']);
     expect(searchStatus(events).at(-1)).toMatch(/^warning：.*大模型后端.*法律检索/);
@@ -200,7 +216,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const { pipeline, events } = setupPipeline();
 
-    await selfCheck(config(deepseek.url, farui.url), { warn: pipeline.selfCheckWarning, log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { warn: pipeline.beginSelfCheck(), log: quiet });
 
     expect(farui.requests).toHaveLength(3);
     expect(farui.requests.every((r) => r.headers.authorization === undefined)).toBe(true);
@@ -212,7 +228,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const { pipeline, events } = setupPipeline();
 
-    await selfCheck(config(deepseek.url, farui.url), { warn: pipeline.selfCheckWarning, log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { warn: pipeline.beginSelfCheck(), log: quiet });
 
     expect(deepseek.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /models', 'GET /models', 'GET /models']);
     expect(deepseek.requests[0]?.headers.authorization).toBe('Bearer sk-test');
