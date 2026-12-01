@@ -14,13 +14,21 @@ export interface FaRuiOptions {
 
 const PATH = '/open/v1/law/search';
 const VERSION = '2026-10-19';
-/** 一次取几条，接口默认 10、最多 50。 */
-const PAGE_SIZE = 10;
+/**
+ * 一次取几条，接口默认 10、最多 50。10 条里常有一半是没有条号的案例、通知，30 条才查得到劳动合同法第八十五、八十七条这类
+ * 实体条文，耗时不变（#51 实测）。每次检索扣的积分是否随条数变，待站点「个人用量明细」核对，见 docs/接口/通义法睿.md。
+ */
+const PAGE_SIZE = 30;
 /**
  * 只要这些效力级别。实测不筛时，口语问题查回来的几乎全是培训通知、地方规范性文件、案例汇编。
  * 时效不筛：已失效的法规照样上屏、醒目标注。
  */
 const POTENCY_LEVELS = ['宪法', '法律', '司法解释', '行政法规', '地方性法规', '部门规章', '地方政府规章'];
+/**
+ * 没识别出地域时不要地方那几级：外地的地方规定本来就上不了屏，带上时劳动案的返回常常全是外地的地方性法规，
+ * 把全国性规定挤掉（#51 实测）。
+ */
+const NATIONAL_LEVELS = POTENCY_LEVELS.filter((level) => !level.startsWith('地方'));
 
 /**
  * 法睿开放平台的法规检索（POST /open/v1/law/search），用 API Key 鉴权，请求和返回都是 JSON。
@@ -34,8 +42,14 @@ export function createFaRuiLawSearch(options: FaRuiOptions): LawSearch {
   };
 }
 
+/** 探测工具比较请求写法用：带不带地方那几级效力级别、每页几条。不给时照检索的默认。 */
+export interface LawSearchTuning {
+  localLevels?: boolean;
+  pageSize?: number;
+}
+
 /** 检索请求体。不含 API Key，探测工具录真实返回时连同它一起存下来。 */
-export function lawSearchBody(request: LawSearchRequest): Record<string, unknown> {
+export function lawSearchBody(request: LawSearchRequest, tuning: LawSearchTuning = {}): Record<string, unknown> {
   // 地名写进检索问题，不用 queryKeywords：实测它像必须命中的条件，带上「劳动争议」只剩 1 条，
   // 带上地名会把全国性法律筛掉。不属于当地的地方规定由核心管线筛掉
   const query = [request.region ? regionName(request.region) : '', request.query].filter(Boolean).join(' ');
@@ -43,8 +57,8 @@ export function lawSearchBody(request: LawSearchRequest): Record<string, unknown
     query,
     // 重试时服务端靠它认出是同一次检索：连接没建起来时重试发的是同一个请求体，每次检索新编一个
     searchId: `live-${randomUUID()}`,
-    pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
-    lawFilterAndStatisticTree: { potencyLevel: POTENCY_LEVELS },
+    pageParam: { pageNumber: 1, pageSize: tuning.pageSize ?? PAGE_SIZE },
+    lawFilterAndStatisticTree: { potencyLevel: (tuning.localLevels ?? request.region !== null) ? POTENCY_LEVELS : NATIONAL_LEVELS },
   };
 }
 

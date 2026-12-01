@@ -198,7 +198,9 @@ async function watchScreen(url: URL) {
   let buffer = '';
   for await (const bytes of response.body) {
     buffer += decoder.decode(bytes, { stream: true });
-    for (const line of buffer.split('\n')) {
+    // 只读完整的行：一条事件大过一块时（如 30 条法规），最后一段还没收完
+    const complete = buffer.slice(0, buffer.lastIndexOf('\n') + 1);
+    for (const line of complete.split('\n')) {
       if (!line.startsWith('data:')) continue;
       const event: unknown = JSON.parse(line.slice('data:'.length));
       if (typeof event === 'object' && event !== null && 'type' in event) {
@@ -250,18 +252,41 @@ function checkSummary(event: object) {
 
 function checkStatutes(event: object) {
   // 期望值是从录制的原始 JSON 里读出来的字段，不是解析代码的输出。
-  // 录制里另有 4 条外地的地方性法规（剧本地域是苏州，应当筛掉）和几篇没有条号的整篇文件（应当丢掉）
+  // 录制是不带地域、不带地方级别的 30 条（#51），其中 8 篇没有条号的整篇文件应当丢掉；
+  // 排序：现行有效的在前，再按法律、司法解释、行政法规、部门规章，同级的保持返回的顺序
+  const law = (lawName: string, article: string, validity: string, level: string) => ({ lawName, article, validity, inForce: validity === '现行有效', level });
   const expected = [
-    { lawName: '劳动人事争议仲裁办案规则', article: '第五十条', validity: '现行有效', inForce: true, level: '部门规章' },
-    { lawName: '最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', article: '第一条', validity: '已被修改', inForce: false, level: '司法解释' },
+    law('中华人民共和国劳动合同法（2012年修正）', '第四十八条', '现行有效', '法律'),
+    law('中华人民共和国劳动合同法（2012年修正）', '第八十七条', '现行有效', '法律'),
+    law('中华人民共和国劳动合同法（2012年修正）', '第八十五条', '现行有效', '法律'),
+    law('中华人民共和国劳动法（2018年修正）', '第九十一条', '现行有效', '法律'),
+    law('最高人民法院关于发布第32批指导性案例的通知', '第五条', '现行有效', '司法解释'),
+    law('中华人民共和国劳动合同法实施条例', '第二十五条', '现行有效', '行政法规'),
+    law('劳动保障监察条例', '第二十六条', '现行有效', '行政法规'),
+    law('劳动人事争议仲裁办案规则', '第五十条', '现行有效', '部门规章'),
+    law('中华人民共和国劳动合同法', '第四十八条', '已被修改', '法律'),
+    law('中华人民共和国劳动合同法', '第八十七条', '已被修改', '法律'),
+    law('中华人民共和国劳动合同法', '第八十五条', '已被修改', '法律'),
+    law('中华人民共和国劳动法（2009年修正）', '第九十一条', '已被修改', '法律'),
+    law('中华人民共和国劳动法', '第九十一条', '已被修改', '法律'),
+    law('最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', '第四十七条', '已被修改', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律若干问题的解释（四）', '第十二条', '已废止/失效', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', '第一条', '已被修改', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', '第四十六条', '已被修改', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律若干问题的解释（四）', '第五条', '已废止/失效', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律问题的解释（一）', '第四十五条', '已被修改', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律若干问题的解释', '第十五条', '已废止/失效', '司法解释'),
+    law('最高人民法院关于审理劳动争议案件适用法律若干问题的解释（三）', '第十条', '已废止/失效', '司法解释'),
+    law('劳动保障监察条例', '第二十六条', '已被修改', '行政法规'),
   ];
   const statutes: unknown = 'statutes' in event ? event.statutes : undefined;
   const shown = Array.isArray(statutes) ? statutes.map((s: unknown) => (isRecord(s) ? s : {})) : [];
   const summary = shown.map(({ lawName, article, validity, inForce, level }) => ({ lawName, article, validity, inForce, level }));
   if (JSON.stringify(summary) !== JSON.stringify(expected)) fail(`法规原文不对：${JSON.stringify(summary)}`);
-  const first = String(shown[0]?.text);
-  if (!first.startsWith('仲裁庭裁决案件时') || first.includes('\\r\\n') || !first.includes('\n')) {
-    fail(`条文没有原样上屏，或字面的 \\r\\n 没还原成换行：${JSON.stringify(first.slice(0, 80))}`);
+  // 仲裁办案规则第五十条的录制正文里有字面的 \r\n
+  const arbitration = String(shown.find((s) => s.lawName === '劳动人事争议仲裁办案规则')?.text);
+  if (!arbitration.startsWith('仲裁庭裁决案件时') || arbitration.includes('\\r\\n') || !arbitration.includes('\n')) {
+    fail(`条文没有原样上屏，或字面的 \\r\\n 没还原成换行：${JSON.stringify(arbitration.slice(0, 80))}`);
   }
   const request = lawRequests[0];
   if (request?.path !== '/open/v1/law/search') fail(`法睿的请求路径不对：${String(request?.path)}`);
