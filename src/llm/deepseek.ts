@@ -1,3 +1,4 @@
+import { fetchRetryingConnect } from '../connect.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import type { LlmBackend, LlmRequest } from './backend.ts';
 
@@ -5,14 +6,17 @@ export interface DeepSeekOptions {
   apiKey: string;
   model: string;
   baseUrl?: string;
+  /** 连接没建起来、重试成功时打的那一行，默认打到终端。 */
+  onLog?: (line: string) => void;
 }
 
 /** DeepSeek Chat Completions：关闭思考，流式输出（SSE）。 */
-export function createDeepSeekBackend({ apiKey, model, baseUrl = 'https://api.deepseek.com' }: DeepSeekOptions): LlmBackend {
+export function createDeepSeekBackend({ apiKey, model, baseUrl = 'https://api.deepseek.com', onLog }: DeepSeekOptions): LlmBackend {
   return {
     async *stream(request: LlmRequest, signal?: AbortSignal) {
-      // signal 触发时 fetch 中止，正在读的流也随之出错结束
-      const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      // signal 触发时 fetch 中止，正在读的流也随之出错结束。
+      // 只在拿到响应之前重试（连接没建起来）；流式输出开始之后断的不重试
+      const response = await fetchRetryingConnect(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
         method: 'POST',
         signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
@@ -26,7 +30,7 @@ export function createDeepSeekBackend({ apiKey, model, baseUrl = 'https://api.de
           stream: true,
           ...(request.json ? { response_format: { type: 'json_object' } } : {}),
         }),
-      });
+      }, { who: '大模型后端', onLog });
       if (!response.ok || !response.body) {
         const detail = await response.text().catch(() => '');
         throw new Error(`DeepSeek 返回 ${response.status}：${detail.slice(0, 300)}`);
