@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { fetchRetryingConnect } from '../connect.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import { regionName } from '../region.ts';
 import { QuotaExhaustedError, SearchUnavailableError, type LawSearch, type LawSearchRequest, type Statute } from './search.ts';
@@ -7,6 +8,8 @@ export interface FaRuiOptions {
   /** 法睿开放平台的 API Key，原样放进 Authorization 请求头。 */
   apiKey: string;
   endpoint?: string;
+  /** 连接没建起来、重试成功时打的那一行，默认打到终端。 */
+  onLog?: (line: string) => void;
 }
 
 const PATH = '/open/v1/law/search';
@@ -38,7 +41,7 @@ export function lawSearchBody(request: LawSearchRequest): Record<string, unknown
   const query = [request.region ? regionName(request.region) : '', request.query].filter(Boolean).join(' ');
   return {
     query,
-    // 重试时服务端靠它认出是同一次检索；我们不重试，每次新编一个
+    // 重试时服务端靠它认出是同一次检索：连接没建起来时重试发的是同一个请求体，每次检索新编一个
     searchId: `live-${randomUUID()}`,
     pageParam: { pageNumber: 1, pageSize: PAGE_SIZE },
     lawFilterAndStatisticTree: { potencyLevel: POTENCY_LEVELS },
@@ -47,11 +50,11 @@ export function lawSearchBody(request: LawSearchRequest): Record<string, unknown
 
 /** 发一次检索，返回接口的原始 JSON。探测工具用它看、录未经解析的真实返回。 */
 export async function postLawSearch(
-  { apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: FaRuiOptions,
+  { apiKey, endpoint = 'https://farui.cn-beijing.aliyuncs.com', onLog }: FaRuiOptions,
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
-  const response = await fetch(new URL(PATH, endpoint), {
+  const response = await fetchRetryingConnect(new URL(PATH, endpoint), {
     method: 'POST',
     signal,
     headers: {
@@ -61,7 +64,7 @@ export async function postLawSearch(
       'x-acs-version': VERSION,
     },
     body: JSON.stringify(body),
-  });
+  }, { who: '法律检索', onLog });
   const text = await response.text();
   if (!response.ok) throw new Error(`法睿返回 ${response.status}：${text.slice(0, 300)}`);
   return parseJsonObject(text, '法睿的返回');
