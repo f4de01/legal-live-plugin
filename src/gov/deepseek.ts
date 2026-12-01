@@ -13,8 +13,8 @@ export interface DeepSeekSearchOptions extends Pick<ConnectRetry, 'onLog'> {
 
 /** 接口规定 query 最多 128 个字符。 */
 const MAX_QUERY = 128;
-/** 一次取几条，接口默认 10、最多 50。 */
-const COUNT = 5;
+/** 一次取几条，接口默认 10、最多 50。探测工具录制时也用它，录下的请求才和管线发的一样。 */
+export const SEARCH_COUNT = 5;
 
 /**
  * DeepSeek Search（POST /v1/tools/search），独立的搜索接口，不是大模型的联网搜索。
@@ -24,7 +24,7 @@ const COUNT = 5;
 export function createDeepSeekGovSearch(options: DeepSeekSearchOptions): GovSearch {
   return {
     async search(request: GovSearchRequest, signal?: AbortSignal) {
-      const raw = await postSearch(options, searchQuery(request, options.domains), COUNT, signal);
+      const raw = await postSearch(options, searchQuery(request, options.domains), SEARCH_COUNT, signal);
       return parsePages(raw, options.domains);
     },
   };

@@ -48,11 +48,15 @@ function answerLawSearch(path: string, headers: Record<string, string | string[]
 }
 
 /**
- * 假冒的 DeepSeek 搜索：原样回放一次真实返回（npm run probe:gov-search -- --save 录的，10 条都在 gov.cn 下），
+ * 假冒的 DeepSeek 搜索：原样回放一次真实返回（npm run probe:gov-search -- "口头辞退能不能要赔偿" --save 录的，5 条都在 gov.cn 下），
  * 后面追加两条手编的坏数据，验证本地过滤：一条不在政府网站域名下，一条缺链接，都应当被丢掉。
+ * 录制是不带地域、条数和管线一样的一次请求（#55），替身模型因此不给地域、问题总结就是录制请求里的那句，管线发出的请求和录制的对得上。
  */
 const SEARCH_FIXTURE = parseJsonObject(readFileSync(new URL('./fixtures/deepseek-search.json', import.meta.url), 'utf8'), 'DeepSeek 搜索的录制');
+const SEARCH_FIXTURE_REQUEST = isRecord(SEARCH_FIXTURE.request) ? SEARCH_FIXTURE.request : {};
 const recordedResults: unknown[] = isRecord(SEARCH_FIXTURE.response) && Array.isArray(SEARCH_FIXTURE.response.results) ? SEARCH_FIXTURE.response.results : [];
+/** 替身模型给的问题总结：录制请求的查询去掉末尾的 site: 限定（录制没带地域，查询就是问题总结加 site: 限定）。 */
+const GIST = String(SEARCH_FIXTURE_REQUEST.query).replace(/ site:.*$/, '');
 const searchRequests: { headers: Record<string, string | string[] | undefined>; body: Record<string, unknown> }[] = [];
 function answerSearch(headers: Record<string, string | string[] | undefined>, body: string, res: ServerResponse) {
   searchRequests.push({ headers, body: parseJsonObject(body, '回放命令发给 DeepSeek 搜索的请求') });
@@ -86,7 +90,7 @@ const fakeApis = createServer((req, res) => {
     requests.push(request);
     // 不要 JSON 的是结论请求
     const answer = request.response_format === undefined ? CONCLUSION : JSON.stringify({
-      gist: '冒烟检查的问题总结',
+      gist: GIST,
       facts: ['干了三年'],
       caseType: CASE_TYPE,
       // 不给地域：剧本里连麦者没说所在地，法睿的录制也是不带地域的请求
@@ -245,7 +249,7 @@ let sawGov = false;
 
 function checkSummary(event: object) {
   const text = JSON.stringify(event);
-  if (!text.includes('冒烟检查的问题总结')) fail(`问题总结内容不对：${text}`);
+  if (!text.includes(GIST)) fail(`问题总结内容不对：${text}`);
   // 没识别出地域：问所在地排第一，模型给的追问按重要性排在后面
   if (!text.includes('"followUps":["您在哪个城市？","最重要的追问","第二重要的追问"]')) fail(`追问没有按重要性排序，或没把问所在地排第一：${text}`);
   const request = requests[0];
@@ -301,7 +305,7 @@ function checkStatutes(event: object) {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(date)) fail(`法睿的请求 x-acs-date 不是精确到秒的 UTC 时间：${date}`);
   const query = String(request.body.query);
   if (query.includes(CASE_TYPE)) fail(`法睿的检索问题不该拼上案由（会把劳动案带偏到仲裁程序）：${query}`);
-  if (query.includes('冒烟检查的问题总结')) fail(`模型给了检索词，法睿的检索问题却还带着问题总结那句话：${query}`);
+  if (query.includes(GIST)) fail(`模型给了检索词，法睿的检索问题却还带着问题总结那句话：${query}`);
   if (request.body.queryKeywords !== undefined) fail(`法睿的请求不该带 queryKeywords（会把结果筛得几乎不剩）：${JSON.stringify(request.body.queryKeywords)}`);
   // 回放的返回要和发出的请求对得上：除了每次新编的 searchId，请求体和录制的一样（检索问题、每页条数、不带地方级别的效力级别）
   const withoutSearchId = (body: Record<string, unknown>) => JSON.stringify({ ...body, searchId: undefined });
@@ -312,21 +316,25 @@ function checkStatutes(event: object) {
 }
 
 function checkGov(event: object) {
-  // 期望值来自录制的原始返回：10 条都在 gov.cn 下，第一条的标题和来源如下；两条手编的坏数据应当被丢掉
+  // 期望值来自录制的原始返回：5 条都在 gov.cn 下，第一条的标题和来源如下；两条手编的坏数据应当被丢掉
   const pages: unknown = 'pages' in event ? event.pages : undefined;
   const shown = Array.isArray(pages) ? pages.map((p: unknown) => (isRecord(p) ? p : {})) : [];
-  if (shown.length !== 10) fail(`政府网站搜索结果应为录制里的 10 条，实际 ${shown.length} 条：${JSON.stringify(shown.map((p) => p.title))}`);
+  if (shown.length !== 5) fail(`政府网站搜索结果应为录制里的 5 条，实际 ${shown.length} 条：${JSON.stringify(shown.map((p) => p.title))}`);
   if (shown.some((p) => String(p.title).startsWith('手编'))) fail('不在政府网站域名下或缺链接的结果没有被丢掉');
   const first = shown[0];
-  if (first?.title !== '工伤认定申请 - 相城区' || !String(first.url).startsWith('https://www.jszwfw.gov.cn/') || !String(first.snippet).startsWith('工伤认定申请')) {
+  if (
+    first?.title !== '“你被开除了”，能随便说吗？-山西省忻州市忻府区人民法院 - “你被开除了”，能随便说吗' ||
+    !String(first.url).startsWith('https://xzxffy.shanxify.gov.cn/') ||
+    !String(first.snippet).startsWith('无解除权限人员能否')
+  ) {
     fail(`政府网站搜索第一条的标题、链接或摘要不对：${JSON.stringify(first)}`);
   }
   const request = searchRequests[0];
   if (request?.headers.authorization !== 'Bearer smoke') fail('DeepSeek 搜索的请求没有带密钥');
-  const query = String(request.body.query);
-  if (!query.endsWith('site:gov.cn')) fail(`DeepSeek 搜索没有限定政府网站域名：${query}`);
-  if (!query.startsWith('冒烟检查的问题总结 site:')) fail(`没识别出地域时 DeepSeek 搜索应当只用问题总结、不带地名：${query}`);
-  if ([...query].length > 128) fail(`DeepSeek 搜索的 query 超过 128 字：${query}`);
+  // 回放的返回要和发出的请求对得上：请求体和录制的一样（只用问题总结、不带地名、限定 site:gov.cn、条数）
+  if (JSON.stringify(request.body) !== JSON.stringify(SEARCH_FIXTURE_REQUEST)) {
+    fail(`DeepSeek 搜索的请求和录制的请求对不上：${JSON.stringify(request.body)}，录制的是 ${JSON.stringify(SEARCH_FIXTURE_REQUEST)}`);
+  }
   sawGov = true;
 }
 
@@ -346,7 +354,7 @@ function checkRecords() {
   const files = readdirSync(recordsDir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
   if (files.length !== 1) fail(`文字记录应当是一位连麦者一份，实际 ${files.length} 份：${files.map((f) => f.name).join('、')}`);
   const file = files[0];
-  if (!file?.name.endsWith('.md') || !file.name.startsWith('第1位') || !file.name.includes('冒烟检查的问题总结')) {
+  if (!file?.name.endsWith('.md') || !file.name.startsWith('第1位') || !file.name.includes(GIST)) {
     fail(`文字记录的文件名不对，应当是「第1位 时间 问题总结.md」：${String(file?.name)}`);
   }
   const text = readFileSync(join(file.parentPath, file.name), 'utf8');

@@ -33,7 +33,7 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | `npm run trigger:report -- scenarios/*.txt` | 逐句列出剧本里连麦者的每句话会不会触发重新总结和检索，只跑本机的触发规则，不调大模型 |
 | `npm run config:check` | 读一遍本机配置，跟不上当前代码时打印警告、不报错 |
 | `npm run probe:law-search [-- "检索问题"] [--raw] [--save]` | 用本机配置真调一次法规检索，列出每条法规的名称、条号、时效、效力级别。`--raw` 另外打印原始返回，`--save` 把原始返回录进 `tools/fixtures/`（冒烟检查回放它）。会联网扣积分，结果记在 `docs/接口/通义法睿.md` |
-| `npm run probe:gov-search [-- --save]` | 用真实的 DeepSeek 搜索查几条带地名的实务问题，列出命中的主机名；`--save` 只查第一条，把原始返回录进 `tools/fixtures/`。会联网计费，结果记在 `docs/接口/DeepSeek搜索.md` |
+| `npm run probe:gov-search [-- "问题总结" --save]` | 用真实的 DeepSeek 搜索查几条带地名的实务问题，列出命中的主机名；`--save` 只查给的那句，照管线的请求（不带地域、条数相同）把请求和原始返回录进 `tools/fixtures/`，冒烟检查回放它。会联网计费，结果记在 `docs/接口/DeepSeek搜索.md` |
 | `npm run tests:on-base [-- <基准>]` | 把当前的测试放到基准版本（默认 `main`）的代码上跑，列出新加却在旧代码上也通过的测试。审查用，见 `CODING_STANDARDS.md` |
 
 剧本格式见 `scenarios/README.md`。
