@@ -29,8 +29,11 @@ export interface CaseSummary {
 /** 发给副屏的事件。at 是时钟给出的发出时刻（毫秒），和片段里从连麦开始算的 atMs 不是一回事。 */
 export type ScreenEvent =
   | { type: 'transcript'; at: number; segment: TranscriptSegment }
-  /** regionLabel 是副屏只读地域标签上的字，如「江苏省苏州市」，没识别出地域时为「全国」。 */
-  | { type: 'summary'; at: number; summary: CaseSummary; regionLabel: string; followUps: string[] }
+  /**
+   * regionLabel 是副屏只读地域标签上的字，如「江苏省苏州市」，没识别出地域时为「全国」。
+   * noLegalQuestion：连麦者还没说出法律问题（调试设备、问路、寒暄），这一轮没有追问，也不检索、不写结论。
+   */
+  | { type: 'summary'; at: number; summary: CaseSummary; regionLabel: string; followUps: string[]; noLegalQuestion?: true }
   /** 法规原文：检索接口返回的原样，现行有效的在前。statutes 为空表示未查到权威依据。 */
   | { type: 'statutes'; at: number; statutes: Statute[] }
   /** 政府网站搜索的结果，副屏排在法规原文之后。pages 为空表示没搜到。 */
@@ -68,11 +71,15 @@ export interface CallRecord {
   entries: RecordEntry[];
 }
 
-/** 记录里的一条：定稿的转写片段、每一版问题总结和追问、法规原文、政府网站搜索结果、写完的结论，以及律师要求重新查。 */
+/**
+ * 记录里的一条：定稿的转写片段、每一版问题总结和追问、法规原文、政府网站搜索结果、写完的结论，以及律师要求重新查。
+ * no-legal-question 是这一位已经有过法律问题之后、模型认为没有法律问题的一轮：副屏不变，只记下这一版问题总结。
+ */
 export type RecordEntry =
   | Extract<ScreenEvent, { type: 'transcript' | 'summary' | 'statutes' | 'gov' }>
   | Extract<ScreenEvent, { type: 'conclusion'; done: true }>
-  | { type: 'recheck'; at: number };
+  | { type: 'recheck'; at: number }
+  | { type: 'no-legal-question'; at: number; summary: CaseSummary; regionLabel: string };
 
 /**
  * 结论里的一处法条引用。cited 是结论里的原文，start 是它在结论全文里的位置。check 是引用核对的结果：

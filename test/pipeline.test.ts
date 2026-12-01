@@ -1269,6 +1269,158 @@ describe('核心管线：名称里套着法规名的引用核对', () => {
   });
 });
 
+/** 连麦者还没说出法律问题时模型给的总结：明确写着没有法律问题，检索词空着，追问照样给了。 */
+function 调试设备回答(gist: string, region: { province: string; city: string } | null = null) {
+  return JSON.stringify({
+    gist,
+    facts: [],
+    caseType: '其他',
+    region,
+    hasLegalQuestion: false,
+    searchTerms: [],
+    followUps: [{ question: '您想咨询什么法律问题？', priority: 1 }],
+  });
+}
+
+describe('核心管线：连麦者还没说出法律问题', () => {
+  it('开头几句都没有法律问题：副屏只有问题总结、没有追问，不检索法规、不搜政府网站、不写结论', async () => {
+    const llm = scriptedLlm(调试设备回答('连麦者在调试连麦声音'), 调试设备回答('连麦者反映直播间听不到律师的声音'));
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]);
+    const gov = scriptedGov();
+    const { pipeline, summaries, statutes, conclusions, govPages, events } = setup(llm, 1_000, law, gov);
+
+    pipeline.ingest(said('连麦者', 0, '没声音啊，你个渣皮。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 8_000, '不是你直播间没有你说话的声音。'));
+    await pipeline.idle();
+
+    expect(summaries().map((s) => [s.summary.gist, s.followUps])).toEqual([
+      ['连麦者在调试连麦声音', []],
+      ['连麦者反映直播间听不到律师的声音', []],
+    ]);
+    expect(law.calls).toBe(0);
+    expect(gov.requests).toEqual([]);
+    expect(statutes()).toEqual([]);
+    expect(govPages()).toEqual([]);
+    expect(conclusions()).toEqual([]);
+    // 不写结论，也就不调大模型写结论
+    expect(llm.requests.filter((r) => !r.json)).toEqual([]);
+    expect(events.some((e) => e.type === 'status' && e.level !== 'ok')).toBe(false);
+  });
+
+  it('调试完连麦者说出法律问题：照常总结、出追问、检索法规、搜政府网站、写结论', async () => {
+    const llm = scriptedLlm(调试设备回答('连麦者在调试连麦声音'), 辞退回答);
+    const law = scriptedLaw([劳动合同法第四十七条]);
+    const gov = scriptedGov();
+    const { pipeline, summaries, statutes, conclusions } = setup(llm, 1_000, law, gov);
+
+    pipeline.ingest(said('连麦者', 0, '没声音啊，你个渣皮。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 8_000, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(summaries().at(-1)?.followUps).toEqual(['有没有签书面劳动合同？', '公司给出的辞退理由是什么？']);
+    expect(law.calls).toBe(1);
+    expect(gov.requests).toHaveLength(1);
+    expect(statutes().map((s) => s.statutes)).toEqual([[劳动合同法第四十七条]]);
+    expect(conclusions().at(-1)).toMatchObject({ text: 默认结论, done: true });
+  });
+
+  it('已经有过法律问题之后来一轮没有法律问题的：副屏上的问题总结、追问、法规和结论都不变，也不检索', async () => {
+    const llm = scriptedLlm(辞退回答, 调试设备回答('连麦者在问直播什么时候结束'));
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]);
+    const gov = scriptedGov();
+    const { pipeline, events } = setup(llm, 1_000, law, gov);
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    const before = events.length;
+
+    pipeline.ingest(said('连麦者', 20_000, '你们直播一般几点结束啊？'));
+    await pipeline.idle();
+
+    expect(events.slice(before).map((e) => e.type)).toEqual(['transcript']);
+    expect(law.calls).toBe(1);
+    expect(gov.requests).toHaveLength(1);
+  });
+
+  it('模型没写是否有法律问题、或写得认不出时，按有法律问题处理，照旧检索（回归保护）', async () => {
+    // 辞退回答里没有这个字段；第二轮换个检索词，免得沿用第一轮的法规
+    const 认不出 = JSON.stringify({ ...辞退, searchTerms: ['经济补偿'], hasLegalQuestion: '不知道' });
+    const llm = scriptedLlm(辞退回答, 认不出);
+    const law = scriptedLaw([劳动合同法第四十七条], [劳动合同法第八十七条]);
+    const { pipeline, statutes, conclusions } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 8_000, '月薪八千，没签合同。'));
+    await pipeline.idle();
+
+    expect(law.calls).toBe(2);
+    expect(statutes()).toHaveLength(2);
+    expect(conclusions().filter((c) => c.done)).toHaveLength(2);
+  });
+
+  it('副屏上只有没有法律问题的总结时，按重新查什么也不发生', async () => {
+    const law = scriptedLaw([劳动合同法第四十七条]);
+    const { pipeline, events } = setup(scriptedLlm(调试设备回答('连麦者在调试连麦声音')), 1_000, law);
+    pipeline.ingest(said('连麦者', 0, '没声音啊，你个渣皮。'));
+    await pipeline.idle();
+    const before = events.length;
+
+    pipeline.recheck();
+    await pipeline.idle();
+    pipeline.nextCaller();
+
+    expect(law.calls).toBe(0);
+    expect(events.slice(before).map((e) => e.type)).toEqual(['next-caller']);
+  });
+
+  it('没有法律问题的一轮说出了所在地，地域照样记下，之后有法律问题的一轮按它检索（回归保护）', async () => {
+    const llm = scriptedLlm(调试设备回答('连麦者在调试声音，说自己在苏州', 苏州), 辞退回答在(null));
+    const law = scriptedLaw([劳动合同法第四十七条]);
+    const { pipeline, summaries } = setup(llm, 1_000, law);
+
+    pipeline.ingest(said('连麦者', 0, '我在苏州，你那边听得到我声音没？'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 8_000, '我在公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+
+    expect(summaries().map((s) => s.regionLabel)).toEqual(['江苏省苏州市', '江苏省苏州市']);
+    expect(law.requests[0]?.region).toEqual(苏州);
+  });
+
+  it('文字记录如实记下没有法律问题的问题总结，含有过法律问题之后副屏没更新的那一轮', async () => {
+    const llm = scriptedLlm(
+      调试设备回答('连麦者在调试连麦声音'),
+      辞退回答,
+      调试设备回答('连麦者在问直播什么时候结束'),
+    );
+    const { pipeline, archived } = setup(llm, 1_000, scriptedLaw([劳动合同法第四十七条]), scriptedGov());
+    pipeline.ingest(said('连麦者', 0, '没声音啊，你个渣皮。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 8_000, '我在苏州的公司干了三年，老板口头让我别来了。'));
+    await pipeline.idle();
+    pipeline.ingest(said('连麦者', 20_000, '你们直播一般几点结束啊？'));
+    await pipeline.idle();
+    pipeline.nextCaller();
+
+    const entries = archived[0]?.entries ?? [];
+    expect(entries.map((e) => e.type)).toEqual([
+      'transcript',
+      'summary',
+      'transcript',
+      'summary',
+      'gov',
+      'statutes',
+      'conclusion',
+      'transcript',
+      'no-legal-question',
+    ]);
+    expect(entries[1]).toMatchObject({ summary: { gist: '连麦者在调试连麦声音' }, followUps: [], noLegalQuestion: true });
+    expect(entries[8]).toMatchObject({ summary: { gist: '连麦者在问直播什么时候结束' } });
+  });
+});
+
 describe('核心管线：一次连麦', () => {
   const 借钱 = {
     gist: '朋友借钱不还',

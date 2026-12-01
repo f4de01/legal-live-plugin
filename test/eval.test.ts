@@ -271,6 +271,31 @@ describe('评测：整套汇总里没上屏的轮次', () => {
       targetMs: 5_000, count: 2, missed: 1, p50: 4_000, p90: 6_000, max: 6_000, withinTarget: 1,
     });
   });
+
+  it('连麦者还没说出法律问题的轮次本来就不检索、不写结论，不算法规原文和结论没上屏', () => {
+    const r1 = { id: 1, triggeredAt: 0 };
+    const r2 = { id: 2, triggeredAt: 10_000 };
+    const r3 = { id: 3, triggeredAt: 20_000 };
+    const 调试: CaseSummary = { gist: '连麦者在调试连麦声音', facts: [], caseType: '其他', region: null };
+    const noLegal = (at: number, round: RoundInfo): Observed => ({
+      event: { type: 'summary', at, summary: 调试, regionLabel: '全国', followUps: [], noLegalQuestion: true },
+      round,
+    });
+    const result = measureScenario('其他-开场调试设备', [
+      noLegal(2_000, r1),
+      summary(12_000, r2),
+      statutes(14_000, r2),
+      writing(16_000, r2),
+      done(17_000, r2),
+      // 说完法律问题之后的闲聊不上屏（管线不发事件），这里模拟只有调试声音、一直没说出法律问题的一位
+      noLegal(22_000, r3),
+    ], 预期);
+
+    const run = summarizeRun([result]);
+    expect(run.latency.statutes).toMatchObject({ count: 1, missed: 0 });
+    expect(run.latency.conclusionStart).toMatchObject({ count: 1, missed: 0 });
+    expect(run.latency.summary).toMatchObject({ count: 3, missed: 0 });
+  });
 });
 
 describe('评测：两次结果并排比较', () => {

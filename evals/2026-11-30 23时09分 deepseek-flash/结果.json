@@ -1,0 +1,491 @@
+{
+  "label": "deepseek deepseek-flash · 法规 farui · 政府网站 deepseek",
+  "startedAt": "2026-12-01T07:09:59.271Z",
+  "commit": "34791fb（有未提交的改动）",
+  "summary": {
+    "latency": {
+      "summary": {
+        "targetMs": 3000,
+        "count": 9,
+        "p50": 1392,
+        "p90": 6268,
+        "max": 6268,
+        "missed": 0,
+        "withinTarget": 7
+      },
+      "statutes": {
+        "targetMs": 5000,
+        "count": 2,
+        "p50": 3021,
+        "p90": 3082,
+        "max": 3082,
+        "missed": 5,
+        "withinTarget": 2
+      },
+      "conclusionStart": {
+        "targetMs": 8000,
+        "count": 2,
+        "p50": 3471,
+        "p90": 3596,
+        "max": 3596,
+        "missed": 5,
+        "withinTarget": 2
+      }
+    },
+    "citations": {
+      "total": 0,
+      "verified": 0,
+      "notInForce": 0,
+      "unverified": 0,
+      "interrupted": 0
+    },
+    "hits": {
+      "caseTypes": {
+        "hit": 1,
+        "of": 1
+      },
+      "region": {
+        "hit": 1,
+        "of": 1
+      },
+      "followUps": {
+        "hit": 2,
+        "of": 3
+      },
+      "statutesRetrieved": {
+        "hit": 0,
+        "of": 3
+      },
+      "statutesCited": {
+        "hit": 0,
+        "of": 3
+      }
+    }
+  },
+  "scorecard": [
+    {
+      "title": "整套",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 1.392,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时九成分位（秒）",
+          "value": 6.268,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 6.268,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问 3 秒内的轮数",
+          "value": 7,
+          "of": 9
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 3.021,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时九成分位（秒）",
+          "value": 3.082,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 3.082,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文 5 秒内的轮数",
+          "value": 2,
+          "of": 7
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 3.471,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时九成分位（秒）",
+          "value": 3.596,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 3.596,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出 8 秒内的轮数",
+          "value": 2,
+          "of": 7
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 0
+        },
+        {
+          "metric": "核对通过的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "写到一半中断的结论（版）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "地域命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "追问命中",
+          "value": 2,
+          "of": 3
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 0,
+          "of": 3
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 0,
+          "of": 3
+        }
+      ]
+    },
+    {
+      "title": "其他-开场调试设备",
+      "rows": [
+        {
+          "metric": "问题总结和追问耗时中位（秒）",
+          "value": 1.392,
+          "unit": "s"
+        },
+        {
+          "metric": "问题总结和追问耗时最长（秒）",
+          "value": 6.268,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时中位（秒）",
+          "value": 3.021,
+          "unit": "s"
+        },
+        {
+          "metric": "法规原文耗时最长（秒）",
+          "value": 3.082,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时中位（秒）",
+          "value": 3.471,
+          "unit": "s"
+        },
+        {
+          "metric": "结论开始输出耗时最长（秒）",
+          "value": 3.596,
+          "unit": "s"
+        },
+        {
+          "metric": "法条引用（处，按版计）",
+          "value": 0
+        },
+        {
+          "metric": "未核实的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "已失效的引用（处）",
+          "value": 0
+        },
+        {
+          "metric": "案由命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "地域命中",
+          "value": 1,
+          "of": 1
+        },
+        {
+          "metric": "追问命中",
+          "value": 2,
+          "of": 3
+        },
+        {
+          "metric": "预期法规查到",
+          "value": 0,
+          "of": 3
+        },
+        {
+          "metric": "预期法规被结论引用",
+          "value": 0,
+          "of": 3
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "其他-开场调试设备",
+      "situations": [
+        "口语化",
+        "信息不全"
+      ],
+      "rounds": [
+        {
+          "id": 1,
+          "summaryMs": 1213,
+          "statutesMs": 3082,
+          "conclusionStartMs": 3596,
+          "conclusionDoneMs": 4303
+        },
+        {
+          "id": 2,
+          "summaryMs": 1624,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 3,
+          "summaryMs": 1385,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 4,
+          "summaryMs": 867,
+          "statutesMs": 3021,
+          "conclusionStartMs": 3471,
+          "conclusionDoneMs": 4470
+        },
+        {
+          "id": 5,
+          "summaryMs": 1242,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 6,
+          "summaryMs": 1463,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 7,
+          "summaryMs": 1392,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 8,
+          "summaryMs": 3154,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        },
+        {
+          "id": 9,
+          "summaryMs": 6268,
+          "statutesMs": null,
+          "conclusionStartMs": null,
+          "conclusionDoneMs": null
+        }
+      ],
+      "citations": {
+        "total": 0,
+        "verified": 0,
+        "notInForce": 0,
+        "unverified": 0,
+        "unverifiedCited": [],
+        "interrupted": 0
+      },
+      "expected": {
+        "caseTypes": {
+          "expected": [
+            "劳动争议"
+          ],
+          "shown": [
+            "其他",
+            "消费维权",
+            "",
+            "其他",
+            "消费维权",
+            "劳动争议"
+          ],
+          "hit": true
+        },
+        "region": {
+          "expected": "浙江省杭州市",
+          "shown": "浙江省杭州市",
+          "hit": true
+        },
+        "followUps": [
+          {
+            "expected": "有没有签劳动合同",
+            "verdict": "hit",
+            "shown": "店里有没有和你签劳动合同？"
+          },
+          {
+            "expected": "有没有工资转账记录或者跟老板要工资的聊天记录",
+            "verdict": "hit",
+            "shown": "有没有考勤记录、工资条、微信聊天记录这些证据？"
+          },
+          {
+            "expected": "在店里干了多久",
+            "verdict": "lawyer-first",
+            "shown": null
+          }
+        ],
+        "statutes": [
+          {
+            "expected": "《中华人民共和国劳动合同法》第三十八条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国劳动合同法》第四十六条",
+            "retrieved": false,
+            "cited": false
+          },
+          {
+            "expected": "《中华人民共和国劳动争议调解仲裁法》第二十七条",
+            "retrieved": false,
+            "cited": false
+          }
+        ]
+      },
+      "screen": {
+        "summary": {
+          "gist": "奶茶店老板拖欠两个月工资共九千元，连麦者想离职并询问能否获得补偿。",
+          "caseType": "劳动争议",
+          "regionLabel": "浙江省杭州市",
+          "facts": [
+            "连麦者在杭州一家奶茶店上班",
+            "老板已经两个月没发工资",
+            "月工资四千五，两个月共九千元",
+            "已签劳动合同，一年一签",
+            "老板说生意不好，等缓过来再发",
+            "连麦者已等了快一个月，现在想不干了"
+          ]
+        },
+        "followUps": [
+          "您在哪个城市？",
+          "您想咨询什么法律问题？请简要说明情况。",
+          "现在是否能听到律师的声音，问题是否已解决？",
+          "你原本准备咨询的法律问题是什么？",
+          "您今天想咨询什么法律问题？",
+          "请问您今天想咨询什么法律问题？",
+          "店里有没有和你签劳动合同？",
+          "你每个月工资是多少，是怎么约定的？",
+          "有没有考勤记录、工资条、微信聊天记录这些证据？",
+          "你目前还在奶茶店继续上班，还是已经被辞退或自行离职？",
+          "工资是通过银行转账、微信还是现金发放？有没有工资条或考勤记录？",
+          "老板有没有说过什么时候发工资，或者你有没有向老板催要过工资？",
+          "你打算以什么理由提出离职，是否已书面通知老板？",
+          "工资是现金还是银行转账发放，有没有工资条、考勤记录或聊天记录能证明欠薪？",
+          "你在奶茶店工作了多长时间，劳动合同现在还在你手上吗？"
+        ],
+        "statutes": [],
+        "conclusion": {
+          "text": "结论：目前连麦者只是反馈直播间没有声音，还没提出法律问题，没法给法律意见，先把声音调好、问清他想咨询什么事再说。\n\n案情分析：从转写看，律师说能检测到声音，连麦者说听不到，还换了耳机、改用手机麦，说明是设备或收音问题，不是法律纠纷。目前没有金额、时间、经过和证据，未查到权威依据，不能作实体判断。等他说明具体问题后再分析。",
+          "interrupted": false,
+          "citations": []
+        }
+      },
+      "errors": [
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回",
+        "法律检索超时：15 秒没有返回；大模型后端超时：15 秒没有返回"
+      ],
+      "lawSearches": 9,
+      "searches": [
+        {
+          "round": 1,
+          "query": "连麦者刚接通，尚未说明要咨询的问题",
+          "region": "全国",
+          "reused": false
+        },
+        {
+          "round": 2,
+          "query": "连麦者反映直播间听不到律师说话的声音，属于设备技术问题而非法律问题。",
+          "region": "全国",
+          "reused": false
+        },
+        {
+          "round": 3,
+          "query": "连麦者反映直播间听不到律师声音，无法正常连麦沟通。",
+          "region": "全国",
+          "reused": false
+        },
+        {
+          "round": 4,
+          "query": "连麦者反馈直播间没有声音，尚未提出法律问题。",
+          "region": "全国",
+          "reused": false
+        },
+        {
+          "round": 5,
+          "query": "连麦者在调试连麦声音，尚未提出法律问题",
+          "region": "全国",
+          "reused": false
+        },
+        {
+          "round": 6,
+          "query": "连麦者与律师调试直播连麦的声音和麦克风设置，尚未提出法律问题。",
+          "region": "全国",
+          "reused": false
+        },
+        {
+          "round": 7,
+          "query": "拖欠劳动报酬 工资支付 劳动合同",
+          "region": "浙江省杭州市",
+          "reused": false
+        },
+        {
+          "round": 8,
+          "query": "拖欠劳动报酬 工资支付 劳动合同",
+          "region": "浙江省杭州市",
+          "reused": false
+        },
+        {
+          "round": 9,
+          "query": "未及时足额支付劳动报酬 解除劳动合同 经济补偿金",
+          "region": "浙江省杭州市",
+          "reused": false
+        }
+      ]
+    }
+  ]
+}
