@@ -11,8 +11,8 @@ import type { SelfCheckWarn } from './pipeline/status.ts';
 import type { Dependency } from './pipeline/timeout.ts';
 
 /**
- * 一次自检请求超过这么久算「太慢」（毫秒）。暂定值，关掉代理的对照还没测：
- * 开着代理（TUN）时 DeepSeek 多数 0.3～0.4 秒、偶尔 1.3～5.9 秒，法睿 0.1～0.15 秒，
+ * 一次自检请求超过这么久算「太慢」（毫秒）。关掉代理时三个依赖 60 次全在 0.5 秒内（最慢 461 毫秒）；
+ * 开着代理（TUN）时 DeepSeek 好的时段多数 0.3～0.4 秒，差的时段成功的也要 0.8～8.5 秒、近一半失败；
  * 问题总结的目标是 3 秒，单建连接就超过 2 秒的已经吃掉大半。见 docs/接口/连接失败.md「开播前自检」。
  */
 export const SLOW_MS = 2_000;
