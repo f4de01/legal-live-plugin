@@ -11,7 +11,7 @@ npm install
 copy config.example.json config.local.json   # macOS：cp config.example.json config.local.json
 ```
 
-在律师的 Mac 上部署和第一次实机测试，照 `docs/Mac部署.md` 做（可以交给 Codex 这类编程代理执行）。
+在律师的 Mac 上部署、第一次实机测试和第二阶段验收，照 `docs/Mac部署.md` 做（可以交给 Codex 这类编程代理执行）。
 
 在 `config.local.json` 里填好 DeepSeek 的密钥和法睿开放平台的 API Key。这个文件不进仓库。法睿的 API Key 用向导填：在 Git Bash 里跑 `bash scripts/setup-farui.sh`，它会打开法睿站点、说清楚点哪里，隐藏输入后写进 `config.local.json` 并检查一遍。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源，`govSearch.backend` 选政府网站搜索源、`govSearch.domains` 列出限定的政府网站域名（DeepSeek 搜索和大模型共用 DeepSeek 的密钥）。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
 
