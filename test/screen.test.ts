@@ -43,11 +43,36 @@ describe('副屏网页', () => {
     const controls = [...markup.matchAll(/<(a|button|input|select|textarea)\b[^>]*>([\s\S]*?)<\/(?:a|button|select|textarea)>|<input\b[^>]*>/g)]
       .map((m) => (m[2] ?? '').replace(/<[^>]+>/g, '').trim());
     expect(controls).toEqual([expect.stringContaining('切到下一位'), expect.stringContaining('重新查')]);
-    // 脚本画出来的内容里也不加可点的东西：政府网站的来源只写地址，不做成链接
+    // 脚本画出来的内容里也不加可点的东西：政府网站的来源只写地址，不做成链接。
+    // 法规原文的展开收起是 details，只在副屏本地开合，不发给本机服务，不算律师的动作
     const script = source('screen.js');
     expect(script).not.toMatch(/el\(\s*'(a|button|input|select|textarea)'/);
     expect(script).not.toMatch(/contentEditable|createElement\(\s*'/);
     expect(markup).not.toMatch(/contenteditable/i);
+  });
+
+  it('左栏从上到下：问题总结、结论和引用核对、追问、重新查、法规原文、政府网站', () => {
+    const ids = [...html.matchAll(/<(?:div|section|button)\b[^>]*\bid="(summary|conclusion|follow-ups|recheck|statutes|gov)"/g)].map((m) => m[1]);
+    expect(ids).toEqual(['summary', 'conclusion', 'follow-ups', 'recheck', 'statutes', 'gov']);
+  });
+
+  it('追问单独一块：问题总结那一块里不画追问', () => {
+    const script = source('screen.js');
+    const renderSummary = script.slice(script.indexOf('function renderSummary'), script.indexOf('function renderStatutes'));
+    expect(renderSummary).toContain('followUpsEl.replaceChildren(');
+    const start = renderSummary.indexOf('summaryEl.replaceChildren(');
+    const summaryBlock = renderSummary.slice(start, renderSummary.indexOf('\n  );', start));
+    expect(summaryBlock).toContain('已知事实');
+    expect(summaryBlock).not.toMatch(/追问|followUps/);
+  });
+
+  it('法规原文每条默认收起：只露名称、条号、时效、效力级别，点这一条展开、再点收起', () => {
+    const script = source('screen.js');
+    const renderStatutes = script.slice(script.indexOf('function renderStatutes'), script.indexOf('function renderGov'));
+    // details 由浏览器自己开合，各条互不影响；每次上屏都新建，回到收起
+    expect(renderStatutes).toMatch(/el\('details'/);
+    expect(renderStatutes).not.toMatch(/open:\s*true/);
+    expect(renderStatutes).toMatch(/el\('summary'[\s\S]*s\.lawName[\s\S]*validity[\s\S]*level[\s\S]*点开看全文/);
   });
 });
 

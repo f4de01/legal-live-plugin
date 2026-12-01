@@ -17,8 +17,12 @@
   .empty { color: #666; font-size: 20px; }
   .statute { margin: 0 0 18px; padding: 10px 14px; border-left: 3px solid #3d6b45; background: #181b18; }
   .statute.not-in-force { border-left-color: #d9534f; background: #221515; }
-  .statute header { font-size: 17px; color: #9fd3a8; margin-bottom: 6px; }
-  .statute.not-in-force header { color: #ff8a80; }
+  /* 法规原文默认收起，只露一行；点这一行展开全文、再点收起 */
+  .statute summary { font-size: 17px; color: #9fd3a8; cursor: pointer; user-select: none; }
+  .statute[open] summary { margin-bottom: 6px; }
+  .statute.not-in-force summary { color: #ff8a80; }
+  .statute .hint { margin-left: 10px; font-size: 13px; color: #666; }
+  .statute[open] .hint { display: none; }
   .statute .validity { margin-left: 10px; font-size: 14px; padding: 1px 8px; border-radius: 4px; background: #24432a; color: #cfe; }
   .statute.not-in-force .validity { background: #d9534f; color: #fff; font-weight: bold; }
   .statute .level { margin-left: 8px; font-size: 13px; color: #888; }
@@ -58,7 +62,8 @@
   .action:hover { background: #3a3a3a; }
   .action kbd { font: inherit; color: #888; margin-left: 4px; }
   .action.sent { border-color: #3d6b45; color: #9fd3a8; }
-  .analysis-bar { margin: 28px 0 0; text-align: right; }
+  /* 重新查放在法规原文上方，和下面的标题靠近些 */
+  .analysis-bar { margin: 28px 0 -16px; text-align: right; }
   /* 状态指示：常驻顶部的一行，往下读时也看得到；出错只变色、写原因，不另弹东西挡内容 */
   .status-bar { position: sticky; top: -48px; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin: -28px -36px 12px; padding: 28px 36px 8px; background: #111; font-size: 14px; }
   .indicator { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-radius: 4px; background: #222; color: #777; user-select: none; }
@@ -84,13 +89,15 @@
     <div class="region-bar">地域<span id="region" class="region">全国</span></div>
     <button type="button" class="action" id="next-caller" data-action="next-caller" data-binding="nextCaller" data-key="n" data-sent="已切到下一位"><span class="name">切到下一位</span><kbd>N</kbd></button>
   </div>
+  <!-- 第一屏从上到下：问题总结、结论和引用核对、追问；法规原文收起放在后面，要看时点开 -->
   <div id="summary"><p class="empty">等待连麦者说话…</p></div>
+  <section id="conclusion"></section>
+  <section id="follow-ups"></section>
   <div class="analysis-bar">
     <button type="button" class="action" id="recheck" data-action="recheck" data-binding="recheck" data-key="r" data-sent="正在重新查法规和结论"><span class="name">重新查</span><kbd>R</kbd></button>
   </div>
   <section id="statutes"></section>
   <section id="gov"></section>
-  <section id="conclusion"></section>
 </main>
 <aside>
   <h2 style="margin-top:0">转写</h2>

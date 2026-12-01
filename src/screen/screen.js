@@ -19,6 +19,7 @@ function byId(id) {
 }
 
 const summaryEl = byId('summary');
+const followUpsEl = byId('follow-ups');
 const transcriptEl = byId('transcript');
 const statutesEl = byId('statutes');
 const conclusionEl = byId('conclusion');
@@ -44,27 +45,35 @@ function renderSummary({ summary, regionLabel, followUps }) {
   summaryEl.replaceChildren(
     el('span', { className: 'case-type', textContent: summary.caseType || '案由未定' }),
     el('p', { className: 'gist', textContent: summary.gist }),
-    el('h2', { textContent: '追问' }),
-    followUps.length
-      ? el('ol', { className: 'follow-ups' }, followUps.map((q) => el('li', { textContent: q })))
-      : el('p', { className: 'empty', textContent: '暂无' }),
     el('h2', { textContent: '已知事实' }),
     summary.facts.length
       ? el('ul', { className: 'facts' }, summary.facts.map((f) => el('li', { textContent: f })))
       : el('p', { className: 'empty', textContent: '暂无' }),
   );
+  // 追问单独一块，排在结论下面；律师问过的撤下时也只换这一块
+  followUpsEl.replaceChildren(
+    el('h2', { textContent: '追问' }),
+    followUps.length
+      ? el('ol', { className: 'follow-ups' }, followUps.map((q) => el('li', { textContent: q })))
+      : el('p', { className: 'empty', textContent: '暂无' }),
+  );
 }
 
-/** @param {EventOf<'statutes'>} event */
+/**
+ * 每条法规默认收起，只露名称、条号、时效、效力级别；点这一条展开全文、再点收起，由浏览器的 details 管，各条互不影响。
+ * 每次上屏都新建，新一轮法规全部回到收起。
+ * @param {EventOf<'statutes'>} event
+ */
 function renderStatutes({ statutes }) {
   statutesEl.replaceChildren(
     el('h2', { textContent: '法规原文' }),
     ...(statutes.length
-      ? statutes.map((s) => el('article', { className: s.inForce ? 'statute' : 'statute not-in-force' }, [
-          el('header', {}, [
+      ? statutes.map((s) => el('details', { className: s.inForce ? 'statute' : 'statute not-in-force' }, [
+          el('summary', {}, [
             `${s.lawName} ${s.article}`,
             el('span', { className: 'validity', textContent: s.inForce ? s.validity : `⚠ ${s.validity}` }),
             ...(s.level ? [el('span', { className: 'level', textContent: s.level })] : []),
+            el('span', { className: 'hint', textContent: '点开看全文' }),
           ]),
           el('p', { textContent: s.text }),
         ]))
@@ -83,7 +92,7 @@ function renderGov({ pages }) {
     el('h2', { textContent: '政府网站' }),
     ...(pages.length
       ? pages.map((p) => el('article', { className: 'gov-page' }, [
-          // 只写来源地址、不做成链接：直播中副屏上除律师的两个动作外没有可点的东西
+          // 只写来源地址、不做成链接：直播中副屏上除律师的两个动作和法规原文的展开收起外没有可点的东西
           el('span', { className: 'title', textContent: p.title }),
           el('span', { className: 'source', textContent: p.url }),
           ...(p.snippet ? [el('p', { textContent: p.snippet })] : []),
@@ -172,6 +181,7 @@ function renderNextCaller(event) {
   renderTranscript(event);
   regionEl.textContent = '全国';
   summaryEl.replaceChildren(el('p', { className: 'empty', textContent: '等待连麦者说话…' }));
+  followUpsEl.replaceChildren();
   statutesEl.replaceChildren();
   govEl.replaceChildren();
   conclusionEl.replaceChildren();
