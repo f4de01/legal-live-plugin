@@ -1375,7 +1375,7 @@ describe('核心管线：连麦者还没说出法律问题', () => {
     expect(events.slice(before).map((e) => e.type)).toEqual(['next-caller']);
   });
 
-  it('没有法律问题的一轮说出了所在地，地域照样记下，之后有法律问题的一轮按它检索', async () => {
+  it('没有法律问题的一轮说出了所在地，地域照样记下，之后有法律问题的一轮按它检索（回归保护）', async () => {
     const llm = scriptedLlm(调试设备回答('连麦者在调试声音，说自己在苏州', 苏州), 辞退回答在(null));
     const law = scriptedLaw([劳动合同法第四十七条]);
     const { pipeline, summaries } = setup(llm, 1_000, law);
