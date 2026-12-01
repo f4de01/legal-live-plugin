@@ -8,10 +8,13 @@ export interface SummaryResult {
   followUps: string[];
   /** 法规检索用的检索词，空格隔开；模型没给或认不出时就是 gist。不上副屏。 */
   searchTerms: string;
+  /** 连麦者是否已经说出法律问题。只有模型明说没有（false）时才是 false，没写或认不出的按有处理，不让格式出错把检索关掉。 */
+  hasLegalQuestion: boolean;
 }
 
 const SYSTEM_PROMPT = `你是律师直播连麦时的助手。下面是律师和连麦者的对话转写，可能有错字和口语，以及律师已经问过的问题。
 请根据对话，输出一个 JSON 对象，字段如下：
+- hasLegalQuestion：连麦者有没有说出要律师解答的法律问题，true 或 false。连麦者只在调试设备、问路、寒暄、闲聊时写 false，如「没声音啊」「不是你直播间没有你说话的声音」「我刚戴的耳机，我直接用手机麦录吧」「你开的是不是桌面捕获呀？」「你们直播几点结束？」。连麦者说起了一件要律师解答的事，哪怕还没说完、还没说清楚（如「我想问一下，我在装修公司上班，老板让我明天不用来了」），写 true。为 false 时 searchTerms 和 followUps 写空数组，gist 照实概括连麦者在做什么，如「连麦者在调试连麦声音」。
 - gist：一句话概括连麦者在问什么。连麦者换了一个问题时，概括最新的那个问题。
 - facts：连麦者已经说出的关键事实（金额、时间、当事人关系、已有证据等），字符串数组，只写对话里出现过的，不要推测。连麦者改口的，以改口后的说法为准，不要保留作废的说法；连麦者回答律师提问时说的「对」「没有」等，结合律师的问题写成完整的事实。换了问题时，只写和最新问题有关的事实。
 - caseType：案由分类，如"劳动争议""婚姻家事""民间借贷""交通事故""房屋租赁""房屋买卖""消费维权"，都不合适时写最接近的案由。
@@ -75,6 +78,7 @@ function parseSummary(answer: string): SummaryResult {
   const gist = String(raw.gist ?? '');
   return {
     searchTerms: readSearchTerms(raw.searchTerms) || gist,
+    hasLegalQuestion: raw.hasLegalQuestion !== false && raw.hasLegalQuestion !== 'false',
     summary: {
       gist,
       facts: Array.isArray(raw.facts) ? raw.facts.map(String) : [],

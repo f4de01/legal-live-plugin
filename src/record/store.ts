@@ -5,7 +5,7 @@
  *
  *   <记录目录>/2026-11-29 20时15分/第1位 20时18分 连麦者被公司口头辞退.md
  *
- * 文件名里的问题总结取这一位最后一版的一句话概括，方便找到某一位连麦者的那一段。
+ * 文件名里的问题总结取这一位最后一版有法律问题的一句话概括，方便找到某一位连麦者的那一段。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,8 +36,10 @@ export function createRecordStore(root: string, liveStartedAt: number): RecordSt
   };
 }
 
+/** 有法律问题的最后一版；一版都没有时取最后一版没有法律问题的。 */
 function lastGist(record: CallRecord): string {
-  return record.entries.findLast((e) => e.type === 'summary')?.summary.gist ?? '';
+  const summaries = record.entries.filter((e) => e.type === 'summary');
+  return (summaries.findLast((e) => !e.noLegalQuestion) ?? summaries.at(-1))?.summary.gist ?? '';
 }
 
 /** 去掉文件名里不能用的字符，截到 20 个字。 */
@@ -84,9 +86,13 @@ function renderEntry(entry: RecordEntry): string[] {
   switch (entry.type) {
     case 'transcript':
       return [`${at} **${entry.segment.speaker}**：${entry.segment.text}`];
+    case 'no-legal-question':
+      return [
+        `${at} **问题总结**（没有法律问题，副屏不变、不检索；${entry.summary.caseType || '案由未定'}，地域：${entry.regionLabel}）：${entry.summary.gist}`,
+      ];
     case 'summary':
       return [
-        `${at} **问题总结**（${entry.summary.caseType || '案由未定'}，地域：${entry.regionLabel}）：${entry.summary.gist}`,
+        `${at} **问题总结**（${entry.noLegalQuestion ? '还没有法律问题，不检索；' : ''}${entry.summary.caseType || '案由未定'}，地域：${entry.regionLabel}）：${entry.summary.gist}`,
         '',
         ...(entry.summary.facts.length ? ['已知事实：', ...entry.summary.facts.map((f) => `- ${f}`)] : ['已知事实：暂无']),
         '',

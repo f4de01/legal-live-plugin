@@ -252,6 +252,8 @@ export function distribution(each: readonly (readonly RoundTiming[])[], stage: S
       if (ms !== null) shown.push(ms);
       // 问题总结出来了才编轮次号，没有问题总结的轮次是重新查，不算没出来
       else if (stage === 'summary') return;
+      // 连麦者还没说出法律问题的一轮本来就不检索、不写结论
+      else if (round.noLegalQuestion) return;
       // 之后的轮次都没让这一段上屏：这一轮的结果没有被谁取代，是没出来
       else if (rounds.slice(i + 1).every((later) => later[field] === null)) missed += 1;
     });

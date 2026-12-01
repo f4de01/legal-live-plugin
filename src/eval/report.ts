@@ -113,11 +113,13 @@ function renderScenario(s: ScenarioResult, index: number): string[] {
     '',
     '| 轮 | 问题总结和追问 | 法规原文 | 结论开始输出 | 结论写完 |',
     '| --- | --- | --- | --- | --- |',
-    ...s.rounds.map(
-      (r) => `| ${r.id} | ${seconds(r.summaryMs)} | ${seconds(r.statutesMs)} | ${seconds(r.conclusionStartMs)} | ${seconds(r.conclusionDoneMs)} |`,
+    ...s.rounds.map((r) =>
+      r.noLegalQuestion
+        ? `| ${r.id} | ${seconds(r.summaryMs)} | 还没有法律问题 | 不写 | 不写 |`
+        : `| ${r.id} | ${seconds(r.summaryMs)} | ${seconds(r.statutesMs)} | ${seconds(r.conclusionStartMs)} | ${seconds(r.conclusionDoneMs)} |`,
     ),
     '',
-    '「—」是这一段没上屏：被新一轮取代，或出了错；重新查的轮次不重做问题总结。',
+    '「—」是这一段没上屏：被新一轮取代，或出了错；重新查的轮次不重做问题总结。「还没有法律问题」的一轮只出问题总结，不检索、不写结论。',
     '',
     ...(s.searches ? [searchesLine(countSearches(s.searches)), ''] : []),
     ...(s.errors.length ? [`### 出错（${s.errors.length} 次）`, '', ...s.errors.map((e) => `- ${e}`), ''] : []),

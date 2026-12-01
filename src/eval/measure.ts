@@ -25,6 +25,8 @@ export interface RoundTiming {
   conclusionStartMs: number | null;
   /** 结论写完（含写到一半出错的）。 */
   conclusionDoneMs: number | null;
+  /** 连麦者还没说出法律问题的一轮：本来就不检索、不写结论，法规原文和结论不算没上屏。早先的结果没有这一项。 */
+  noLegalQuestion?: true;
 }
 
 /** 这段剧本里所有写完的结论（含写到一半出错的）中法条引用的核对结果。 */
@@ -236,7 +238,10 @@ export function roundTimings(observed: readonly Observed[]): RoundTiming[] {
     rounds.set(round.id, timing);
     const ms = event.at - round.triggeredAt;
     // 同一轮同一段只算第一次上屏：律师问了追问后就地撤下那条，会再发一次同一轮的问题总结
-    if (event.type === 'summary') timing.summaryMs ??= ms;
+    if (event.type === 'summary') {
+      timing.summaryMs ??= ms;
+      if (event.noLegalQuestion) timing.noLegalQuestion = true;
+    }
     if (event.type === 'statutes') timing.statutesMs ??= ms;
     if (event.type === 'conclusion') {
       timing.conclusionStartMs ??= ms;

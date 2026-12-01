@@ -155,7 +155,9 @@ function startCall(
   /** 案情状态：律师已经问过的问题、地域，和副屏上现在的问题总结与追问。已知事实和案由在问题总结里，检索词跟着每一轮走。 */
   const asked: string[] = [];
   let region: Region | null = null;
-  let shown: (Omit<SummaryResult, 'searchTerms'> & { round: RoundInfo }) | null = null;
+  let shown: (Pick<SummaryResult, 'summary' | 'followUps'> & { round: RoundInfo }) | null = null;
+  /** 副屏上有过有法律问题的问题总结；之后没有法律问题的一轮不顶替副屏上的内容。 */
+  let hadLegalQuestion = false;
   /** 最近一句实质更新进管线的时刻，下一轮总结的触发时刻。 */
   let lastTriggerAt = 0;
 
@@ -164,11 +166,25 @@ function startCall(
     put({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps }, round);
   }
 
+  /**
+   * 连麦者还没说出法律问题的一轮：只上问题总结，不出追问（问所在地的也不出），不检索、不写结论。
+   * 这一位已经有过法律问题时，副屏上的内容都不动，只在文字记录里记下这一版。
+   */
+  function showWithoutLegalQuestion(summary: CaseSummary, round: RoundInfo) {
+    if (hadLegalQuestion) {
+      if (!ended) entries.push({ type: 'no-legal-question', at: clock.now(), summary, regionLabel: regionName(summary.region) });
+      return;
+    }
+    shown = { summary, followUps: [], round };
+    put({ type: 'summary', at: clock.now(), summary, regionLabel: regionName(summary.region), followUps: [], noLegalQuestion: true }, round);
+  }
+
   /** 律师问了副屏上的追问，这条就地撤下，不必等下一次总结。 */
   function noteAsked(questions: string[]) {
     asked.push(...questions);
     if (!shown) return;
     const remaining = withoutAsked(shown.followUps, asked);
+    // 没有法律问题的那版本来就没有追问，走不到这里
     if (remaining.length < shown.followUps.length) show(shown.summary, remaining, shown.round);
   }
 
@@ -198,10 +214,15 @@ function startCall(
           region = result.summary.region ?? region;
           const summary = { ...result.summary, region };
           const { followUps } = result;
+          const round = { id: (summaryCount += 1), triggeredAt, transcript: heard, summary, searchTerms: result.searchTerms };
+          if (!result.hasLegalQuestion) {
+            showWithoutLegalQuestion(summary, round);
+            continue;
+          }
           // 总结在途时律师可能又问了，按上屏这一刻问过的问题去掉；问所在地不受此限，见 withRegionQuestion。
           // 加了这一条可能超过上限，再截一次
-          const round = { id: (summaryCount += 1), triggeredAt, transcript: heard, summary, searchTerms: result.searchTerms };
           show(summary, withRegionQuestion(withoutAsked(followUps, asked), summary.region).slice(0, MAX_FOLLOW_UPS), round);
+          hadLegalQuestion = true;
           latest = round;
           trackInFlight(searchThenConclude(round));
           trackInFlight(searchGov(round));
