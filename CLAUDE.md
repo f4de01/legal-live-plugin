@@ -6,6 +6,8 @@ Each ticket gets its own branch off the latest `main`, named `issue-<number>-<sl
 
 `/implement-spec` uses `main` itself as the integration branch: push `main` after every ticket merge, because new agent worktrees have started from `origin/main`, not local `main` (#30's worktree in the #21–#30 run came up on code without the commits merged earlier).
 
+Tickets that make real 法睿 searches (replay, `eval`, `probe:law-search`) run one at a time under `/implement-spec`, even when the task graph puts them on the same frontier: concurrent searches come back empty in batches, and the usage page can't tell whose minute is whose. Tickets that make no searches run alongside them freely.
+
 ### Issue tracker
 
 Issues and specs live in this repo's GitHub Issues (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
@@ -21,6 +23,10 @@ Before writing or changing code against an external API, record one real respons
 The same holds for signals from the streaming app: a threshold on captured audio (what counts as sound or silence) comes from levels measured on the real app with `checkpoints/01W-采集验证`, recorded in `docs/采集.md` (#42: an idle-noise floor of 1/32767 blocked the silence warning under a "non-zero means sound" rule).
 
 Before running `npm run eval` or `probe:law-search`, read the 成本 section of `docs/评测.md`.
+
+When writing tickets, a real replay that two tickets both need goes into one ticket's 法睿 budget, and the other ticket's acceptance points to that run (#50 stopped over budget on a `劳动-口头辞退` replay that #51 was going to run anyway).
+
+When asking the human to check 法睿's「个人用量明细」, give each time as the site shows it: the local clock of this machine, the same one `records/` folder names use. The site sums points per minute, so put each search whose cost you want to read in a minute of its own.
 
 ### Domain docs
 
