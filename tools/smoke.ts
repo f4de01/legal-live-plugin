@@ -335,6 +335,10 @@ function checkGov(event: object) {
   if (JSON.stringify(request.body) !== JSON.stringify(SEARCH_FIXTURE_REQUEST)) {
     fail(`DeepSeek 搜索的请求和录制的请求对不上：${JSON.stringify(request.body)}，录制的是 ${JSON.stringify(SEARCH_FIXTURE_REQUEST)}`);
   }
+  // 录制也是用 searchQuery 拼的，拼错了重录会跟着错；这两条不靠录制
+  const query = String(request.body.query);
+  if (!query.endsWith('site:gov.cn')) fail(`DeepSeek 搜索没有限定政府网站域名：${query}`);
+  if ([...query].length > 128) fail(`DeepSeek 搜索的 query 超过 128 字：${query}`);
   sawGov = true;
 }
 

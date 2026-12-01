@@ -18,7 +18,9 @@ import { postSearch, SEARCH_COUNT, searchQuery } from '../src/gov/deepseek.ts';
 import { isRecord } from '../src/json.ts';
 import type { Region } from '../src/region.ts';
 
-const PROBES: { query: string; region: Region | null }[] = [
+/** 探测各地命中情况时每条取几条；录制时改用管线的 SEARCH_COUNT。 */
+const SURVEY_COUNT = 10;
+const PROBES: { query: string; region: Region }[] = [
   { query: '工伤认定需要什么材料', region: { province: '江苏省', city: '苏州市' } },
   { query: '社保缴费基数上下限', region: { province: '上海市', city: '上海市' } },
   { query: '劳动人事争议仲裁怎么申请', region: { province: '四川省', city: '成都市' } },
@@ -32,8 +34,8 @@ const config = loadConfig();
 const deepseek = config.backends.deepseek;
 if (!deepseek?.apiKey) throw new Error('配置文件里缺少 backends.deepseek.apiKey');
 
-const probes = values.save ? [{ query: String(positionals[0]), region: null }] : PROBES;
-const count = values.save ? SEARCH_COUNT : 10;
+const probes: { query: string; region: Region | null }[] = values.save ? [{ query: String(positionals[0]), region: null }] : PROBES;
+const count = values.save ? SEARCH_COUNT : SURVEY_COUNT;
 for (const probe of probes) {
   const query = searchQuery(probe, config.govSearch.domains);
   const started = Date.now();
