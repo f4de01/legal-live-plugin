@@ -7,7 +7,7 @@
  * --out 退出时把定稿片段按剧本格式写下来：连麦双方照剧本念，拿去 npm run asr:score 对照剧本打分（不存音频）。
  * 退出时还打印三段耗时和两路语音识别的定稿延迟（#49）；带 --out 时另写进它旁边的「<名字>.耗时.md」。
  *
- * 只供工程师在 Windows 上开发测试（#26），律师的 Mac 上换成 Swift 写的同形态小工具（#13）。
+ * 只供工程师在 Windows 上开发测试（#26），律师的 Mac 上换成 Swift 写的同形态小工具（#60）。
  * 采集小工具（capture/windows/）还没编译、或源码比编出来的程序新时，先自动编译。按 Ctrl+C 退出并写下文字记录。
  */
 import { spawnSync } from 'node:child_process';
@@ -34,7 +34,7 @@ const { values } = parseArgs({
 });
 
 if (process.platform !== 'win32') {
-  console.error('实时采集目前只有 Windows 版（capture/windows/），Mac 版见 #13。不采集时可以用 npm run listen 喂录音、npm run replay 回放剧本。');
+  console.error('实时采集目前只有 Windows 版（capture/windows/），Mac 版见 #60。不采集时可以用 npm run listen 喂录音、npm run replay 回放剧本。');
   process.exit(1);
 }
 
