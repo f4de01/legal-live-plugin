@@ -46,6 +46,8 @@ export interface Pipeline {
   close(): void;
   /** 等手上所有的处理做完。 */
   idle(): Promise<void>;
+  /** 开播前自检发现某个依赖失败或太慢：检索指示报提醒（不变红），这个依赖之后第一次真实调用成功时消失。 */
+  selfCheckWarning(dependency: Dependency, why: string): void;
 }
 
 interface Call extends Pick<Pipeline, 'ingest' | 'recheck'> {
@@ -97,6 +99,7 @@ export function createPipeline(given: PipelineDeps): Pipeline {
     idle: async () => {
       while (inFlight.size > 0) await Promise.all(inFlight);
     },
+    selfCheckWarning: (dependency, why) => status.warn(dependency, why),
   };
 }
 

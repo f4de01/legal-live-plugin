@@ -19,7 +19,8 @@ copy config.example.json config.local.json   # macOS：cp config.example.json co
 | --- | --- |
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
 | `npm run listen -- --caller 连麦者.wav --lawyer 律师.wav [--out 识别结果.txt]` | 两路录音按真实速度进本机语音识别，转写送进核心管线，副屏和回放一样；结束时打印识别延迟和处理器占用。要先 `npm run asr:models` 并在配置里加 `asr`，见 `docs/语音识别.md` |
-| `npm run live [-- --no-open] [--port 0]` | 只在 Windows 上：一条命令起采集小工具、本机语音识别、核心管线和副屏，连麦者一路采直播伴侣（配置 `capture.processName`）连子进程树播放的声音，律师一路采默认麦克风。小工具没编译或源码改过时自动编译。供工程师开发测试，见 `docs/采集.md` |
+| `npm run live [-- --no-open] [--port 0]` | 只在 Windows 上：一条命令起采集小工具、本机语音识别、核心管线和副屏，连麦者一路采直播伴侣（配置 `capture.processName`）连子进程树播放的声音，律师一路采默认麦克风。小工具没编译或源码改过时自动编译；启动时顺带做开播前自检，外部依赖连不上或太慢时检索指示报提醒。供工程师开发测试，见 `docs/采集.md` |
+| `npm run self-check [-- --times 5]` | 单独跑开播前自检（`live` 启动时也自动跑一遍）：DeepSeek 取模型列表、法睿发不带 Key 的空请求，每个依赖 3 次，打印每次耗时和汇总。不花钱、不扣法睿积分，结果记在 `docs/接口/连接失败.md`「开播前自检」 |
 | `npm run live:selftest` | 只在 Windows 上：假开播软件念两句话，跑一遍真的 `npm run live`，查采集指示和连麦者的转写。不联网、不花钱，会放出约 15 秒合成语音。改了采集就跑 |
 | `npm run capture:build` | 用 Windows 自带的 C# 编译器编出采集小工具 `capture/windows/bin/live-capture.exe`（不进仓库），不用装 SDK、不用 Docker |
 | `npm run asr:models` | 下载语音识别的两个模型到 `models/`（不进仓库），已有的跳过 |

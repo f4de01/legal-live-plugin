@@ -22,6 +22,7 @@ import { createLiveLatency } from '../eval/live-latency.ts';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { errorOrOk } from '../pipeline/status.ts';
 import { formatScript } from '../script/parse.ts';
+import { selfCheck } from '../self-check.ts';
 import { startSession, statusIndicator } from './session.ts';
 
 const { values } = parseArgs({
@@ -102,6 +103,8 @@ const capture = startCapture({
 // 退出（Ctrl+C）时带走采集小工具
 process.on('exit', () => void capture.stop());
 console.log(`实时采集中：连麦者一路采 ${config.capture.processName} 连子进程树，律师一路采默认麦克风。按 Ctrl+C（或输入 q 回车）退出并写下文字记录。`);
+// 开播前自检（#52）：采集、识别已经起来了，不等它；失败或太慢只在检索指示上报提醒
+void selfCheck(config, { warn: pipeline.selfCheckWarning, log: (line) => console.log(`[${elapsed()}s] ${line}`) });
 
 /** 采集小工具没编译、或源码改过了：用 Windows 自带的 C# 编译器重新编一遍。 */
 function buildIfStale() {

@@ -81,7 +81,8 @@ export async function startSession({ port, open, observe }: {
         console.log(`[${elapsed()}s] 副屏更新法规原文：${lines.length ? lines.join('；') : '未查到权威依据'}`);
       }
       if (event.type === 'status') {
-        console.log(`[${elapsed()}s] 检索指示：${event.level === 'ok' ? '恢复正常' : event.reason}`);
+        const shown = event.level === 'ok' ? '恢复正常' : event.level === 'warning' ? `提醒：${event.reason}` : event.reason;
+        console.log(`[${elapsed()}s] 检索指示：${shown}`);
       }
       if (event.type === 'conclusion' && event.done) {
         const label = { verified: '核对通过', 'not-in-force': '已失效', unverified: '未核实' };
