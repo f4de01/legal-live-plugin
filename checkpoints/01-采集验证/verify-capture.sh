@@ -10,7 +10,7 @@
 # 结果写到 桌面/采集验证-<时间>/，把其中的 report.txt 和 audiotee.log 发回给工程师。
 # 录下的 wav 含连麦者的声音，听完确认后请删除。
 #
-# 只用 macOS 自带的命令（bash 3.2、awk、od、pgrep、ps、plutil/defaults、system_profiler）。
+# 只用 macOS 自带的命令（bash 3.2、awk、od、pgrep、ps、plutil/defaults、system_profiler、sw_vers、curl、shasum、tar）。
 # 不碰 Mac 的函数（analyze、build_candidates、chain_of、parse_input_devices、conclude）由 selftest.sh 在 Git Bash 里测。
 
 set -u
@@ -24,7 +24,10 @@ RATE=16000
 NOISE_SECONDS=10
 CALL_SECONDS=20
 MAX_PIDS=30
-DEFAULT_KEYWORDS="直播伴侣|抖音|douyin|webcast|OBS.app|视频号|wechat|微信|快手|kuaishou"
+# 有声秒数少于这个数，全部系统声音那段就算「几乎无声」，按进程的「无声」不可信
+MIN_LOUD_SECONDS=3
+# 和检查点 1W 一样不默认纳入微信：律师的 Mac 上它多半开着，子进程多，会挤掉开播软件的候选
+DEFAULT_KEYWORDS="直播伴侣|抖音|douyin|webcast|OBS.app|视频号|快手|kuaishou"
 
 # ---------- 不碰 Mac 的部分 ----------
 
@@ -125,7 +128,7 @@ conclude() {
   elif [ "$2" -eq 0 ]; then
     echo "不通过：录到的全是零。多半是没有授权。"
     echo "请到 系统设置 > 隐私与安全性 > 录屏与系统录音，在下方「仅系统录音」里加入「终端」，然后重跑。"
-  elif [ "$3" -lt 3 ]; then
+  elif [ "$3" -lt "$MIN_LOUD_SECONDS" ]; then
     echo "存疑：连麦这段的全部系统声音几乎无声，连麦者可能没在说话，下面按进程的「无声」不可信。请让对方持续说话后重跑。"
   else
     echo "测试 A 通过：这台 Mac 上能采到系统声音。请试听 A-全部系统声音.wav，确认里面是连麦者在说话。"
@@ -266,6 +269,7 @@ main() {
 
   local osver major minor platform devices noise_cands call_cands b bundles version
   local pid ppid depth role name rest line a_secs a_peak a_loud hits noise
+  local warm unread n_secs n_peak n_loud n_cand_peak
   osver=$(sw_vers -productVersion 2>/dev/null || echo "未知")
   say "系统: macOS $osver / $(uname -m) / 终端: ${TERM_PROGRAM:-未知}"
   major=$(echo "$osver" | cut -d. -f1); minor=$(echo "$osver" | cut -d. -f2)
@@ -294,10 +298,19 @@ main() {
   fi
   say "采集程序: audiotee $AUDIOTEE_VERSION（--include-processes 只采指定的那一个进程，不带子进程）"
 
+  # 先试采一下，让第一次运行的授权框在量底噪之前弹出；授权前录到的是全零，不能当底噪。
+  echo
+  echo "先试采 3 秒。第一次运行时系统会弹出「系统音频录制」授权框，请点「允许」。"
+  "$BIN" --sample-rate $RATE < /dev/null > /dev/null 2>> "$OUT/audiotee.log" &
+  warm=$!
+  sleep 3
+  kill -TERM "$warm" 2>/dev/null
+  wait "$warm" 2>/dev/null
+  read -r -p "弹了授权框并点了允许、或者没弹框，都按回车继续..." _
+
   # —— 第一段：没连麦时的底噪 ——
   echo
   echo "第一段：量底噪。请确认：开播软件已打开（可以已经开播），但还没有连麦；开播软件里没在放背景音乐。"
-  echo "第一次运行时系统会弹出「系统音频录制」授权框，请点允许；若因此录到全零，重跑一次即可。"
   noise_cands="$OUT/进程/底噪-候选.txt"
   while :; do
     read -r -p "准备好后按回车开始（约 $((NOISE_SECONDS + 3)) 秒）..." _
@@ -310,16 +323,18 @@ main() {
     echo "请确认开播软件已打开。还是找不到时，按 Ctrl+C 退出，用活动监视器查到它的进程名，再运行: bash verify-capture.sh \"进程名\""
   done
 
-  bundles=""
+  bundles=""; unread=0
   while read -r pid ppid depth role name; do
     [ "$role" = "主程序" ] || continue
     b=$(bundle_of "$(ps -p "$pid" -o comm= 2>/dev/null)")
     [ -z "$b" ] && continue
     case "$bundles" in *"|$b|"*) continue ;; esac
     bundles="$bundles|$b|"
-    say "开播软件: $b  $(app_version "$b")"
+    version=$(app_version "$b")
+    say "开播软件: $b  $version"
+    case "$version" in *"CFBundleShortVersionString 读不到"*) unread=1 ;; esac
   done < "$noise_cands"
-  if [ -z "$bundles" ]; then
+  if [ -z "$bundles" ] || [ "$unread" = 1 ]; then
     read -r -p "没读到开播软件的版本。请在开播软件菜单的「关于」里看版本号，输入后按回车: " version
     say "开播软件版本（手填）: ${version:-未填写}"
   fi
@@ -328,11 +343,17 @@ main() {
   measure_group "$OUT/底噪" "$noise_cands"
   # shellcheck disable=SC2046
   set -- $(analyze "$OUT/底噪/all.pcm")
-  say "同一时段的全部系统声音: 峰值 ${2:-0}，有声秒 ${3:-0}/${1:-0}  ${4:--}"
-  if [ "${3:-0}" -ge 3 ]; then
+  n_secs=${1:-0}; n_peak=${2:-0}; n_loud=${3:-0}
+  say "同一时段的全部系统声音: 峰值 $n_peak，有声秒 $n_loud/$n_secs  ${4:--}"
+  if [ "$n_loud" -ge "$MIN_LOUD_SECONDS" ]; then
     say "注意: 量底噪时系统里有别的声音在放。按进程的底噪不受别的应用影响，但开播软件自己在放的声音会算进去。"
   fi
   print_rows "$OUT/底噪" "$noise_cands"
+  n_cand_peak=$(awk '$4 > max { max = $4 } END { print max + 0 }' "$OUT/底噪/results.txt")
+  if [ "$n_peak" -eq 0 ] && [ "$n_cand_peak" -eq 0 ]; then
+    say "注意: 这一段全是零。可能开播软件不连麦时确实不出声，也可能还没授权、录到的是静音。"
+    say "      第二段测试 A 能采到声音时，这里的零才算真实底噪；否则授权后整个重跑。"
+  fi
 
   # —— 第二段：连麦 ——
   echo
@@ -351,7 +372,7 @@ main() {
   say "测试 A，全部系统声音: 录到 ${a_secs} 秒，峰值 ${a_peak}/32767，有声秒 ${a_loud}"
   say "每秒音量: ${4:--}"
   [ "$a_secs" -gt 0 ] && pcm_to_wav "$OUT/连麦/all.pcm" "$OUT/A-全部系统声音.wav"
-  if [ "$a_loud" -lt 3 ]; then
+  if [ "$a_loud" -lt "$MIN_LOUD_SECONDS" ]; then
     say "注意: 这段时间里系统声音几乎为零，连麦者可能没在说话，下面的「无声」不可信，请让对方持续说话后重跑。"
   fi
   say ""
