@@ -21,7 +21,7 @@ export function notConnected(error: unknown): boolean {
 }
 
 /** 原因写给人看：fetch 自己的消息只有「fetch failed」，把 cause 的消息接上。 */
-function reason(error: unknown): string {
+export function reason(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   return error.cause instanceof Error ? `${error.message}：${error.cause.message}` : error.message;
 }

@@ -10,6 +10,19 @@ export interface DeepSeekOptions {
   onLog?: (line: string) => void;
 }
 
+/**
+ * 开播前自检用：取一次模型列表（GET /models，不花钱，顺便验 Key）。不重试：自检要看的正是连不连得上。
+ * 带 Connection: close，下一次自检新建连接，每次都量到建加密连接的时间（代理出问题时慢、断的就是这一步）。
+ */
+export async function selfCheckDeepSeek({ apiKey, baseUrl = 'https://api.deepseek.com' }: Pick<DeepSeekOptions, 'apiKey' | 'baseUrl'>, signal: AbortSignal): Promise<void> {
+  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/models`, {
+    signal,
+    headers: { Authorization: `Bearer ${apiKey}`, Connection: 'close' },
+  });
+  const detail = await response.text();
+  if (!response.ok) throw new Error(`DeepSeek 返回 ${response.status}：${detail.slice(0, 300)}`);
+}
+
 /** DeepSeek Chat Completions：关闭思考，流式输出（SSE）。 */
 export function createDeepSeekBackend({ apiKey, model, baseUrl = 'https://api.deepseek.com', onLog }: DeepSeekOptions): LlmBackend {
   return {

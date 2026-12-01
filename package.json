@@ -13,6 +13,7 @@
     "live": "tsx src/cli/live.ts",
     "capture:build": "capture\\windows\\build.cmd",
     "live:selftest": "tsx tools/live-selftest.ts",
+    "self-check": "tsx tools/self-check.ts",
     "asr:models": "tsx tools/asr-models.ts",
     "asr:score": "tsx tools/asr-score.ts",
     "typecheck": "tsc --noEmit",

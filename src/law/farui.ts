@@ -71,6 +71,26 @@ export async function postLawSearch(
 }
 
 /**
+ * 开播前自检用：照检索的地址、方法和请求头发一次，但不带 API Key、请求体是空的。
+ * 法睿网关立刻答 400 MissingAccessKeyId（实测，见 docs/接口/连接失败.md「开播前自检」），请求到不了检索，
+ * 不认得是哪个账号，收到 HTTP 响应（不论状态码）就算连得上。不重试；Connection: close 理由同 selfCheckDeepSeek。
+ */
+export async function selfCheckFaRui({ endpoint = 'https://farui.cn-beijing.aliyuncs.com' }: Pick<FaRuiOptions, 'endpoint'>, signal: AbortSignal): Promise<void> {
+  const response = await fetch(new URL(PATH, endpoint), {
+    method: 'POST',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-acs-date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      'x-acs-version': VERSION,
+      Connection: 'close',
+    },
+    body: '{}',
+  });
+  await response.text();
+}
+
+/**
  * 积分用尽时的返回码（实测，见 docs/接口/通义法睿.md）：先是 3226「积分额度已用尽」，之后一直是 3404「开放能力暂不可用」。
  * 3226 一定是积分用尽。3404 积分够时也会偶尔出现、下一次又正常，所以单次只报暂不可用，连续几次算用尽由评测判断。
  */

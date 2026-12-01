@@ -1,0 +1,90 @@
+/**
+ * 开播前自检（#52）：live 启动时对每个外部依赖各发几次不花钱的请求，量每次耗时、记下失败；
+ * 有一次失败或慢过阈值就在检索指示上报提醒，提示查代理。不进文字记录，不算法规检索次数。
+ * 发什么请求、阈值怎么来的，见 docs/接口/连接失败.md「开播前自检」。
+ */
+import type { Config } from './config.ts';
+import { reason } from './connect.ts';
+import { selfCheckFaRui } from './law/farui.ts';
+import { selfCheckDeepSeek } from './llm/deepseek.ts';
+import type { Dependency } from './pipeline/timeout.ts';
+
+/**
+ * 一次自检请求超过这么久算「太慢」（毫秒）。暂定值，关掉代理的对照还没测：
+ * 开着代理（TUN）时 DeepSeek 多数 0.3～0.4 秒、偶尔 1.3～5.9 秒，法睿 0.1～0.15 秒，
+ * 问题总结的目标是 3 秒，单建连接就超过 2 秒的已经吃掉大半。见 docs/接口/连接失败.md「开播前自检」。
+ */
+export const SLOW_MS = 2_000;
+/** 每个依赖发几次。 */
+export const ROUNDS = 3;
+/** 一次自检请求最多等多久（毫秒），超了算失败。 */
+const TIMEOUT_MS = 10_000;
+
+export interface SelfCheckOptions {
+  /** 某个依赖失败或太慢时调用，why 接在依赖名后面写给人看。 */
+  warn: (dependency: Dependency, why: string) => void;
+  /** 每次请求的耗时和失败原因打到哪，默认终端。 */
+  log?: (line: string) => void;
+  rounds?: number;
+  slowMs?: number;
+  timeoutMs?: number;
+}
+
+export interface SelfCheckAttempt {
+  ms: number;
+  /** 失败原因；成功时没有。 */
+  error?: string;
+}
+
+export interface SelfCheckResult {
+  dependency: Dependency;
+  attempts: SelfCheckAttempt[];
+  /** 报给检索指示的提醒；没问题时为 null。 */
+  problem: string | null;
+}
+
+/** 自检三个外部依赖。不会抛错：连不上的照样返回结果、报提醒。 */
+export async function selfCheck(config: Config, options: SelfCheckOptions): Promise<SelfCheckResult[]> {
+  const { warn, log = console.log, rounds = ROUNDS, slowMs = SLOW_MS, timeoutMs = TIMEOUT_MS } = options;
+  const deepseek = { apiKey: config.backends.deepseek?.apiKey ?? '', baseUrl: config.backends.deepseek?.baseUrl };
+  const farui = { endpoint: config.backends.farui?.endpoint };
+
+  async function check(dependency: Dependency, probe: (signal: AbortSignal) => Promise<void>): Promise<SelfCheckResult> {
+    const attempts: SelfCheckAttempt[] = [];
+    for (let i = 1; i <= rounds; i += 1) {
+      const startedAt = performance.now();
+      let error: string | undefined;
+      try {
+        await probe(AbortSignal.timeout(timeoutMs));
+      } catch (caught) {
+        error = caught instanceof DOMException && caught.name === 'TimeoutError' ? `${timeoutMs / 1000} 秒没有返回` : reason(caught);
+      }
+      const ms = Math.round(performance.now() - startedAt);
+      attempts.push(error === undefined ? { ms } : { ms, error });
+      log(`开播前自检 ${dependency} 第 ${i} 次：${error === undefined ? '' : '失败，'}${ms} 毫秒${error === undefined ? '' : `（${error}）`}`);
+    }
+    return { dependency, attempts, problem: problemOf(attempts, slowMs) };
+  }
+
+  const [llm, law] = await Promise.all([
+    check('大模型后端', (signal) => selfCheckDeepSeek(deepseek, signal)),
+    check('法律检索', (signal) => selfCheckFaRui(farui, signal)),
+  ]);
+  // 政府网站搜索和大模型后端共用 backends.deepseek 的地址和 Key（配置里没有分开的写法），沿用那边的结果、不另发
+  log('开播前自检 政府网站搜索：和大模型后端同一个地址，沿用上面的结果');
+  const gov: SelfCheckResult = { ...llm, dependency: '政府网站搜索' };
+  const results = [llm, law, gov];
+  for (const { dependency, problem } of results) {
+    log(`开播前自检 ${dependency}：${problem ?? '正常'}`);
+    if (problem) warn(dependency, problem);
+  }
+  return results;
+}
+
+function problemOf(attempts: SelfCheckAttempt[], slowMs: number): string | null {
+  const failed = attempts.filter((a) => a.error !== undefined);
+  if (failed.length) return `开播前自检 ${attempts.length} 次有 ${failed.length} 次失败（${failed[0]?.error}），查一下代理`;
+  const slowest = Math.max(...attempts.map((a) => a.ms));
+  if (slowest > slowMs) return `开播前自检偏慢（最慢 ${(slowest / 1000).toFixed(1)} 秒，超过 ${slowMs / 1000} 秒），查一下代理`;
+  return null;
+}
