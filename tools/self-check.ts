@@ -20,12 +20,13 @@ const all = new Map<Dependency, SelfCheckAttempt[]>();
 for (let round = 1; round <= times; round += 1) {
   console.log(`第 ${round} 轮`);
   const results = await selfCheck(config, { warn: () => {}, log: (line) => console.log(`  ${line}`) });
-  for (const { dependency, attempts } of results) all.set(dependency, [...(all.get(dependency) ?? []), ...attempts]);
+  for (const { dependency, attempts, sameAs } of results) {
+    if (!sameAs) all.set(dependency, [...(all.get(dependency) ?? []), ...attempts]);
+  }
 }
 
 console.log(`\n汇总（${times} 轮，「太慢」阈值现为 ${SLOW_MS} 毫秒）：`);
 for (const [dependency, attempts] of all) {
-  if (dependency === '政府网站搜索') continue; // 沿用大模型后端的结果
   const ok = attempts.filter((a) => a.error === undefined).map((a) => a.ms).sort((a, b) => a - b);
   const failed = attempts.length - ok.length;
   const spread = ok.length ? `最快 ${ok[0]}、中位 ${ok[Math.floor(ok.length / 2)]}、最慢 ${ok.at(-1)} 毫秒` : '没有成功的';

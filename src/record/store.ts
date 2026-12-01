@@ -9,7 +9,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CallRecord, RecordEntry } from '../pipeline/types.ts';
+import type { CallRecord, CaseSummary, RecordEntry } from '../pipeline/types.ts';
 
 export interface RecordStore {
   /** 这一场直播的文件夹。 */
@@ -83,16 +83,17 @@ const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`);
 
 function renderEntry(entry: RecordEntry): string[] {
   const at = `\`${timeOfDay(entry.at)}\``;
+  /** 问题总结那一行：note 写在括号最前面，后接案由和地域。 */
+  const summaryLine = ({ summary, regionLabel }: { summary: CaseSummary; regionLabel: string }, note: string) =>
+    `${at} **问题总结**（${note}${summary.caseType || '案由未定'}，地域：${regionLabel}）：${summary.gist}`;
   switch (entry.type) {
     case 'transcript':
       return [`${at} **${entry.segment.speaker}**：${entry.segment.text}`];
     case 'no-legal-question':
-      return [
-        `${at} **问题总结**（没有法律问题，副屏不变、不检索；${entry.summary.caseType || '案由未定'}，地域：${entry.regionLabel}）：${entry.summary.gist}`,
-      ];
+      return [summaryLine(entry, '没有法律问题，副屏不变、不检索；')];
     case 'summary':
       return [
-        `${at} **问题总结**（${entry.noLegalQuestion ? '还没有法律问题，不检索；' : ''}${entry.summary.caseType || '案由未定'}，地域：${entry.regionLabel}）：${entry.summary.gist}`,
+        summaryLine(entry, entry.noLegalQuestion ? '还没有法律问题，不检索；' : ''),
         '',
         ...(entry.summary.facts.length ? ['已知事实：', ...entry.summary.facts.map((f) => `- ${f}`)] : ['已知事实：暂无']),
         '',

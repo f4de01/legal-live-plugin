@@ -5,8 +5,9 @@
  */
 import type { Config } from './config.ts';
 import { reason } from './connect.ts';
+import { selfCheckDeepSeek } from './deepseek.ts';
 import { selfCheckFaRui } from './law/farui.ts';
-import { selfCheckDeepSeek } from './llm/deepseek.ts';
+import type { SelfCheckWarn } from './pipeline/status.ts';
 import type { Dependency } from './pipeline/timeout.ts';
 
 /**
@@ -21,8 +22,8 @@ export const ROUNDS = 3;
 const TIMEOUT_MS = 10_000;
 
 export interface SelfCheckOptions {
-  /** 某个依赖失败或太慢时调用，why 接在依赖名后面写给人看。 */
-  warn: (dependency: Dependency, why: string) => void;
+  /** 某个依赖失败或太慢时调用；live 里是 pipeline.beginSelfCheck() 的返回。 */
+  warn: SelfCheckWarn;
   /** 每次请求的耗时和失败原因打到哪，默认终端。 */
   log?: (line: string) => void;
   rounds?: number;
@@ -39,6 +40,8 @@ export interface SelfCheckAttempt {
 export interface SelfCheckResult {
   dependency: Dependency;
   attempts: SelfCheckAttempt[];
+  /** 没有另发请求、沿用了哪个依赖的结果（attempts 就是那边的）；汇总耗时时不重复算。 */
+  sameAs?: Dependency;
   /** 报给检索指示的提醒；没问题时为 null。 */
   problem: string | null;
 }
@@ -70,9 +73,10 @@ export async function selfCheck(config: Config, options: SelfCheckOptions): Prom
     check('大模型后端', (signal) => selfCheckDeepSeek(deepseek, signal)),
     check('法律检索', (signal) => selfCheckFaRui(farui, signal)),
   ]);
-  // 政府网站搜索和大模型后端共用 backends.deepseek 的地址和 Key（配置里没有分开的写法），沿用那边的结果、不另发
+  // 政府网站搜索不另发、沿用大模型后端的结果，也不比较两边的地址：配置里只有 backends.deepseek 一份地址和 Key，
+  // 两者都从这里取（见 src/deepseek.ts），地址必然相同。哪天配置能给政府网站搜索单写地址，这里要改成另测
   log('开播前自检 政府网站搜索：和大模型后端同一个地址，沿用上面的结果');
-  const gov: SelfCheckResult = { ...llm, dependency: '政府网站搜索' };
+  const gov: SelfCheckResult = { ...llm, dependency: '政府网站搜索', sameAs: '大模型后端' };
   const results = [llm, law, gov];
   for (const { dependency, problem } of results) {
     log(`开播前自检 ${dependency}：${problem ?? '正常'}`);

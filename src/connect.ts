@@ -2,6 +2,7 @@
  * 连接没建起来时自动重试一次（#54）。大模型后端、法规检索、政府网站搜索发请求都经这里。
  * 哪些失败算「连接没建起来」按本机实测的 Node fetch 错误形状定，见 docs/接口/连接失败.md。
  */
+import type { Dependency } from './pipeline/timeout.ts';
 
 /**
  * 实测在连接阶段出现的 cause.code：域名解析不到、端口被拒、连接超时。
@@ -27,9 +28,9 @@ export function reason(error: unknown): string {
 }
 
 export interface ConnectRetry {
-  /** 哪个依赖，写进终端那一行，如「大模型后端」。 */
-  who: string;
-  /** 重试成功时打的那一行，默认打到终端。 */
+  /** 哪个依赖，写进终端那一行。 */
+  who: Dependency;
+  /** 连接没建起来、重试成功时打的那一行，默认打到终端。三个依赖的 Options 都经 Pick 取这一项。 */
   onLog?: (line: string) => void;
 }
 

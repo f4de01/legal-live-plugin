@@ -1,35 +1,21 @@
-import { fetchRetryingConnect } from '../connect.ts';
+import { fetchRetryingConnect, type ConnectRetry } from '../connect.ts';
+import { deepSeekUrl } from '../deepseek.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import type { LlmBackend, LlmRequest } from './backend.ts';
 
-export interface DeepSeekOptions {
+export interface DeepSeekOptions extends Pick<ConnectRetry, 'onLog'> {
   apiKey: string;
   model: string;
   baseUrl?: string;
-  /** 连接没建起来、重试成功时打的那一行，默认打到终端。 */
-  onLog?: (line: string) => void;
-}
-
-/**
- * 开播前自检用：取一次模型列表（GET /models，不花钱，顺便验 Key）。不重试：自检要看的正是连不连得上。
- * 带 Connection: close，下一次自检新建连接，每次都量到建加密连接的时间（代理出问题时慢、断的就是这一步）。
- */
-export async function selfCheckDeepSeek({ apiKey, baseUrl = 'https://api.deepseek.com' }: Pick<DeepSeekOptions, 'apiKey' | 'baseUrl'>, signal: AbortSignal): Promise<void> {
-  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/models`, {
-    signal,
-    headers: { Authorization: `Bearer ${apiKey}`, Connection: 'close' },
-  });
-  const detail = await response.text();
-  if (!response.ok) throw new Error(`DeepSeek 返回 ${response.status}：${detail.slice(0, 300)}`);
 }
 
 /** DeepSeek Chat Completions：关闭思考，流式输出（SSE）。 */
-export function createDeepSeekBackend({ apiKey, model, baseUrl = 'https://api.deepseek.com', onLog }: DeepSeekOptions): LlmBackend {
+export function createDeepSeekBackend({ apiKey, model, baseUrl, onLog }: DeepSeekOptions): LlmBackend {
   return {
     async *stream(request: LlmRequest, signal?: AbortSignal) {
       // signal 触发时 fetch 中止，正在读的流也随之出错结束。
       // 只在拿到响应之前重试（连接没建起来）；流式输出开始之后断的不重试
-      const response = await fetchRetryingConnect(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
+      const response = await fetchRetryingConnect(deepSeekUrl(baseUrl, '/chat/completions'), {
         method: 'POST',
         signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },

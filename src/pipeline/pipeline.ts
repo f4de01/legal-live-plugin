@@ -6,7 +6,7 @@ import { searchStatutes } from './statutes.ts';
 import { regionName, type Region } from '../region.ts';
 import { withRegionQuestion } from './region.ts';
 import { MAX_FOLLOW_UPS, summarize, type SummaryResult } from './summarize.ts';
-import { createSearchStatus, type SearchStatus } from './status.ts';
+import { createSearchStatus, type SearchStatus, type SelfCheckWarn } from './status.ts';
 import { DEFAULT_TIMEOUTS_MS, timedGov, timedLaw, timedLlm, type Dependency } from './timeout.ts';
 import { isSubstantive, questionsIn, withoutAsked } from './trigger.ts';
 import type { CallRecord, CaseSummary, Clock, RecordEntry, RoundInfo, ScreenEvent, TranscriptSegment } from './types.ts';
@@ -46,8 +46,11 @@ export interface Pipeline {
   close(): void;
   /** 等手上所有的处理做完。 */
   idle(): Promise<void>;
-  /** 开播前自检发现某个依赖失败或太慢：检索指示报提醒（不变红），这个依赖之后第一次真实调用成功时消失。 */
-  selfCheckWarning(dependency: Dependency, why: string): void;
+  /**
+   * 开始一次开播前自检，返回报提醒用的函数（自检开始前调）：某个依赖失败或太慢时检索指示报提醒（不变红），
+   * 这个依赖之后第一次真实调用成功时消失；自检开始后它已有真实调用成功的，提醒晚到也不挂。
+   */
+  beginSelfCheck(): SelfCheckWarn;
 }
 
 interface Call extends Pick<Pipeline, 'ingest' | 'recheck'> {
@@ -99,7 +102,7 @@ export function createPipeline(given: PipelineDeps): Pipeline {
     idle: async () => {
       while (inFlight.size > 0) await Promise.all(inFlight);
     },
-    selfCheckWarning: (dependency, why) => status.warn(dependency, why),
+    beginSelfCheck: () => status.beginSelfCheck(),
   };
 }
 
