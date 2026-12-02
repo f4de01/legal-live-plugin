@@ -226,7 +226,7 @@ print_rows() {
     set -- $(grep "^$pid " "$dir/results.txt")
     indent=""; i=0
     while [ $i -lt "$depth" ]; do indent="$indent  "; i=$((i + 1)); done
-    say "$(printf '%-7s %-7s %-6s %-6s ' "$pid" "$ppid" "$4" "$5")$indent$name [$role，$2]"
+    say "$(printf '%-7s %-7s %-6s %-6s ' "$pid" "$ppid" "$4" "$5")$indent$name [${role}，$2]"
     if [ "$3" -gt 0 ]; then say "                每秒音量 $6  每秒峰值 $7"; fi
   done < "$cands"
 }
@@ -296,7 +296,7 @@ main() {
     say "结论: 未完成。采集程序下载失败，请检查网络后重试。"
     exit 1
   fi
-  say "采集程序: audiotee $AUDIOTEE_VERSION（--include-processes 只采指定的那一个进程，不带子进程）"
+  say "采集程序: audiotee ${AUDIOTEE_VERSION}（--include-processes 只采指定的那一个进程，不带子进程）"
 
   # 先试采一下，让第一次运行的授权框在量底噪之前弹出；授权前录到的是全零，不能当底噪。
   echo
@@ -344,7 +344,7 @@ main() {
   # shellcheck disable=SC2046
   set -- $(analyze "$OUT/底噪/all.pcm")
   n_secs=${1:-0}; n_peak=${2:-0}; n_loud=${3:-0}
-  say "同一时段的全部系统声音: 峰值 $n_peak，有声秒 $n_loud/$n_secs  ${4:--}"
+  say "同一时段的全部系统声音: 峰值 ${n_peak}，有声秒 $n_loud/$n_secs  ${4:--}"
   if [ "$n_loud" -ge "$MIN_LOUD_SECONDS" ]; then
     say "注意: 量底噪时系统里有别的声音在放。按进程的底噪不受别的应用影响，但开播软件自己在放的声音会算进去。"
   fi

@@ -275,7 +275,7 @@ done
 
 stage "写进本机配置并检查"
 if [[ ! -f "$CONFIG_FILE" ]]; then
-  warn "没有 $CONFIG_FILE，先照 config.example.json 抄一份；里面 DeepSeek 的密钥要另外填。"
+  warn "没有 ${CONFIG_FILE}，先照 config.example.json 抄一份；里面 DeepSeek 的密钥要另外填。"
   cp config.example.json "$CONFIG_FILE"
 fi
 say "将写入 $CONFIG_FILE 的 backends.farui.apiKey；缺 lawSearch 时一并补上；旧接口的 accessKeyId、accessKeySecret、workspaceId 会删掉。其余字段不动。"
