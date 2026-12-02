@@ -15,15 +15,13 @@ Mac 上的实时两路采集（`npm run live`）还没有，要等 #60 根据这
 ## 开工前【人】
 
 1. 确认 Mac 是 macOS 14.2 以上（苹果菜单 → 关于本机）。插上电源，连上网。
-2. **把仓库弄到 Mac 上。** 仓库是私有的，两种办法任选一种：
-   - **推荐，用 git**：二阶段要拉新代码。在「终端」里运行 `git --version`，第一次会提示安装「命令行开发者工具」，点安装，等几分钟。然后用有仓库权限的 GitHub 账号克隆：
+2. **把仓库克隆到 Mac 上。** 仓库是公开的，不用登录 GitHub。在「终端」里运行 `git --version`，第一次会提示安装「命令行开发者工具」，点安装，等几分钟。然后：
 
-     ```
-     cd ~ && git clone https://github.com/f4de01/legal-live-plugin.git 法律直播
-     ```
+   ```
+   cd ~ && git clone https://github.com/f4de01/legal-live-plugin.git 法律直播
+   ```
 
-     要密码时，填 GitHub 的 Personal Access Token，不是登录密码。
-   - **用 U 盘**：在工程师电脑上把仓库拷出来。不要拷 `node_modules/`、`models/`、`records/`，**也不要拷 `config.local.json`**，那是工程师的密钥。
+   二阶段在这个目录里 `git pull` 拉新代码。
 3. 在仓库目录里启动 Codex，对它说：
 
    > 照 docs/Mac部署.md 做，从「Codex 的规矩」开始。标【人】的步骤停下来等我。
