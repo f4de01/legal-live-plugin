@@ -1,6 +1,6 @@
 # iOS 版不加入付费开发者计划，用免费 Apple ID 侧载
 
-不想每年付 ¥688（99 美元）加入 Apple Developer Program，iOS 版改用免费 Apple ID 签名。GitHub Actions 的 macOS 构建机只编出不签名的安装包，每次放进构建产物；触发时勾选「发布到 Release」，才覆盖 GitHub Release 上固定的 `ios-latest`。在 Windows 上用 AltStore 签名安装，签名用的是专门注册的一个 Apple ID。续签由工程师开发机上的 AltServer 负责：AltServer 不常驻，工程师每 7 天内打开一次，设备和开发机在同一 Wi-Fi 下，在设备上点一次刷新就能续上（#79 实测，见 `docs/iOS开发.md`）。本篇取代 ADR-0003「没有 Mac 也能开发」一条里签名和 TestFlight 的部分；构建机编译那部分不变。
+不想每年付 ¥688（99 美元）加入 Apple Developer Program，iOS 版改用免费 Apple ID 签名。GitHub Actions 的 macOS 构建机只编出不签名的安装包，每次放进构建产物；触发时勾选「发布到 Release」，才覆盖 GitHub Release 上固定的 `ios-latest`。在 Windows 上用 AltStore 签名安装，签名用的是专门注册的一个 Apple ID。续签由工程师开发机上的 AltServer 负责：AltServer 不常驻，工程师每 7 天内打开一次，iPhone、iPad 和开发机在同一 Wi-Fi 下，在 AltStore 里点一次刷新就能续上（#79 实测，见 `docs/iOS开发.md`）。本篇取代 ADR-0003「没有 Mac 也能开发」一条里签名和 TestFlight 的部分；构建机编译那部分不变。
 
 ## Considered Options
 
@@ -16,5 +16,6 @@
 - 侧载工具要用签名用 Apple ID 的密码，所以专门注册一个，不用律师的主账号；测试机上不用登录它。
 - 免费签名下 App Group 能不能用还没核实。屏幕广播扩展本来就经网络送声音，不靠 App Group；只有主 App 和扩展共用日志会受影响。
 - Release 上的安装包谁都能下载，所以包里不能有密钥。密钥照旧在 iPad 设置页里填，存进钥匙串。
-- AltServer 要装苹果官网版的 iTunes 和 iCloud，不能用 Microsoft Store 版；Microsoft Store 版的 Apple Music 这类新 App 也不能装，装了以后 iTunes 管不了设备。第一次用签名 Apple ID 登录时要关掉代理（Clash），续签时不用关。
+- AltServer 要装苹果官网版的 iTunes 和 iCloud，不能用 Microsoft Store 版。开发机上其余的环境要求（不能装的 App、代理）见 `docs/iOS开发.md`。
+- 设备开着 AltStore 的「后台刷新」、开发机上 AltServer 常驻时，能不能自己续上，没有测过：AltServer 不常驻，用不上这条路。
 - 原来「TestFlight 版本 90 天过期要重编」那条，改成每 7 天续签一次；只有改了代码才需要重编。
