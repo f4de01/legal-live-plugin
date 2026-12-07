@@ -15,7 +15,9 @@
 
 `npm run check` 不碰 `ios/`，在 Windows 上照样跑。Swift 那层没有自动测试，只在真机上验，靠日志排查。
 
-**核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有。
+**核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。`test/ipad-app.test.ts` 的 `NEWER_THAN_SAFARI_16` 列着 Safari 16.0 以后才有的接口，测试拿掉它们再跑整段剧本；核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有，16.0 以后的加进这张表。现成的兼容检查（eslint-plugin-compat 7.0.2）试过，这些接口它一个都不报，所以没用。
+
+**改了副屏的样式或标签，先在电脑上截图看一眼**，再去编译、装 iPad：`npm run preview:screen -- <输出.html>` 生成静态副屏，用无头 Edge 截图（`msedge --headless=new --screenshot=<png> --window-size=1600,900 file:///<输出.html>`）。不带参数时「安装」标签应当看不见；加 `--install 30` 看签名还剩 30 小时的提醒。#80 里「安装」标签正常时也一直显示，测试只查网页源码，没查出来，装上 iPad 才看到。
 
 ## 触发编译
 
