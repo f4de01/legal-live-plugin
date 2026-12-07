@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { scoreTranscript } from '../src/asr/score.ts';
 import type { Speaker, TranscriptSegment } from '../src/pipeline/types.ts';
+import { parseScript } from '../src/script/parse.ts';
 
 const line = (speaker: Speaker, text: string, atMs = 0): TranscriptSegment => ({ id: `${speaker}@${atMs}`, speaker, atMs, text, final: true });
 
@@ -36,5 +38,19 @@ describe('语音识别打分', () => {
       { term: '无因管理', expected: 2, recognized: 1 },
       { term: '诉讼时效', expected: 1, recognized: 1 },
     ]);
+  });
+});
+
+describe('iPad 录音识别报告（#85）', () => {
+  it('整份报告能直接交给打分：数字在 # 开头的行里，定稿片段按剧本格式（回归保护）', () => {
+    // 报告由 Swift 写（ios/Listen/ListenReport.swift），ios/Tests 里的测试要求它逐字写成这份样例
+    const report = parseScript(readFileSync(new URL('fixtures/ipad-listen-report.txt', import.meta.url), 'utf8'), '报告');
+    const script = parseScript(readFileSync(new URL('../scenarios/劳动-口头辞退.txt', import.meta.url), 'utf8'), '剧本');
+
+    expect(report.map((s) => [s.speaker, s.text])).toEqual([
+      ['律师', '好，下一位连麦的朋友，你好，能听到吗？'],
+      ['连麦者', '喂？喂，律师，能听到吗？'],
+    ]);
+    expect(scoreTranscript(script.slice(0, 2), report, []).overall.errors).toBe(0);
   });
 });

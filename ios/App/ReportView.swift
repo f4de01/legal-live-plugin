@@ -65,7 +65,7 @@ struct ReportView: View {
 }
 
 /// 只读的大段文字。一小时的报告有三千多行，SwiftUI 的 Text 排一整段太慢，用 UITextView。
-private struct PlainTextView: UIViewRepresentable {
+struct PlainTextView: UIViewRepresentable {
     let text: String
 
     func makeUIView(context: Context) -> UITextView {

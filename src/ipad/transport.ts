@@ -6,11 +6,13 @@
  * - 宿主：页面里有 WebKit 消息通道 legalLive 时，经它请 Swift 外壳代办（src/ipad/bridge.ts）；
  *   没有时用加载副屏网页之前放在 globalThis.legalLiveHost 的宿主（测试、浏览器里预览）。
  * - 启动参数：外壳在页面脚本之前放 globalThis.legalLiveLaunch，写明要回放的剧本和签名到期时间。
- * - 核心起来以后放在 globalThis.legalLive，外壳也可以经它把转写片段喂进核心管线。
+ * - 核心起来以后放在 globalThis.legalLive，并发 { kind: 'ready' } 告诉外壳。录音识别（#85）时外壳经它
+ *   把转写片段喂进核心管线（legalLive.core.pipeline.ingest），识别出错、恢复时报识别指示（legalLive.recognition）。
  * 快捷键绑定不发：iPad 上点副屏的大按钮，按钮上的键名照网页里写的默认值。
  */
 import { parseScript, startCore, type Core, type Host } from '../core.ts';
 import { isRecord } from '../json.ts';
+import { errorOrOk } from '../pipeline/status.ts';
 import type { ScreenEvent } from '../pipeline/types.ts';
 import type * as Desktop from '../screen/transport.js';
 import { createBridge, type Bridge, type ShellMessage } from './bridge.ts';
@@ -32,7 +34,14 @@ declare global {
   /** 外壳放的启动参数。 */
   var legalLiveLaunch: Launch | undefined;
   /** 核心起来以后由这里放上。 */
-  var legalLive: { core: Core; parseScript: typeof parseScript } | undefined;
+  var legalLive: Live | undefined;
+}
+
+export interface Live {
+  core: Core;
+  parseScript: typeof parseScript;
+  /** 识别指示：null 是正常，否则是出错原因（模型缺失、加载失败、定稿模型出错）。只在变了时发给副屏。 */
+  recognition(problem: string | null): void;
 }
 
 let started: Promise<Core> | undefined;
@@ -55,7 +64,8 @@ export const connect: typeof Desktop.connect = ({ onEvent }) => {
   });
   void started.then(
     (core) => {
-      globalThis.legalLive = { core, parseScript };
+      globalThis.legalLive = { core, parseScript, recognition: recognitionIndicator(emit) };
+      bridge?.ready();
       if (launch.script !== undefined) void replay(core, launch.script, launch.speed ?? 1, log, logError);
     },
     (error: unknown) => logError(`核心没起来：${error instanceof Error ? error.message : String(error)}`),
@@ -101,6 +111,18 @@ async function replay(core: Core, script: string, speed: number, log: (line: str
   }
   await core.pipeline.idle();
   log('剧本回放完毕');
+}
+
+/** 识别指示：和电脑上 listen 一样，只在变了时发。 */
+function recognitionIndicator(emit: (event: ScreenEvent) => void): Live['recognition'] {
+  let shown: string | undefined;
+  return (problem) => {
+    const indicator = errorOrOk(problem);
+    const key = JSON.stringify(indicator);
+    if (key === shown) return;
+    shown = key;
+    emit({ type: 'status', at: Date.now(), stage: 'recognition', ...indicator });
+  };
 }
 
 /** 签名剩多久，每隔这么久重新看一次（毫秒）：App 可能开着过夜。 */

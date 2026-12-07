@@ -18,6 +18,8 @@ dist/
 # iOS 工程由 XcodeGen 按 ios/project.yml 在 macOS 构建机上生成，生成物不进仓库
 ios/*.xcodeproj/
 ios/build/
+# iOS 版 sherpa-onnx，流水线从 sherpa-onnx 的发布页下载（.github/workflows/ios.yml）
+ios/Frameworks/
 # swift test（ios/Package.swift）的产物
 ios/.build/
 ios/App/Info.plist

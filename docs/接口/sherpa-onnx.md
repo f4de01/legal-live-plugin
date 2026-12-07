@@ -30,6 +30,13 @@
 - **字节回退的字挂不了热词**：流式模型词表里没有「讼」「赔」「抚」这些字，解码时靠 `<0xE8>` 这样的字节词元认出来；但热词文件里写 `<0xE8>`，sherpa-onnx 会拆成 `<`、`0xE8`、`>` 三个认不出的词元，整个热词跳过（日志：`Cannot find ID for token <`）。所以这类术语只挂在定稿模型上，流式模型照样能认出它们，只是没有加分。`npm run listen` 启动时列出每个模型没挂上的术语。
 - **WAV**：`readWave` 只读单声道 16 位 PCM；采样率不限，`acceptWaveform` 带上采样率，库自己重采样到 16 kHz。
 
+## iOS 版（#85）
+
+- **包**：sherpa-onnx 的发布页有一个固定的 `xcframework` 发布，每个版本一组；用 `sherpa-onnx-v<版本>-ios-shared-onnxruntime-static.xcframework.zip`（约 33 MB），解开是 `SherpaOnnxC.xcframework`，一个动态库、onnxruntime 静态链在里面，模块名 `SherpaOnnxC`，只露 C 接口（`sherpa-onnx/c-api/c-api.h`），Swift 里 `import SherpaOnnxC` 直接调。版本取电脑上 `sherpa-onnx-node` 的版本（流水线读 `node_modules`），两边同一版。
+- **C 的流式结果结构里没有 `start_time`**（只有 text、tokens、timestamps），切句要用它，所以走 `SherpaOnnxGetOnlineStreamResultAsJson`，JSON 里有 `start_time`（`sherpa-onnx-node` 的 `getResult` 解的也是这份 JSON）。
+- 配置结构要先清零（Swift 里 `SherpaOnnxOnlineRecognizerConfig()` 就是全零），只填用到的字段；建不起来时 `SherpaOnnxCreate…Recognizer` 返回空指针。
+- 以上是照头文件写的，还没在真机上跑过；检查点 3i（#86）跑完把真机上确认的写到这里。
+
 ## 待确认
 
 - 热词对定稿模型的实际效果：X-ASR 不挂热词时合成语音里的术语已经全对，热词有没有帮上忙，要等真人录音打分对比（`asr.hotwordsScore` 设成 0 就是不加分）。

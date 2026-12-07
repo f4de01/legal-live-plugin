@@ -9,6 +9,8 @@
 | iOS 工程描述 | `ios/project.yml` | XcodeGen 的描述文件。Xcode 工程不进仓库，构建机上现生成 |
 | 主 App | `ios/App/` | 首页、副屏（WKWebView）、最小的 Swift 宿主、日志页 |
 | 采集工具 | `ios/Broadcast/` | iPhone 上的采集工具，用屏幕广播上传扩展（Broadcast Upload Extension）实现。现在是检查点 2i 的工具（#83）：两路声音分开量电平，写成「电平报告」，不存声音；做法见 `checkpoints/02i-屏幕广播电平/` |
+| 录音识别 | `ios/Listen/`、`ios/App/SherpaModels.swift`、`ios/App/ListenSession.swift` | 两路录音进 iOS 版 sherpa-onnx、转写交给核心、跑完出报告（#85，检查点 3i）。`Listen/` 是不碰设备的部分，有 Swift 单元测试；模型和录音怎么进安装包见 `docs/语音识别.md`「iPad」 |
+| 识别资源 | `dist/ipad-asr/`（`npm run build:ipad-asr` 生成） | 模型、分好的热词、断句规矩、合成语音的两路录音；`SherpaOnnxC.xcframework` 由流水线下载到 `ios/Frameworks/`。都不进仓库 |
 | 两边共用 | `ios/Shared/` | 日志、读签名到期时间、电平报告的存放和读写 |
 | 网页那一侧 | `src/ipad/` | 核心包里的副屏通道、和 Swift 外壳的消息约定（`bridge.ts`）、假后端、「安装」标签 |
 | Swift 单元测试 | `ios/Package.swift`、`ios/Tests/` | 不碰设备的纯计算（现在是电平报告的量法 `LevelMeter.swift`），构建机上 `swift test` 跑 |

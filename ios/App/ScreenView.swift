@@ -4,22 +4,30 @@ import WebKit
 /// 副屏：WKWebView 装核心包（安装包里的 ipad/ 目录），回放一段剧本。
 struct ScreenView: View {
     let script: Script
+    @State private var bridge = ShellBridge()
 
     var body: some View {
-        ScreenWebView(script: script)
+        ScreenWebView(launch: launch, bridge: bridge, what: "回放剧本：\(script.name)")
             .ignoresSafeArea(edges: .bottom)
             .navigationTitle(script.name)
             .navigationBarTitleDisplayMode(.inline)
     }
+
+    /// 启动参数（src/ipad/transport.ts 的 Launch）：要回放的剧本。
+    private var launch: [String: Any] { ["speed": 1, "script": script.text] }
 }
 
 /// 网页从自定义的 legallive:// 地址取，不用 file://：副屏的脚本是 ES 模块，file:// 下 WebView 不一定肯加载。
 private let scheme = "legallive"
 
+/// 装着核心包的副屏网页。launch 是给核心的启动参数（签名到期时间这里补上），bridge 是这张页面的 Swift 宿主。
 struct ScreenWebView: UIViewRepresentable {
-    let script: Script
+    let launch: [String: Any]
+    let bridge: ShellBridge
+    /// 记进日志：打开副屏做什么。
+    let what: String
 
-    func makeCoordinator() -> ShellBridge { ShellBridge() }
+    func makeCoordinator() -> ShellBridge { bridge }
 
     func makeUIView(context: Context) -> WKWebView {
         let bridge = context.coordinator
@@ -38,7 +46,7 @@ struct ScreenWebView: UIViewRepresentable {
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         webView.navigationDelegate = bridge
         bridge.webView = webView
-        AppLog.info("打开副屏，回放剧本：\(script.name)")
+        AppLog.info("打开副屏，\(what)")
         if let url = URL(string: "\(scheme)://app/screen/index.html") { webView.load(URLRequest(url: url)) }
         return webView
     }
@@ -51,9 +59,9 @@ struct ScreenWebView: UIViewRepresentable {
         AppLog.info("关掉副屏")
     }
 
-    /// 启动参数（src/ipad/transport.ts 的 Launch）：要回放的剧本、签名到期时间。
+    /// 启动参数（src/ipad/transport.ts 的 Launch），补上签名到期时间。
     private func launchScript() -> String {
-        var launch: [String: Any] = ["speed": 1, "script": script.text]
+        var launch = self.launch
         if let expiresAt = Signing.current.expiresAt { launch["installExpiresAt"] = (expiresAt.timeIntervalSince1970 * 1000).rounded() }
         let json = (try? JSONSerialization.data(withJSONObject: launch)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         return "globalThis.legalLiveLaunch = \(json);"

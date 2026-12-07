@@ -147,6 +147,42 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
   });
 });
 
+describe('iPad App：两路录音在 Swift 里识别，转写片段交给核心（#85）', () => {
+  /** 照 Swift 的做法：核心起来后收到 ready，再经 legalLive 喂转写片段、报识别指示。 */
+  async function listening() {
+    const shell = fakeShell(unreachable);
+    globalThis.legalLiveLaunch = {};
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+    await until(() => shell.messages.some((m) => m.kind === 'ready'));
+    const live = globalThis.legalLive;
+    if (!live) throw new Error('外壳收到 ready 时核心还没放上');
+    return { live, events };
+  }
+
+  it('临时片段上屏后就地换成定稿；假后端时检索指示报错、转写照出', async () => {
+    const { live, events } = await listening();
+    live.core.pipeline.ingest({ id: '连麦者-1', speaker: '连麦者', atMs: 900, text: '我被公司口头', final: false });
+    live.core.pipeline.ingest({ id: '连麦者-1', speaker: '连麦者', atMs: 2100, text: '我被公司口头辞退了，能要赔偿吗？', final: true });
+
+    await until(() => events.some((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error'));
+    const transcripts = events.flatMap((e) => (e.type === 'transcript' ? [e.segment] : []));
+    expect(transcripts.map((s) => [s.id, s.final])).toEqual([['连麦者-1', false], ['连麦者-1', true]]);
+  });
+
+  it('识别出错时识别指示写明原因，恢复后变回正常', async () => {
+    const { live, events } = await listening();
+    live.recognition('安装包里没有语音识别模型');
+    live.recognition(null);
+    const statuses = events.filter((e) => e.type === 'status' && e.stage === 'recognition');
+    expect(statuses.map((e) => (e.type === 'status' && e.level !== 'ok' ? e.reason : e.type === 'status' && e.level))).toEqual([
+      '安装包里没有语音识别模型',
+      'ok',
+    ]);
+  });
+});
+
 describe('iPad App：签名快到期时副屏报提醒', () => {
   const HOUR = 60 * 60 * 1000;
 

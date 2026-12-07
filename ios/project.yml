@@ -22,12 +22,21 @@ targets:
     sources:
       - path: App
       - path: Shared
+      # 录音识别里不碰设备的那部分（#85），也由 Package.swift 收去跑 Swift 单元测试
+      - path: Listen
       # 回放用的剧本由 build:ipad 合进 dist/ipad/scenarios.json；不放 scenarios/ 原文件，包里的文件名只能用 ASCII
       - path: ../dist/ipad
         type: folder
         buildPhase: resources
+      # 识别资源（两个模型、分好的热词、断句规矩、合成语音的两路录音），npm run build:ipad-asr 生成，约 300 MB（#85）
+      - path: ../dist/ipad-asr
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Broadcast
+      # iOS 版 sherpa-onnx（onnxruntime 静态链在里面），流水线从 sherpa-onnx 的发布页下载到 ios/Frameworks/，不进仓库
+      - framework: Frameworks/SherpaOnnxC.xcframework
+        embed: true
     scheme: {}
     entitlements:
       path: App/App.entitlements

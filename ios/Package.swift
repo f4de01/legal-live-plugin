@@ -11,6 +11,9 @@ let package = Package(
         // 扩展的中文显示名（zh-Hans.lproj）不归这里：不排除的话 SwiftPM 当它是本地化资源，要求写 defaultLocalization
         .target(name: "BroadcastCore", path: "Broadcast", exclude: ["zh-Hans.lproj"], sources: ["LevelMeter.swift"]),
         .testTarget(name: "BroadcastCoreTests", dependencies: ["BroadcastCore"], path: "Tests/BroadcastCoreTests"),
+        // 录音识别里不碰 sherpa-onnx、UIKit 的部分（#85）：读 WAV、一句一句定稿、报告
+        .target(name: "ListenCore", path: "Listen"),
+        .testTarget(name: "ListenCoreTests", dependencies: ["ListenCore"], path: "Tests/ListenCoreTests"),
     ],
     swiftLanguageVersions: [.v5]
 )
