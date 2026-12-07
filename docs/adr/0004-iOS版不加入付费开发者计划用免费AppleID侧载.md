@@ -11,10 +11,10 @@
 ## Consequences
 
 - 签名后的 App 7 天过期。过期前，设备要和开放着 AltServer 的开发机在同一 Wi-Fi 下，才能续签；直播间那台 Windows 不参与续签。AltServer 不开机自启，靠工程师每 7 天内手动续签一次，所以 App 要读出自己的签名到期时间：首页显示还剩几天；剩 2 天以内时，副屏状态指示多出「安装」标签报提醒。
-- 免费账号每台设备最多同时有 3 个激活的侧载 App，AltStore 自己就占 1 个；每 7 天最多注册 10 个 App ID，每个扩展也要一个 App ID。主 App 加屏幕广播扩展要 2 个 App ID。AltStore 文档没说扩展算不算在 3 个 App 里；如果算，AltStore 加主 App 加扩展正好占满 3 个。这一点要到装上带扩展的 App 时才能核实（#79 只装了 AltStore）。
+- 免费账号每台设备最多同时有 3 个激活的侧载 App，AltStore 自己就占 1 个；每 7 天最多注册 10 个 App ID，每个扩展也要一个 App ID。#80 在 iPad 上实测：扩展不算在 3 个激活的 App 里，My Apps 里只有 AltStore 和本 App，还空 1 个；但扩展要多占 1 个 App ID。装上本 App 后一共用了 4 个 App ID（AltStore、它的小组件、本 App、采集工具），还剩 6 个。
 - AltStore 的最新版要求 iOS 17.4 以上；iPadOS 16 的设备只能用 AltStore 2.2.2，侧载、续签、显示到期都照常。
 - 侧载工具要用签名用 Apple ID 的密码，所以专门注册一个，不用律师的主账号；测试机上不用登录它。
-- 免费签名下 App Group 能不能用还没核实。屏幕广播扩展本来就经网络送声音，不靠 App Group；只有主 App 和扩展共用日志会受影响。
+- 免费签名下 App Group 能用（#80 实测）：主 App 和扩展的日志写进了同一个共用目录。AltStore 签名时会在包名和 App Group 名后面加上签名账号的后缀，所以 App 从签名里读这两个名字，不照工程里写的。屏幕广播扩展本来就经网络送声音，不靠 App Group。
 - Release 上的安装包谁都能下载，所以包里不能有密钥。密钥照旧在 iPad 设置页里填，存进钥匙串。
 - AltServer 要装苹果官网版的 iTunes 和 iCloud，不能用 Microsoft Store 版。开发机上其余的环境要求（不能装的 App、代理）见 `docs/iOS开发.md`。
 - 设备开着 AltStore 的「后台刷新」、开发机上 AltServer 常驻时，能不能自己续上，没有测过：AltServer 不常驻，用不上这条路。

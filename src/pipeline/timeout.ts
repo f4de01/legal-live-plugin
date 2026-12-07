@@ -1,3 +1,4 @@
+import { anySignal } from '../abort.ts';
 import type { GovSearch } from '../gov/search.ts';
 import type { LawSearch } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
@@ -35,7 +36,7 @@ interface Scope {
 
 function scope(given: AbortSignal | undefined): Scope {
   const controller = new AbortController();
-  return { controller, signal: given ? AbortSignal.any([given, controller.signal]) : controller.signal };
+  return { controller, signal: given ? anySignal([given, controller.signal]) : controller.signal };
 }
 
 /**

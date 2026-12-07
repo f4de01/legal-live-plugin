@@ -64,7 +64,7 @@ jobs:
           (cd out && zip -qry "LegalLive-$BUILD_NUMBER.ipa" Payload)
           ls -l out
 
-      - name: 检查 AltStore 能注册的名字、能解开的文件名
+      - name: 检查 AltStore 能注册的名字、能解开的文件名、构建号
         run: |
           # AltStore 用 Info.plist 的显示名去注册 App ID，只认 ASCII（#80 第一次安装失败：The name “ ” contains invalid characters）
           for bundle in out/Payload/LegalLive.app out/Payload/LegalLive.app/PlugIns/Broadcast.appex; do
@@ -74,6 +74,10 @@ jobs:
               echo "::error::${bundle} 的显示名不是 ASCII，AltStore 注册不了"; exit 1
             fi
             test -f "${bundle}/zh-Hans.lproj/InfoPlist.strings" || { echo "::error::${bundle} 缺中文显示名"; exit 1; }
+            build=$(plutil -extract CFBundleVersion raw "${bundle}/Info.plist")
+            if [ "${build}" != "${BUILD_NUMBER}" ]; then
+              echo "::error::${bundle} 的构建号是 ${build}，不是这次的 ${BUILD_NUMBER}"; exit 1
+            fi
           done
           # 包里的文件名只能用 ASCII：剧本原样放进来时，中文文件名让 AltStore 解包写盘报 NSCocoaErrorDomain 512（#80）
           if (cd out && find Payload | LC_ALL=C grep '[^ -~]'); then

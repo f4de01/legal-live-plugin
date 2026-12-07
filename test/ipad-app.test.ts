@@ -81,6 +81,24 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
     expect(shell.messages.some((m) => m.kind === 'fetch')).toBe(true);
   });
 
+  it('iPadOS 16 的 WebView 没有 AbortSignal.any（Safari 17.4 才有）：照样回放，检索指示报的是连不上后端', async () => {
+    const any = Reflect.get(AbortSignal, 'any');
+    Reflect.deleteProperty(AbortSignal, 'any');
+    try {
+      fakeShell(unreachable);
+      globalThis.legalLiveLaunch = { script: '00:00 连麦者：律师你好，我被公司口头辞退了，干了三年，能要赔偿吗？\n', speed: 1000 };
+      const transport = await loadTransport();
+      const events: ScreenEvent[] = [];
+      transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+
+      await until(() => events.some((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error'));
+      const status = events.find((e) => e.type === 'status' && e.stage === 'search');
+      expect(status?.type === 'status' && status.level !== 'ok' && status.reason).toBe('大模型后端出错：未能找到使用指定主机名的服务器。');
+    } finally {
+      Reflect.set(AbortSignal, 'any', any);
+    }
+  });
+
   it('外壳没回应头就说完了：请求当即失败，检索指示写明原因，不干等到超时', async () => {
     fakeShell((message, reply) => {
       if (message.kind === 'fetch') reply({ id: message.id, type: 'end' });
