@@ -68,6 +68,8 @@
   .status-bar { position: sticky; top: -48px; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin: -28px -36px 12px; padding: 28px 36px 8px; background: #111; font-size: 14px; }
   .indicator { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-radius: 4px; background: #222; color: #777; user-select: none; }
   .indicator b { font-weight: normal; }
+  /* 「安装」标签正常时带 hidden 收起；上面的 display 会盖掉浏览器对 hidden 的默认样式，这里补回来 */
+  .indicator[hidden] { display: none; }
   .indicator::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #555; align-self: center; }
   .indicator.ok { color: #9fd3a8; }
   .indicator.ok::before { background: #3d9b4f; }
