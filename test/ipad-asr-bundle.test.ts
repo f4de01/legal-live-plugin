@@ -1,6 +1,6 @@
 /**
  * 给 iPad 带上的识别资源（#85，npm run build:ipad-asr）：模型和法律热词表跟电脑版同一套，热词按各模型的词表分好，
- * 断句规矩照电脑版写进清单，合成语音的两路录音一起带上。包里的文件名只用 ASCII（#80）。
+ * 断句规矩和解码参数照电脑版写进清单，合成语音的两路录音一起带上。包里的文件名只用 ASCII（#80）。
  * 模型用空文件代替：这里只看选了哪些文件、写了什么清单。
  */
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,6 +55,7 @@ describe('iPad 的识别资源', () => {
     expect(manifest.offline.skippedHotwords).toEqual([]);
     expect(manifest.hotwordsScore).toBe(1.5);
     expect(manifest.endpoint).toEqual({ afterSpeech: 0.8, silenceOnly: 2.4, maxUtterance: 20, leadIn: 0.5, tail: 0.4 });
+    expect(manifest.decoder).toEqual({ sampleRate: 16000, featureDim: 80, numThreads: 2, decodingMethod: 'modified_beam_search', maxActivePaths: 4 });
     expect(JSON.parse(readFileSync(join(out, 'asr.json'), 'utf8'))).toEqual(manifest);
   });
 

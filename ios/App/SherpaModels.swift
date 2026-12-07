@@ -8,7 +8,7 @@ struct AsrProblem: Error, CustomStringConvertible {
 
 /// iOS 版 sherpa-onnx（#85）：照安装包里 ipad-asr/asr.json 加载流式、定稿两个模型，挂上各自的法律热词。
 /// 模型和热词表跟电脑版同一套（npm run build:ipad-asr 从 config.example.json 的 asr 一段取），
-/// 配置也照电脑版 src/asr/recognizer.ts：modified_beam_search、4 条路径、每个模型 2 个线程、断句规矩取清单。
+/// 解码参数和断句规矩都取清单（跟电脑版同一套，src/asr/rules.ts），这里不另写数。
 /// C 接口见 sherpa-onnx 的 c-api.h；流式结果走 JSON（要用 start_time，C 的结果结构里没有）。
 final class SherpaModels {
     let manifest: AsrManifest
@@ -51,42 +51,36 @@ final class SherpaModels {
             return strings.make(file)
         }
 
+        /// 两个模型共用的那些项：特征、模型文件、解码参数（清单里的 decoder）、各自的热词。
+        func configure<Config: RecognizerConfig>(_ config: inout Config, _ model: AsrManifest.Model) throws {
+            let decoder = manifest.decoder
+            config.feat_config.sample_rate = Int32(decoder.sampleRate)
+            config.feat_config.feature_dim = Int32(decoder.featureDim)
+            config.model_config.transducer.encoder = try path(model.encoder)
+            config.model_config.transducer.decoder = try path(model.decoder)
+            config.model_config.transducer.joiner = try path(model.joiner)
+            config.model_config.tokens = try path(model.tokens)
+            config.model_config.num_threads = Int32(decoder.numThreads)
+            config.model_config.provider = strings.make("cpu")
+            config.model_config.debug = 0
+            config.decoding_method = strings.make(decoder.decodingMethod)
+            config.max_active_paths = Int32(decoder.maxActivePaths)
+            config.hotwords_file = try path(model.hotwords)
+            config.hotwords_score = Float(manifest.hotwordsScore)
+        }
+
         var on = SherpaOnnxOnlineRecognizerConfig()
-        on.feat_config.sample_rate = 16000
-        on.feat_config.feature_dim = 80
-        on.model_config.transducer.encoder = try path(manifest.streaming.encoder)
-        on.model_config.transducer.decoder = try path(manifest.streaming.decoder)
-        on.model_config.transducer.joiner = try path(manifest.streaming.joiner)
-        on.model_config.tokens = try path(manifest.streaming.tokens)
-        on.model_config.num_threads = 2
-        on.model_config.provider = strings.make("cpu")
-        on.model_config.debug = 0
-        on.decoding_method = strings.make("modified_beam_search")
-        on.max_active_paths = 4
+        try configure(&on, manifest.streaming)
         on.enable_endpoint = 1
         on.rule1_min_trailing_silence = Float(rules.silenceOnly)
         on.rule2_min_trailing_silence = Float(rules.afterSpeech)
         on.rule3_min_utterance_length = Float(rules.maxUtterance)
-        on.hotwords_file = try path(manifest.streaming.hotwords)
-        on.hotwords_score = Float(manifest.hotwordsScore)
         guard let online = SherpaOnnxCreateOnlineRecognizer(&on) else {
             throw AsrProblem(description: "流式模型加载失败：\(manifest.streaming.name)")
         }
 
         var off = SherpaOnnxOfflineRecognizerConfig()
-        off.feat_config.sample_rate = 16000
-        off.feat_config.feature_dim = 80
-        off.model_config.transducer.encoder = try path(manifest.offline.encoder)
-        off.model_config.transducer.decoder = try path(manifest.offline.decoder)
-        off.model_config.transducer.joiner = try path(manifest.offline.joiner)
-        off.model_config.tokens = try path(manifest.offline.tokens)
-        off.model_config.num_threads = 2
-        off.model_config.provider = strings.make("cpu")
-        off.model_config.debug = 0
-        off.decoding_method = strings.make("modified_beam_search")
-        off.max_active_paths = 4
-        off.hotwords_file = try path(manifest.offline.hotwords)
-        off.hotwords_score = Float(manifest.hotwordsScore)
+        try configure(&off, manifest.offline)
         guard let offline = SherpaOnnxCreateOfflineRecognizer(&off) else {
             SherpaOnnxDestroyOnlineRecognizer(online)
             throw AsrProblem(description: "定稿模型加载失败：\(manifest.offline.name)")
@@ -168,6 +162,39 @@ final class SherpaModels {
         }
     }
 }
+
+/// 流式、定稿两种 C 配置结构里共有的字段（字段名、类型照 c-api.h），让两个配置用同一段代码填。
+private protocol TransducerFilesConfig {
+    var encoder: UnsafePointer<CChar>! { get set }
+    var decoder: UnsafePointer<CChar>! { get set }
+    var joiner: UnsafePointer<CChar>! { get set }
+}
+
+private protocol ModelConfig {
+    associatedtype Transducer: TransducerFilesConfig
+    var transducer: Transducer { get set }
+    var tokens: UnsafePointer<CChar>! { get set }
+    var num_threads: Int32 { get set }
+    var provider: UnsafePointer<CChar>! { get set }
+    var debug: Int32 { get set }
+}
+
+private protocol RecognizerConfig {
+    associatedtype Model: ModelConfig
+    var feat_config: SherpaOnnxFeatureConfig { get set }
+    var model_config: Model { get set }
+    var decoding_method: UnsafePointer<CChar>! { get set }
+    var max_active_paths: Int32 { get set }
+    var hotwords_file: UnsafePointer<CChar>! { get set }
+    var hotwords_score: Float { get set }
+}
+
+extension SherpaOnnxOnlineTransducerModelConfig: TransducerFilesConfig {}
+extension SherpaOnnxOfflineTransducerModelConfig: TransducerFilesConfig {}
+extension SherpaOnnxOnlineModelConfig: ModelConfig {}
+extension SherpaOnnxOfflineModelConfig: ModelConfig {}
+extension SherpaOnnxOnlineRecognizerConfig: RecognizerConfig {}
+extension SherpaOnnxOfflineRecognizerConfig: RecognizerConfig {}
 
 /// 传给 C 接口的字符串：建模型时要一直有效，建完一起释放。
 private final class CStrings {

@@ -9,9 +9,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sherpa, { type OnlineRecognizerResult } from 'sherpa-onnx-node';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
-import { parseHotwords, tokenizeHotword } from './hotwords.ts';
+import { hotwordsFile, parseHotwords } from './hotwords.ts';
 import { readTokens, transducerFiles, type TransducerPaths } from './model-files.ts';
-import { ENDPOINT, LEAD_IN, TAIL } from './rules.ts';
+import { DECODER, ENDPOINT } from './rules.ts';
 
 export interface RecognizerOptions {
   streamingModel: string;
@@ -50,45 +50,35 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
   const terms = parseHotwords(readFileSync(options.hotwords, 'utf8'));
   const hotwordsDir = mkdtempSync(join(tmpdir(), 'legal-live-hotwords-'));
   const skippedHotwords: Recognizer['skippedHotwords'] = { streaming: [], offline: [] };
-  const hotwordsFor = (name: keyof Recognizer['skippedHotwords'], tokensPath: string) => {
-    const tokens = readTokens(readFileSync(tokensPath, 'utf8'));
-    const lines = terms.flatMap((term) => {
-      const tokenized = tokenizeHotword(term, tokens);
-      if (tokenized === null) skippedHotwords[name].push(term);
-      return tokenized === null ? [] : [tokenized];
-    });
-    const path = join(hotwordsDir, `${name}.txt`);
-    writeFileSync(path, `${lines.join('\n')}\n`);
-    return path;
+  /** 两个模型共用的配置：特征、模型文件、解码参数（src/asr/rules.ts 的 DECODER）、各自分好的热词。 */
+  const recognizerConfig = (name: keyof Recognizer['skippedHotwords'], files: TransducerPaths) => {
+    const hotwords = hotwordsFile(terms, readTokens(readFileSync(files.tokens, 'utf8')));
+    skippedHotwords[name] = hotwords.skipped;
+    const hotwordsPath = join(hotwordsDir, `${name}.txt`);
+    writeFileSync(hotwordsPath, hotwords.text);
+    return {
+      featConfig: { sampleRate: DECODER.sampleRate, featureDim: DECODER.featureDim },
+      modelConfig: {
+        transducer: { encoder: files.encoder, decoder: files.decoder, joiner: files.joiner },
+        tokens: files.tokens,
+        numThreads: DECODER.numThreads,
+        provider: 'cpu',
+        debug: 0,
+      },
+      decodingMethod: DECODER.decodingMethod,
+      maxActivePaths: DECODER.maxActivePaths,
+      hotwordsFile: hotwordsPath,
+      hotwordsScore: options.hotwordsScore,
+    };
   };
-  const featConfig = { sampleRate: 16000, featureDim: 80 };
-  const modelConfig = (files: TransducerPaths) => ({
-    transducer: { encoder: files.encoder, decoder: files.decoder, joiner: files.joiner },
-    tokens: files.tokens,
-    numThreads: 2,
-    provider: 'cpu',
-    debug: 0,
-  });
   const online = new sherpa.OnlineRecognizer({
-    featConfig,
-    modelConfig: modelConfig(streaming),
-    decodingMethod: 'modified_beam_search',
-    maxActivePaths: 4,
+    ...recognizerConfig('streaming', streaming),
     enableEndpoint: 1,
     rule1MinTrailingSilence: ENDPOINT.silenceOnly,
     rule2MinTrailingSilence: ENDPOINT.afterSpeech,
     rule3MinUtteranceLength: ENDPOINT.maxUtterance,
-    hotwordsFile: hotwordsFor('streaming', streaming.tokens),
-    hotwordsScore: options.hotwordsScore,
   });
-  const offlineRecognizer = new sherpa.OfflineRecognizer({
-    featConfig,
-    modelConfig: modelConfig(offline),
-    decodingMethod: 'modified_beam_search',
-    maxActivePaths: 4,
-    hotwordsFile: hotwordsFor('offline', offline.tokens),
-    hotwordsScore: options.hotwordsScore,
-  });
+  const offlineRecognizer = new sherpa.OfflineRecognizer(recognizerConfig('offline', offline));
 
   /** 两路共用一个定稿模型，一次只识别一句，免得两个后台线程同时用一个模型。 */
   let decoding: Promise<unknown> = Promise.resolve();
@@ -143,8 +133,8 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
 
       /** 这一句说完了：切出它的音频交给定稿模型，定稿给出前不给下一句的临时片段。 */
       function finalize({ text: streamingText, result }: { text: string; result: OnlineRecognizerResult }) {
-        const from = Math.max(kept, Math.round((result.start_time - LEAD_IN) * sampleRate));
-        const to = Math.min(received, Math.round((lastWordAt(result) + TAIL) * sampleRate));
+        const from = Math.max(kept, Math.round((result.start_time - ENDPOINT.leadIn) * sampleRate));
+        const to = Math.min(received, Math.round((lastWordAt(result) + ENDPOINT.tail) * sampleRate));
         const samples = audio.slice(from - kept, Math.max(from, to) - kept);
         audio = audio.slice(Math.max(0, to - kept));
         kept = Math.max(kept, to);
@@ -207,7 +197,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
         },
         async finish() {
           // 补一段静音，让最后几个字从流式模型里出来
-          stream.acceptWaveform({ samples: new Float32Array(Math.round(sampleRate * TAIL * 2)), sampleRate });
+          stream.acceptWaveform({ samples: new Float32Array(Math.round(sampleRate * ENDPOINT.tail * 2)), sampleRate });
           stream.inputFinished();
           decodeAvailable();
           if (heard) finalize(heard);

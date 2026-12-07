@@ -12,9 +12,9 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parseHotwords, tokenizeHotword } from '../src/asr/hotwords.ts';
+import { hotwordsFile, parseHotwords } from '../src/asr/hotwords.ts';
 import { readTokens, transducerFiles } from '../src/asr/model-files.ts';
-import { ENDPOINT, LEAD_IN, TAIL } from '../src/asr/rules.ts';
+import { DECODER, ENDPOINT } from '../src/asr/rules.ts';
 import { isRecord, parseJsonObject } from '../src/json.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -48,7 +48,9 @@ export interface IpadAsrManifest {
   offline: BundledModel;
   hotwordsScore: number;
   /** 断句的规矩（秒），见 src/asr/rules.ts。 */
-  endpoint: typeof ENDPOINT & { leadIn: number; tail: number };
+  endpoint: typeof ENDPOINT;
+  /** 两个模型共用的解码参数，见 src/asr/rules.ts。 */
+  decoder: typeof DECODER;
   audio: { name: string; caller: string; lawyer: string }[];
 }
 
@@ -69,14 +71,8 @@ export async function buildIpadAsr(options: IpadAsrOptions): Promise<IpadAsrMani
     mkdirSync(dir, { recursive: true });
     for (const part of ['encoder', 'decoder', 'joiner'] as const) copyFileSync(files[part], join(dir, `${part}.onnx`));
     copyFileSync(files.tokens, join(dir, 'tokens.txt'));
-    const tokens = readTokens(readFileSync(files.tokens, 'utf8'));
-    const skippedHotwords: string[] = [];
-    const lines = terms.flatMap((term) => {
-      const tokenized = tokenizeHotword(term, tokens);
-      if (tokenized === null) skippedHotwords.push(term);
-      return tokenized === null ? [] : [tokenized];
-    });
-    writeFileSync(join(dir, 'hotwords.txt'), `${lines.join('\n')}\n`);
+    const hotwords = hotwordsFile(terms, readTokens(readFileSync(files.tokens, 'utf8')));
+    writeFileSync(join(dir, 'hotwords.txt'), hotwords.text);
     const name = resolve(modelDir).split(/[\\/]/).pop() ?? kind;
     return {
       name,
@@ -85,14 +81,15 @@ export async function buildIpadAsr(options: IpadAsrOptions): Promise<IpadAsrMani
       joiner: `${kind}/joiner.onnx`,
       tokens: `${kind}/tokens.txt`,
       hotwords: `${kind}/hotwords.txt`,
-      skippedHotwords,
+      skippedHotwords: hotwords.skipped,
     };
   };
   const manifest: IpadAsrManifest = {
     streaming: bundle('streaming', options.streamingModel),
     offline: bundle('offline', options.offlineModel),
     hotwordsScore: options.hotwordsScore,
-    endpoint: { ...ENDPOINT, leadIn: LEAD_IN, tail: TAIL },
+    endpoint: ENDPOINT,
+    decoder: DECODER,
     audio: audio.map(({ dir, name }, index) => {
       const to = `audio/${index + 1}`;
       mkdirSync(join(options.outDir, to), { recursive: true });

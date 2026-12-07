@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 首页「录音识别」一节（#85，检查点 3i）：选一对随安装包带的两路录音，可选循环跑 30 分钟，进副屏跑；看以前的报告。
+/// 首页「录音识别」一节（#85，检查点 3i）：选一对随安装包带的两路录音，可选循环跑（ListenLoop），进副屏跑；看以前的报告。
 struct ListenSection: View {
     private let pairs = Result { try SherpaModels.manifest().0.audio }
     @State private var loop = false
@@ -20,12 +20,12 @@ struct ListenSection: View {
                     ListenScreenView(pair: AsrManifest.AudioPair(name: "没有录音", caller: "", lawyer: ""), loop: false)
                 }
             }
-            Toggle("循环跑 30 分钟", isOn: $loop)
+            Toggle(ListenLoop.label, isOn: $loop)
             NavigationLink("识别报告") { ListenReportListView() }
         } header: {
             Text("录音识别（检查点 3i）")
         } footer: {
-            Text("两路录音按真实速度喂进本机的语音识别，转写上副屏（假后端：检索指示报错，转写照出）。跑完出一份报告：两路的临时片段滞后、定稿延迟、处理器占用、发热，以及按剧本格式写的识别结果，导出到电脑上能直接用 npm run asr:score 打分。跑的时候屏幕不锁；插着电源跑。")
+            Text("两路录音按真实速度喂进本机的语音识别，转写上副屏（一律用假后端，不管设置页怎么选：检索指示报错，转写照出，不花钱）。跑完出一份报告：两路的临时片段滞后、定稿延迟、处理器占用、发热，以及按剧本格式写的识别结果，导出到电脑上能直接用 npm run asr:score 打分。跑的时候屏幕不锁；插着电源跑。")
         }
     }
 }
@@ -51,7 +51,7 @@ struct ListenScreenView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            ScreenWebView(launch: [:], bridge: session.bridge, what: "录音识别：\(session.pair.name)")
+            ScreenWebView(launch: [:], purpose: .listen, bridge: session.bridge, what: "录音识别：\(session.pair.name)")
                 .ignoresSafeArea(edges: .bottom)
         }
         .navigationTitle(session.pair.name)

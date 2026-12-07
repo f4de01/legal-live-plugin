@@ -38,6 +38,22 @@ struct CoreSettings: Equatable {
     }
 }
 
+/// 副屏开来做什么，定下用不用假后端（src/ipad/fake-backend.ts）。
+enum ScreenPurpose: Equatable {
+    /// 回放剧本：照设置页，可以接真实后端或本机替身服务器（#81）。
+    case replay
+    /// 录音识别（#85，检查点 3i）：只看识别，不调法睿、不调 DeepSeek，不管设置页怎么选都用假后端。
+    /// 设置页留在真实后端时，循环跑的时候每句都会花钱。
+    case listen
+
+    func usesFakeBackend(settingsSayFake: Bool) -> Bool {
+        switch self {
+        case .replay: return settingsSayFake
+        case .listen: return true
+        }
+    }
+}
+
 private extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

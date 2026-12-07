@@ -3,13 +3,21 @@ import UIKit
 
 /// iPad 上的录音识别（#85，检查点 3i 用）：两路 WAV 按真实速度喂进 sherpa-onnx，转写片段交给副屏网页里的核心管线，
 /// 跟电脑版 npm run listen 一样；同时量两路的临时片段滞后、定稿延迟、本 App 进程的处理器占用和发热，跑完写一份报告。
-/// 「循环跑 30 分钟」时录音一遍接一遍（中间留 2 秒静音），喂满 30 分钟为止，用来看发热会不会降速。
+/// 「循环跑」时录音一遍接一遍（中间留 gapSeconds 秒静音），喂满 ListenLoop.seconds 为止，用来看发热会不会降速。
+/// 跑的时候不锁屏由 LegalLiveApp 管（在前台就不锁），这里不碰。
 ///
 /// 线程：加载模型、两路识别、计时、量处理器都在 queue 上，下面没标的状态只在 queue 上碰；定稿模型在自己的队列上跑，
 /// 结果送回 queue（SherpaModels）。交给网页、改页面上的字都回到主线程（toMain），按先后送，临时片段不会跑到定稿后面。
 final class ListenSession: ObservableObject, @unchecked Sendable {
-    /// 「循环跑」喂多久（秒）。
-    static let loopSeconds = 30.0 * 60
+    /// 加载好的模型和两路录音。
+    private struct Loaded {
+        let models: SherpaModels
+        let caller: Wave
+        let lawyer: Wave
+        /// 一遍录音多长（秒）：两路里长的那一路。
+        var audioSeconds: Double { max(caller.seconds, lawyer.seconds) }
+    }
+
     /// 循环时两遍之间留的静音（秒），让最后一句断句定稿。
     static let gapSeconds = 2.0
     private static let chunkSeconds = 0.1
@@ -27,7 +35,7 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.legallive.listen", qos: .userInitiated)
     private var started = false
     private var webReady = false
-    private var loaded: (models: SherpaModels, caller: Wave, lawyer: Wave)?
+    private var loaded: Loaded?
     private var failed: String?
     private var measurements = ListenMeasurements()
     private var channels: [(wave: Wave, channel: ListenChannel)] = []
@@ -55,9 +63,8 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
     func start() {
         guard !running, report == nil else { return }
         running = true
-        UIApplication.shared.isIdleTimerDisabled = true
         let info = (Self.machine(), "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)", AppVersion.text)
-        AppLog.info("录音识别：\(pair.name)，循环跑 30 分钟：\(loop ? "是" : "否")")
+        AppLog.info("录音识别：\(pair.name)，\(ListenLoop.label)：\(loop ? "是" : "否")")
         bridge.onReady = { [weak self] in self?.webIsReady() }
         status = "加载语音识别模型…"
         load(device: info)
@@ -80,7 +87,7 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
                     guard let data = try? Data(contentsOf: url) else { throw AsrProblem(description: "安装包里缺录音：ipad-asr/\(relative)") }
                     return try WaveFile.parse(data, source: relative)
                 }
-                loaded = (models, try read(pair.caller), try read(pair.lawyer))
+                loaded = Loaded(models: models, caller: try read(pair.caller), lawyer: try read(pair.lawyer))
                 beginIfReady()
             } catch {
                 let reason = "\(error)"
@@ -120,7 +127,7 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
         feedStart = ProcessInfo.processInfo.systemUptime
         lastCpu = Self.cpuSeconds()
         lastCpuAt = feedStart
-        measurements.thermal(ProcessInfo.processInfo.thermalState.rawValue, at: 0)
+        measurements.thermal(ProcessInfo.processInfo.thermalState, at: 0)
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [unowned self] in self.sample() }
@@ -129,22 +136,18 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
         feed(chunk: 0, loaded: loaded)
     }
 
-    private func audioSeconds(_ loaded: (models: SherpaModels, caller: Wave, lawyer: Wave)) -> Double {
-        max(loaded.caller.seconds, loaded.lawyer.seconds)
-    }
-
     /// 一遍录音在时间轴上占多久（秒）：循环时连同两遍之间的静音。
     private var passSeconds: Double {
         guard let loaded else { return .infinity }
-        return loop ? audioSeconds(loaded) + Self.gapSeconds : audioSeconds(loaded)
+        return loop ? loaded.audioSeconds + Self.gapSeconds : loaded.audioSeconds
     }
 
     /// 喂第 chunk 段（每段 0.1 秒），按真实速度：第 k 段在开始后 (k+1) × 0.1 秒喂进去，跟电脑版一样。
-    private func feed(chunk: Int, loaded: (models: SherpaModels, caller: Wave, lawyer: Wave)) {
-        let total = loop ? Self.loopSeconds : audioSeconds(loaded)
+    private func feed(chunk: Int, loaded: Loaded) {
+        let total = loop ? ListenLoop.seconds : loaded.audioSeconds
         let t = Double(chunk) * Self.chunkSeconds
         if t >= total || stopRequested {
-            end(audioSeconds: audioSeconds(loaded), models: loaded.models)
+            end(audioSeconds: loaded.audioSeconds, models: loaded.models)
             return
         }
         let pass = Int(t / passSeconds)
@@ -207,7 +210,7 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
         if now > lastCpuAt { measurements.cpu.append((elapsed, (cpu - lastCpu) / (now - lastCpuAt))) }
         lastCpu = cpu
         lastCpuAt = now
-        let thermal = ProcessInfo.processInfo.thermalState.rawValue
+        let thermal = ProcessInfo.processInfo.thermalState
         measurements.thermal(thermal, at: elapsed)
         let finals = measurements.lags.filter(\.isFinal).count
         let line = "已喂 \(Self.clock(elapsed))，第 \(passes) 遍；定稿 \(finals) 句；发热\(ListenReport.thermalName(thermal))"
@@ -222,14 +225,13 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
             startedAt: Self.stamp(Date().addingTimeInterval(-wallSeconds)), device: device.machine, system: device.system,
             app: device.app, cores: ProcessInfo.processInfo.activeProcessorCount,
             streamingModel: models?.manifest.streaming.name ?? "没加载", offlineModel: models?.manifest.offline.name ?? "没加载",
-            hotwordsScore: models?.manifest.hotwordsScore ?? 0
+            hotwordsScore: models?.manifest.hotwordsScore ?? 0, afterSpeech: models?.manifest.endpoint.afterSpeech
         )
         let text = ListenReport.text(header, measurements)
         let failed = self.failed
         let saved: Result<URL, Error> = Result { try ListenReports.save(text) }
         toMain { _, session in
             session.running = false
-            UIApplication.shared.isIdleTimerDisabled = false
             switch saved {
             case .success(let url):
                 session.report = url

@@ -13,7 +13,7 @@
 | 识别资源 | `dist/ipad-asr/`（`npm run build:ipad-asr` 生成） | 模型、分好的热词、断句规矩、合成语音的两路录音；`SherpaOnnxC.xcframework` 由流水线下载到 `ios/Frameworks/`。都不进仓库 |
 | 两边共用 | `ios/Shared/` | 日志、读签名到期时间、电平报告的存放和读写 |
 | 网页那一侧 | `src/ipad/` | 核心包里的副屏通道、和 Swift 外壳的消息约定（`bridge.ts`）、假后端、「安装」标签 |
-| Swift 单元测试 | `ios/Package.swift`、`ios/Tests/` | 不碰设备的纯计算（现在是电平报告的量法 `LevelMeter.swift`、设置页拼给核心的配置 `CoreSettings.swift`），构建机上 `swift test` 跑 |
+| Swift 单元测试 | `ios/Package.swift`、`ios/Tests/` | 不碰设备的纯计算（现在是电平报告的量法 `LevelMeter.swift`、设置页拼给核心的配置和副屏用不用假后端 `CoreSettings.swift`、录音识别的 `Listen/`），构建机上 `swift test` 跑 |
 | 本机替身服务器 | `tools/stand-in.ts` | `npm run stand-in`：冒充 DeepSeek 和法睿，iPad 回放剧本不花钱（见「回放文字剧本」） |
 | 流水线 | `.github/workflows/ios.yml` | macOS 构建机先跑 Swift 单元测试，再编出不签名的 `.ipa` |
 
@@ -75,7 +75,7 @@
 
 首页 →「设置」。iOS 版只有按量的大模型接口（DeepSeek，模型可换），不提供订阅后端（ADR-0003）。
 
-- **用假后端**：默认打开。大模型后端、法规检索、政府网站搜索都指向一个不存在的地址（`src/ipad/fake-backend.ts`），转写照常上屏，检索指示变红、报「大模型后端出错」并写明原因，不花钱。
+- **用假后端**：默认打开。大模型后端、法规检索、政府网站搜索都指向一个不存在的地址（`src/ipad/fake-backend.ts`），转写照常上屏，检索指示变红、报「大模型后端出错」并写明原因，不花钱。这一项只管回放剧本；首页「录音识别」不管它怎么选都用假后端（`ScreenPurpose`，见 `docs/语音识别.md`「在 iPad 上跑」）。
 - **DeepSeek 密钥、模型、地址**：模型空着用 `deepseek-flash`；地址空着用官方地址。
 - **法睿 API Key、地址**：地址空着用官方地址。
 - 点「保存」。密钥存进钥匙串（只在这台设备上，不随备份去别的设备），别的几项存在 App 的偏好设置里；下次打开副屏起作用。首页「设置」下面一行写着现在用哪个后端、还缺哪个密钥，不写密钥本身。

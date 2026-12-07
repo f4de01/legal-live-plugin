@@ -7,7 +7,7 @@ struct ScreenView: View {
     @State private var bridge = ShellBridge()
 
     var body: some View {
-        ScreenWebView(launch: launch, bridge: bridge, what: "回放剧本：\(script.name)")
+        ScreenWebView(launch: launch, purpose: .replay, bridge: bridge, what: "回放剧本：\(script.name)")
             .ignoresSafeArea(edges: .bottom)
             .navigationTitle(script.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -20,9 +20,11 @@ struct ScreenView: View {
 /// 网页从自定义的 legallive:// 地址取，不用 file://：副屏的脚本是 ES 模块，file:// 下 WebView 不一定肯加载。
 private let scheme = "legallive"
 
-/// 装着核心包的副屏网页。launch 是给核心的启动参数（签名到期时间这里补上），bridge 是这张页面的 Swift 宿主。
+/// 装着核心包的副屏网页。launch 是给核心的启动参数（签名到期时间、用不用假后端这里补上），bridge 是这张页面的 Swift 宿主。
 struct ScreenWebView: UIViewRepresentable {
     let launch: [String: Any]
+    /// 开来做什么：录音识别一律用假后端，回放照设置页。
+    let purpose: ScreenPurpose
     let bridge: ShellBridge
     /// 记进日志：打开副屏做什么。
     let what: String
@@ -46,7 +48,7 @@ struct ScreenWebView: UIViewRepresentable {
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         webView.navigationDelegate = bridge
         bridge.webView = webView
-        AppLog.info("打开副屏，\(what)；\(SettingsStore.load().summary)")
+        AppLog.info("打开副屏，\(what)；\(fakeBackend ? StoredSettings.fakeSummary : SettingsStore.load().summary)")
         if let url = URL(string: "\(scheme)://app/screen/index.html") { webView.load(URLRequest(url: url)) }
         return webView
     }
@@ -59,10 +61,13 @@ struct ScreenWebView: UIViewRepresentable {
         AppLog.info("关掉副屏")
     }
 
-    /// 启动参数（src/ipad/transport.ts 的 Launch），补上签名到期时间、用不用假后端（设置页）。
+    /// 用不用假后端：录音识别一律用，回放照设置页。
+    private var fakeBackend: Bool { purpose.usesFakeBackend(settingsSayFake: SettingsStore.load().useFakeBackend) }
+
+    /// 启动参数（src/ipad/transport.ts 的 Launch），补上签名到期时间、用不用假后端。
     private func launchScript() -> String {
         var launch = self.launch
-        launch["fakeBackend"] = SettingsStore.load().useFakeBackend
+        launch["fakeBackend"] = fakeBackend
         if let expiresAt = Signing.current.expiresAt { launch["installExpiresAt"] = (expiresAt.timeIntervalSince1970 * 1000).rounded() }
         let json = (try? JSONSerialization.data(withJSONObject: launch)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         return "globalThis.legalLiveLaunch = \(json);"

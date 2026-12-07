@@ -24,3 +24,17 @@ export function tokenizeHotword(term: string, tokens: ReadonlySet<string>): stri
   }
   return pieces.join(' ');
 }
+
+/**
+ * 按一个模型的词表把术语表写成 sherpa-onnx 的热词文件：一行一个术语的词元。
+ * 词表拼不出来的术语不写，列进 skipped（启动时、打包时告诉人哪些没挂上）。
+ */
+export function hotwordsFile(terms: readonly string[], tokens: ReadonlySet<string>): { text: string; skipped: string[] } {
+  const skipped: string[] = [];
+  const lines = terms.flatMap((term) => {
+    const tokenized = tokenizeHotword(term, tokens);
+    if (tokenized === null) skipped.push(term);
+    return tokenized === null ? [] : [tokenized];
+  });
+  return { text: `${lines.join('\n')}\n`, skipped };
+}

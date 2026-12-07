@@ -14,7 +14,9 @@ import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { searchQuery } from '../src/gov/deepseek.ts';
 import { isRecord, parseJsonObject } from '../src/json.ts';
+import { lawSearchBody } from '../src/law/farui.ts';
 
 const fixture = (name: string) => parseJsonObject(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'), name);
 
@@ -23,12 +25,25 @@ const SEARCH_FIXTURE = fixture('deepseek-search.json');
 const lawRequest = isRecord(LAW_FIXTURE.request) ? LAW_FIXTURE.request : {};
 const searchRequest = isRecord(SEARCH_FIXTURE.request) ? SEARCH_FIXTURE.request : {};
 
-/** 替身的问题总结：检索词、问题总结照录制的请求给，管线发出的检索和录制的对得上。 */
+/**
+ * 替身的问题总结：检索词、问题总结照录制的请求给，管线发出的检索和录制的对得上。录制只存了拼好的查询
+ * （searchQuery()、lawSearchBody() 的产物），没有分开的问题总结和检索词，只能从查询里拆回来：
+ * 去掉末尾的 site: 限定（录制没带地域），检索词按空格分开。拆完再用同两个函数拼一遍，对不上就在加载时报错，
+ * 不让替身悄悄给出和录制对不上的问题总结（拼法改了时，用替身的 test/ipad-app.test.ts 跟着红）。
+ */
+const GIST = String(searchRequest.query).replace(/ site:.*$/, '');
+const SEARCH_TERMS = String(lawRequest.query).split(' ');
+if (searchQuery({ query: GIST, region: null }, ['gov.cn']) !== searchRequest.query) {
+  throw new Error(`替身从政府网站搜索的录制里拆不回问题总结：「${String(searchRequest.query)}」，searchQuery() 的拼法改了？`);
+}
+if (lawSearchBody({ query: SEARCH_TERMS.join(' '), region: null }).query !== lawRequest.query) {
+  throw new Error(`替身从法睿的录制里拆不回检索词：「${String(lawRequest.query)}」，lawSearchBody() 的拼法改了？`);
+}
 const SUMMARY = JSON.stringify({
-  gist: String(searchRequest.query).replace(/ site:.*$/, ''),
+  gist: GIST,
   facts: ['替身服务器给的已知事实'],
   caseType: '劳动争议',
-  searchTerms: String(lawRequest.query).split(' '),
+  searchTerms: SEARCH_TERMS,
   followUps: [{ question: '您在哪个城市？', priority: 1 }],
 });
 const CONCLUSION = '替身服务器的结论：能要赔偿。依照《中华人民共和国劳动合同法》第八十七条，用人单位违法解除劳动合同的，应当依照经济补偿标准的二倍向劳动者支付赔偿金。';
