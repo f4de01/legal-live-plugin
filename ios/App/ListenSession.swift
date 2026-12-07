@@ -42,7 +42,7 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
 
     /// 要送到主线程的事，按先后排着（加锁：queue 上放，主线程上取）。
     private let outbox = NSLock()
-    private var outgoing: [(ShellBridge, ListenSession) -> Void] = []
+    private var outgoing: [@MainActor (ShellBridge, ListenSession) -> Void] = []
 
     @MainActor
     init(pair: AsrManifest.AudioPair, loop: Bool) {
@@ -243,15 +243,14 @@ final class ListenSession: ObservableObject, @unchecked Sendable {
     }
 
     /// 放进 outbox，到主线程上按先后做。
-    private func toMain(_ work: @escaping (ShellBridge, ListenSession) -> Void) {
-        outbox.lock()
-        outgoing.append(work)
-        outbox.unlock()
+    private func toMain(_ work: @escaping @MainActor (ShellBridge, ListenSession) -> Void) {
+        outbox.withLock { outgoing.append(work) }
         Task { @MainActor [self] in
-            outbox.lock()
-            let due = outgoing
-            outgoing = []
-            outbox.unlock()
+            let due = outbox.withLock {
+                let due = outgoing
+                outgoing = []
+                return due
+            }
             for work in due { work(bridge, self) }
         }
     }
