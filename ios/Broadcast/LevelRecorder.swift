@@ -42,19 +42,20 @@ final class LevelRecorder {
 
     func start() {
         DeviceStatus.enableBatteryMonitoring()
-        status("开始")
+        // 汇总用的变量只在自己的队列上碰
+        queue.async { self.status("开始") }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1)
         timer.setEventHandler { [weak self] in self?.tick() }
         timer.resume()
         self.timer = timer
 
-        // 内存告急时系统先发警告，再超限就结束扩展：警告写进报告，被杀前留个记号
+        // 整机内存紧张时系统发的警告，写进报告备查。扩展超过自己的上限（约 50 MB）被杀时不一定先收到它，所以每分钟另记扩展自己的内存
         let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
         pressure.setEventHandler { [weak self] in
             guard let self else { return }
             let level = pressure.data.contains(.critical) ? "严重" : "警告"
-            self.event("内存告急（系统发来\(level)）：\(DeviceStatus.memoryText())")
+            self.event("系统内存紧张（\(level)），扩展占 \(DeviceStatus.memoryText())")
         }
         pressure.resume()
         memoryPressure = pressure
@@ -128,6 +129,7 @@ final class LevelRecorder {
         pending = [:]
         lock.unlock()
         var columns = [Self.clock(Date())]
+        var notes: [String] = []
         for stream in Stream.allCases {
             let stats = taken[stream] ?? LevelStats()
             if stats.buffers == 0 {
@@ -135,8 +137,10 @@ final class LevelRecorder {
             } else {
                 columns += ["\(LevelStats.amplitude16(stats.peak))", "\(LevelStats.amplitude16(stats.rms))", "\(stats.frames)"]
             }
-            if stats.unreadable > 0 { columns[columns.count - 1] += "（\(stats.unreadable) 个缓冲读不了）" }
+            if stats.unreadable > 0 { notes.append("\(stream.name) \(stats.unreadable) 个缓冲读不了") }
         }
+        // 数字列只放数字，读不了的缓冲写在最后的备注列
+        if !notes.isEmpty { columns.append(notes.joined(separator: "；")) }
         writer.write(columns.joined(separator: "\t"))
     }
 
@@ -175,7 +179,7 @@ final class LevelRecorder {
             "帧数是这一秒收到的每声道采样数，接近采样率说明这一路按真实时间送来。",
             "每分钟一行「状态」：扩展的内存、发热、电量。原始格式、暂停继续、内存告急、发热变化写成「事件」行。",
             "",
-            "时刻\t连麦者峰值\t连麦者均方根\t连麦者帧数\t律师峰值\t律师均方根\t律师帧数",
+            "时刻\t连麦者峰值\t连麦者均方根\t连麦者帧数\t律师峰值\t律师均方根\t律师帧数\t备注",
         ]
         lines.forEach(writer.write)
     }

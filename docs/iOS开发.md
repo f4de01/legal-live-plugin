@@ -9,7 +9,7 @@
 | iOS 工程描述 | `ios/project.yml` | XcodeGen 的描述文件。Xcode 工程不进仓库，构建机上现生成 |
 | 主 App | `ios/App/` | 首页、副屏（WKWebView）、最小的 Swift 宿主、日志页 |
 | 采集工具 | `ios/Broadcast/` | iPhone 上的采集工具，用屏幕广播上传扩展（Broadcast Upload Extension）实现。现在是检查点 2i 的工具（#83）：两路声音分开量电平，写成「电平报告」，不存声音；做法见 `checkpoints/02i-屏幕广播电平/` |
-| 两边共用 | `ios/Shared/` | 日志、读签名到期时间 |
+| 两边共用 | `ios/Shared/` | 日志、读签名到期时间、电平报告的存放和读写 |
 | 网页那一侧 | `src/ipad/` | 核心包里的副屏通道、和 Swift 外壳的消息约定（`bridge.ts`）、假后端、「安装」标签 |
 | 流水线 | `.github/workflows/ios.yml` | macOS 构建机编出不签名的 `.ipa` |
 

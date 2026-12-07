@@ -38,16 +38,16 @@ struct ReportView: View {
     var body: some View {
         PlainTextView(text: text)
             .navigationTitle(url.deletingPathExtension().lastPathComponent)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("刷新", action: reload)
-                if let exported {
-                    ShareLink(item: exported) { Text("导出") }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("刷新", action: reload)
+                    if let exported {
+                        ShareLink(item: exported) { Text("导出") }
+                    }
                 }
             }
-        }
-        .onAppear(perform: reload)
+            .onAppear(perform: reload)
     }
 
     private func reload() {

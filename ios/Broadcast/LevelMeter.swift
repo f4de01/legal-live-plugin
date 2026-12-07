@@ -55,10 +55,12 @@ enum LevelMeter {
             return (format, stats)
         }
 
+        // 问大小和真取两次要用同样的 flags：要多大跟 flags 有关，不一样时第二次会报列表太小
+        let flags = kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment
         var size = 0
         var status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
             sampleBuffer, bufferListSizeNeededOut: &size, bufferListOut: nil, bufferListSize: 0,
-            blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, blockBufferOut: nil)
+            blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: flags, blockBufferOut: nil)
         guard status == noErr, size > 0 else {
             stats.unreadable = 1
             return (format, stats)
@@ -70,7 +72,7 @@ enum LevelMeter {
         status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
             sampleBuffer, bufferListSizeNeededOut: nil, bufferListOut: list, bufferListSize: size,
             blockBufferAllocator: nil, blockBufferMemoryAllocator: nil,
-            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, blockBufferOut: &block)
+            flags: flags, blockBufferOut: &block)
         guard status == noErr else {
             stats.unreadable = 1
             return (format, stats)
