@@ -11,6 +11,9 @@ import type { Indicator, RoundInfo, ScreenEvent, Stage } from '../pipeline/types
 import { startScreenServer, type ScreenServer } from '../screen/server.ts';
 import { createNodeHost, type NodeHost } from './host.ts';
 
+/** 退出时最多等文字记录写多久（毫秒）。本机磁盘上写一份 Markdown 远用不了这么久。 */
+const QUIT_WAIT_MS = 5_000;
+
 export interface Session {
   config: Config;
   host: NodeHost;
@@ -84,10 +87,16 @@ export async function startSession({ port, open, observe }: {
   const { pipeline } = core;
   // 直播结束（Ctrl+C，或标准输入上的一行 q）时，最后一位的记录也写下来，写完再退出。
   // q 是给代理和自测用的：Git Bash 发的 SIGINT 到不了 Windows 上的 node，直接杀进程又不走 exit 里的收尾（#47）
+  // 等写完的这一小段里再按 Ctrl+C 或 q 不另起一次（还在监听，第二下 Ctrl+C 也不会绕过 exit 里的收尾直接杀进程）；
+  // 宿主写记录卡住时最多等 QUIT_WAIT_MS
+  let quitting = false;
   const quit = () => {
-    void core.end().finally(() => process.exit(0));
+    if (quitting) return;
+    quitting = true;
+    const cap = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS).unref());
+    void Promise.race([core.end(), cap]).finally(() => process.exit(0));
   };
-  process.once('SIGINT', quit);
+  process.on('SIGINT', quit);
   let typed = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (text: string) => {

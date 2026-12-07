@@ -36,7 +36,7 @@ say(`开播前自检 ${stamp}${values.save ? `，条件：${values.save}` : ''}`
 
 for (let round = 1; round <= times; round += 1) {
   say(`第 ${round} 轮`);
-  const results = await selfCheck(config, { fetch: host.fetch, warn:() => {}, log: (line) => say(`  ${line}`) });
+  const results = await selfCheck(config, { fetch: host.fetch, warn: () => {}, log: (line) => say(`  ${line}`) });
   for (const { dependency, attempts, sameAs } of results) {
     if (!sameAs) all.set(dependency, [...(all.get(dependency) ?? []), ...attempts]);
   }

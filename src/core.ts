@@ -22,7 +22,7 @@ export interface CoreOptions {
   onError?: PipelineDeps['onError'];
   /** 每次真发出法规检索时调用；count 是这一场到目前为止的次数（积分按次扣）。 */
   onLawSearch?: (request: LawSearchRequest, count: number) => void;
-  /** 给工程师看的一行（文字记录写到了哪、连接重试）。 */
+  /** 给工程师看的一行（文字记录写到了哪）。连接重试成功的那一行不经这里，仍打到 console.log。 */
   log: (line: string) => void;
   /** 给工程师看的出错行（文字记录没写进去）；不给时用 log。 */
   logError?: (line: string) => void;
@@ -38,7 +38,8 @@ export interface Core {
 }
 
 export async function startCore(host: Host, { emit, onError, onLawSearch, log, logError = log }: CoreOptions): Promise<Core> {
-  const config = await host.readConfig();  const law = createLawSearch(config, host.fetch);
+  const config = await host.readConfig();
+  const law = createLawSearch(config, host.fetch);
   let lawCalls = 0;
   const countedLaw: typeof law = {
     search(request, signal) {

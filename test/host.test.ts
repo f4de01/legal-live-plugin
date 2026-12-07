@@ -159,6 +159,39 @@ describe('宿主接口：iPad 核心包配假宿主', () => {
   });
 });
 
+describe('iPad 核心包里的副屏网页', () => {
+  it('网页引的脚本都在包里，用相对路径，不靠本机服务', () => {
+    const screenDir = join(bundleDir, 'screen');
+    const page = readFileSync(join(screenDir, 'index.html'), 'utf8');
+    const queue = [...page.matchAll(/<script[^>]* src="([^"]+)"/g)].map((m) => m[1] ?? '');
+    expect(queue).toEqual(['./screen.js']);
+    for (const name of queue) {
+      const script = readFileSync(join(screenDir, name), 'utf8');
+      expect(script, name).not.toMatch(/EventSource|['"`]\/(events|actions)/);
+      queue.push(...[...script.matchAll(/^import .* from '(\.\/[^']+)';$/gm)].map((m) => m[1] ?? '').filter((n) => !queue.includes(n)));
+    }
+    expect(queue).toContain('./transport.js');
+  });
+
+  it('副屏经页内通道连上核心：外壳放好宿主，事件直接到副屏，「切到下一位」交给核心、文字记录经宿主写出', async () => {
+    const host = fakeHost();
+    globalThis.legalLiveHost = host;
+    const transport: typeof import('../src/screen/transport.js') = await import(pathToFileURL(join(bundleDir, 'screen/transport.js')).href);
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+    await until(() => globalThis.legalLive !== undefined);
+    const live = globalThis.legalLive;
+    for (const segment of live?.parseScript(SCRIPT) ?? []) live?.core.pipeline.ingest(segment);
+    await live?.core.pipeline.idle();
+
+    expect(events.some((e) => e.type === 'conclusion' && e.done)).toBe(true);
+    expect(await transport.sendAction('next-caller')).toBe(true);
+    await until(() => host.records.length === 1);
+    expect(events.at(-1)?.type).toBe('next-caller');
+    expect(await transport.sendAction('没有这个动作')).toBe(false);
+  });
+});
+
 describe('iPad 核心包', () => {
   it('包里没有 Node 独有的引用，核心管线和三个外部依赖都打进去了', async () => {
     // 按浏览器打包时引了 node: 模块就打不出来（beforeAll 已经打成了）；全局的 Node 对象打包不拦，看产物
@@ -167,9 +200,11 @@ describe('iPad 核心包', () => {
     for (const module of ['src/pipeline/pipeline.ts', 'src/llm/deepseek.ts', 'src/law/farui.ts', 'src/gov/deepseek.ts', 'src/record/store.ts']) {
       expect(inputs).toContain(module);
     }
-    const code = readFileSync(join(bundleDir, 'core.js'), 'utf8');
-    for (const nodeOnly of [/\bprocess\./, /\brequire\(/, /\bBuffer\b/, /__dirname|__filename/, /\bimport\.meta\.url\b/, /\bsetImmediate\b/]) {
-      expect(code).not.toMatch(nodeOnly);
+    for (const file of ['core.js', 'screen/transport.js']) {
+      const code = readFileSync(join(bundleDir, file), 'utf8');
+      for (const nodeOnly of [/\bprocess\./, /\brequire\(/, /\bBuffer\b/, /__dirname|__filename/, /\bimport\.meta\.url\b/, /\bsetImmediate\b/]) {
+        expect(code, file).not.toMatch(nodeOnly);
+      }
     }
   });
 });

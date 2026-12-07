@@ -44,7 +44,7 @@ copy config.example.json config.local.json
 ## 结构
 
 - `src/pipeline/`：核心管线。输入转写片段，输出发给副屏的事件：问题总结和追问（`summarize.ts`）、地域（`region.ts`：识别出的所在地、地方规定的筛选、没识别出时问所在地）、法规原文（`statutes.ts`）、政府网站搜索结果、结论和引用核对（`conclude.ts`），触发规则（`trigger.ts`）决定哪句话值得重新总结和检索。外部依赖出错或超时（`timeout.ts`，默认各 15 秒，大模型按流式的每一块算）时副屏已有的内容不动，只有检索的状态指示变红写明原因，下一次调用成功就恢复（`status.ts`）；识别的指示由 `npm run listen`、`npm run live` 报（定稿模型出错时变红，这一句改用流式的字），采集的指示由 `npm run live` 报（`src/capture/`），回放和录音识别时显示「未接入」。行为测试都在这个接缝上做（`test/pipeline.test.ts`）；另有几条对照外部真值的测试：配置示例读得通（`test/config.test.ts`），剧本都读得通（`test/scenarios.test.ts`）。
-- `src/host.ts`、`src/core.ts`：宿主和核心（ADR-0003）。核心对运行环境只要三件事：发网络请求（含流式返回）、写文字记录、读密钥和配置，收在宿主接口里；`core.ts` 经宿主读配置、建三个外部依赖、起核心管线、写文字记录。电脑上的宿主是 `src/cli/host.ts`（Node），iPad 上由 Swift 外壳实现。`npm run build:ipad` 把核心按浏览器打成 `dist/ipad/core.js`、副屏网页放进 `dist/ipad/screen/`（不进仓库）；核心引了 Node 独有的东西就打不出来。`test/host.test.ts` 给核心包配假宿主跑剧本。
+- `src/host.ts`、`src/core.ts`：宿主和核心（ADR-0003）。核心对运行环境只要三件事：发网络请求（含流式返回）、写文字记录、读密钥和配置，收在宿主接口里；`core.ts` 经宿主读配置、建三个外部依赖、起核心管线、写文字记录。电脑上的宿主是 `src/cli/host.ts`（Node），iPad 上由 Swift 外壳实现。`npm run build:ipad` 把核心按浏览器打成 `dist/ipad/core.js`、副屏网页放进 `dist/ipad/screen/`（不进仓库）；核心引了 Node 独有的东西就打不出来。副屏收事件、发动作只经 `src/screen/transport.js`（电脑上连本机服务）；核心包里换成 `src/ipad/transport.ts`，页内直连核心，外壳把宿主放在 `globalThis.legalLiveHost`，核心起来后经 `globalThis.legalLive` 喂转写片段。`test/host.test.ts` 给核心包配假宿主跑剧本。
 - `src/region.ts`：地域的类型和写法，核心管线和外部接口共用。外部接口（`src/llm/`、`src/law/`、`src/gov/`）不引 `src/pipeline/`，lint 会拦。
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。

@@ -105,7 +105,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const { pipeline, events } = setupPipeline();
 
-    await selfCheck(config(deepseek.url, farui.url), { fetch, warn:pipeline.beginSelfCheck(), log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { fetch, warn: pipeline.beginSelfCheck(), log: quiet });
 
     const shown = searchStatus(events);
     expect(shown.every((s) => s.startsWith('warning：'))).toBe(true);
@@ -162,12 +162,12 @@ describe('开播前自检', () => {
     const slow = await substitute([200, 200, 200]);
     const farui = await faruiGateway();
     const first = setupPipeline();
-    await selfCheck(config(slow.url, farui.url), { fetch, warn:first.pipeline.beginSelfCheck(), log: quiet, slowMs: 100 });
+    await selfCheck(config(slow.url, farui.url), { fetch, warn: first.pipeline.beginSelfCheck(), log: quiet, slowMs: 100 });
     expect(searchStatus(first.events).at(-1)).toMatch(/^warning：大模型后端.*慢/);
 
     const fast = await substitute([]);
     const second = setupPipeline();
-    await selfCheck(config(fast.url, farui.url), { fetch, warn:second.pipeline.beginSelfCheck(), log: quiet, slowMs: 1_000 });
+    await selfCheck(config(fast.url, farui.url), { fetch, warn: second.pipeline.beginSelfCheck(), log: quiet, slowMs: 1_000 });
     expect(searchStatus(second.events)).toEqual([]);
   });
 
@@ -178,7 +178,7 @@ describe('开播前自检', () => {
     const { pipeline, events } = setupPipeline();
     const lines: string[] = [];
 
-    const results = await selfCheck(config(deadUrl, deadUrl), { fetch, warn:pipeline.beginSelfCheck(), log: (line) => lines.push(line) });
+    const results = await selfCheck(config(deadUrl, deadUrl), { fetch, warn: pipeline.beginSelfCheck(), log: (line) => lines.push(line) });
 
     expect(results.map((r) => r.dependency)).toEqual(['大模型后端', '法律检索', '政府网站搜索']);
     expect(searchStatus(events).at(-1)).toMatch(/^warning：.*大模型后端.*法律检索/);
@@ -192,7 +192,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const lines: string[] = [];
 
-    await selfCheck(config(deepseek.url, farui.url), { fetch, warn:quiet, log: (line) => lines.push(line) });
+    await selfCheck(config(deepseek.url, farui.url), { fetch, warn: quiet, log: (line) => lines.push(line) });
 
     const text = lines.join('\n');
     expect(text).toMatch(/大模型后端.*\d+ 毫秒/);
@@ -205,7 +205,7 @@ describe('开播前自检', () => {
     const deepseek = await substitute([]);
     const farui = await faruiGateway();
 
-    await selfCheck(config(deepseek.url, farui.url), { fetch, warn:quiet, log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { fetch, warn: quiet, log: quiet });
 
     expect(deepseek.connections).toBe(3);
     expect(farui.connections).toBe(3);
@@ -216,7 +216,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const { pipeline, events } = setupPipeline();
 
-    await selfCheck(config(deepseek.url, farui.url), { fetch, warn:pipeline.beginSelfCheck(), log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { fetch, warn: pipeline.beginSelfCheck(), log: quiet });
 
     expect(farui.requests).toHaveLength(3);
     expect(farui.requests.every((r) => r.headers.authorization === undefined)).toBe(true);
@@ -228,7 +228,7 @@ describe('开播前自检', () => {
     const farui = await faruiGateway();
     const { pipeline, events } = setupPipeline();
 
-    await selfCheck(config(deepseek.url, farui.url), { fetch, warn:pipeline.beginSelfCheck(), log: quiet });
+    await selfCheck(config(deepseek.url, farui.url), { fetch, warn: pipeline.beginSelfCheck(), log: quiet });
 
     expect(deepseek.requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /models', 'GET /models', 'GET /models']);
     expect(deepseek.requests[0]?.headers.authorization).toBe('Bearer sk-test');
