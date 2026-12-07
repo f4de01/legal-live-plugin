@@ -15,3 +15,10 @@ keybindings.local.json
 .claude/worktrees/
 # 给 iPad 打的核心包，npm run build:ipad 生成
 dist/
+# iOS 工程由 XcodeGen 按 ios/project.yml 在 macOS 构建机上生成，生成物不进仓库
+ios/*.xcodeproj/
+ios/build/
+ios/App/Info.plist
+ios/Broadcast/Info.plist
+ios/App/App.entitlements
+ios/Broadcast/Broadcast.entitlements

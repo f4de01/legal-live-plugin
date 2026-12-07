@@ -1,0 +1,146 @@
+/**
+ * iPad 上的宿主：网页经 WebKit 消息通道请 Swift 外壳代办（ADR-0003）。网页发消息用
+ * webkit.messageHandlers.legalLive.postMessage，外壳回话调 globalThis.legalLiveBridge.receive。
+ *
+ * 网页发给外壳的（kind 分辨）：
+ *   { kind: 'fetch', id, url, method, headers, body }   代发一次请求；body 是文本或 null
+ *   { kind: 'abort', id }                               核心不要这次请求了
+ *   { kind: 'writeRecord', id, folder, file, text }     写一份文字记录
+ *   { kind: 'log', level, line }                        网页里的一行日志，记进 App 的日志
+ * 外壳回给网页的（id 对上发出的那条，type 分辨）：
+ *   { id, type: 'head', status, headers }   请求有了回应，返回体接着来
+ *   { id, type: 'chunk', base64 }           返回体的一段，按到达的先后
+ *   { id, type: 'end' }                     返回体完了
+ *   { id, type: 'done', value }             写文字记录办完，value 是写到了哪
+ *   { id, type: 'error', message }          出错；回应头之前到就是请求失败，之后到就是返回体断了
+ */
+import type { Config } from '../config.ts';
+import type { Host } from '../host.ts';
+import { isRecord } from '../json.ts';
+
+export type ShellMessage =
+  | { kind: 'fetch'; id: number; url: string; method: string; headers: Record<string, string>; body: string | null }
+  | { kind: 'abort'; id: number }
+  | { kind: 'writeRecord'; id: number; folder: string; file: string; text: string }
+  | { kind: 'log'; level: 'info' | 'error'; line: string };
+
+export interface Bridge {
+  host: Host;
+  /** 外壳的一条回话。认不出的丢掉。 */
+  receive(reply: unknown): void;
+  /** 网页里的一行日志交给外壳。 */
+  log(level: 'info' | 'error', line: string): void;
+}
+
+interface Pending {
+  head?(status: number, headers: Record<string, string>): void;
+  chunk?(bytes: Uint8Array): void;
+  end?(): void;
+  done?(value: string): void;
+  error(message: string): void;
+}
+
+/** config 是这一版给核心的配置：钥匙串和设置页之前（#81），由网页这边给定。 */
+export function createBridge(post: (message: ShellMessage) => void, config: Config): Bridge {
+  const pending = new Map<number, Pending>();
+  let nextId = 0;
+
+  function fetchViaShell(url: string | URL, init: RequestInit): Promise<Response> {
+    const id = (nextId += 1);
+    const { signal } = init;
+    const requestBody = init.body ?? null;
+    if (requestBody !== null && typeof requestBody !== 'string') return Promise.reject(new Error('外壳只代发文本的请求体'));
+    return new Promise<Response>((resolve, reject) => {
+      let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const finish = () => {
+        pending.delete(id);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      const onAbort = () => {
+        finish();
+        post({ kind: 'abort', id });
+        const reason: unknown = signal?.reason;
+        const error = reason instanceof Error ? reason : new Error('请求被取消');
+        if (stream) stream.error(error);
+        else reject(error);
+      };
+      if (signal?.aborted) {
+        reject(signal.reason instanceof Error ? signal.reason : new Error('请求被取消'));
+        return;
+      }
+      signal?.addEventListener('abort', onAbort);
+      pending.set(id, {
+        head(status, headers) {
+          // 核心读到想要的就不读了（如 SSE 的 [DONE]）：这条的后续回话丢掉，外壳那边停掉
+          const body = new ReadableStream<Uint8Array>({
+            start: (controller) => void (stream = controller),
+            cancel() {
+              finish();
+              post({ kind: 'abort', id });
+            },
+          });
+          resolve(new Response(body, { status, headers }));
+        },
+        chunk: (bytes) => stream?.enqueue(bytes),
+        end() {
+          finish();
+          stream?.close();
+        },
+        error(message) {
+          finish();
+          if (stream) stream.error(new Error(message));
+          else reject(new Error(message));
+        },
+      });
+      const headers: Record<string, string> = {};
+      new Headers(init.headers).forEach((value, name) => (headers[name] = value));
+      post({ kind: 'fetch', id, url: String(url), method: init.method ?? 'GET', headers, body: requestBody });
+    });
+  }
+
+  return {
+    host: {
+      fetch: fetchViaShell,
+      readConfig: () => Promise.resolve(config),
+      writeRecord(folder, file, text) {
+        const id = (nextId += 1);
+        return new Promise<string>((resolve, reject) => {
+          pending.set(id, {
+            done(value) {
+              pending.delete(id);
+              resolve(value);
+            },
+            error(message) {
+              pending.delete(id);
+              reject(new Error(message));
+            },
+          });
+          post({ kind: 'writeRecord', id, folder, file, text });
+        });
+      },
+    },
+    receive(reply) {
+      if (!isRecord(reply) || typeof reply.id !== 'number') return;
+      const call = pending.get(reply.id);
+      if (!call) return;
+      if (reply.type === 'head' && typeof reply.status === 'number') call.head?.(reply.status, stringRecord(reply.headers));
+      else if (reply.type === 'chunk' && typeof reply.base64 === 'string') call.chunk?.(fromBase64(reply.base64));
+      else if (reply.type === 'end') call.end?.();
+      else if (reply.type === 'done' && typeof reply.value === 'string') call.done?.(reply.value);
+      else if (reply.type === 'error') call.error(typeof reply.message === 'string' ? reply.message : '外壳报错，没写原因');
+    },
+    log: (level, line) => post({ kind: 'log', level, line }),
+  };
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
+function fromBase64(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
