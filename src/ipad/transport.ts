@@ -26,6 +26,8 @@ export interface Launch {
   speed?: number;
   /** 签名到期的时刻（毫秒时间戳）；外壳读不到时不给。 */
   installExpiresAt?: number;
+  /** 用假后端（src/ipad/fake-backend.ts），不花钱；不给时用设置页里的配置，经外壳读（#81）。 */
+  fakeBackend?: boolean;
 }
 
 declare global {
@@ -47,12 +49,12 @@ export interface Live {
 let started: Promise<Core> | undefined;
 
 export const connect: typeof Desktop.connect = ({ onEvent }) => {
-  const bridge = shellBridge();
+  const launch = globalThis.legalLiveLaunch ?? {};
+  const bridge = shellBridge(launch.fakeBackend ? FAKE_BACKEND_CONFIG : undefined);
   const host = bridge?.host ?? globalThis.legalLiveHost;
   if (!host) throw new Error('外壳没有放宿主：加载副屏网页之前要设好 globalThis.legalLiveHost');
   const log = (line: string) => (bridge ? bridge.log('info', line) : console.log(line));
   const logError = (line: string) => (bridge ? bridge.log('error', line) : console.error(line));
-  const launch = globalThis.legalLiveLaunch ?? {};
 
   const emit = (event: ScreenEvent) => onEvent(event);
   showInstall(launch.installExpiresAt, emit);
@@ -81,14 +83,17 @@ export const sendAction: typeof Desktop.sendAction = async (action) => {
   return true;
 };
 
-/** 页面里有外壳的消息通道就建桥，外壳的回话从 globalThis.legalLiveBridge.receive 进来。 */
-function shellBridge(): Bridge | undefined {
+/**
+ * 页面里有外壳的消息通道就建桥，外壳的回话从 globalThis.legalLiveBridge.receive 进来。
+ * config 给了（假后端）就用它；不给时问外壳要设置页里的配置。
+ */
+function shellBridge(config: unknown): Bridge | undefined {
   const webkit: unknown = Reflect.get(globalThis, 'webkit');
   const handlers = isRecord(webkit) ? webkit.messageHandlers : undefined;
   const channel = isRecord(handlers) ? handlers.legalLive : undefined;
   const postMessage = isRecord(channel) ? channel.postMessage : undefined;
   if (!isRecord(channel) || typeof postMessage !== 'function') return undefined;
-  const bridge = createBridge((message: ShellMessage) => void postMessage.call(channel, message), FAKE_BACKEND_CONFIG);
+  const bridge = createBridge((message: ShellMessage) => void postMessage.call(channel, message), config);
   Reflect.set(globalThis, 'legalLiveBridge', { receive: bridge.receive });
   return bridge;
 }

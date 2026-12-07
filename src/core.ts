@@ -3,7 +3,7 @@
  * 电脑上 replay、listen、live 配 Node 宿主用它（src/cli/session.ts）；iPad 上由核心包（npm run build:ipad）配 Swift 外壳的宿主用它。
  * 这里和它引到的模块不能用 Node 独有的东西，核心包的测试会拦。
  */
-import type { Config } from './config.ts';
+import { parseCoreConfig, type CoreConfig } from './core-config.ts';
 import { createGovSearch } from './gov/create.ts';
 import type { Host } from './host.ts';
 import { createLawSearch } from './law/create.ts';
@@ -29,7 +29,7 @@ export interface CoreOptions {
 }
 
 export interface Core {
-  config: Config;
+  config: CoreConfig;
   pipeline: Pipeline;
   /** 法规检索到目前为止的次数。 */
   lawCalls(): number;
@@ -38,7 +38,8 @@ export interface Core {
 }
 
 export async function startCore(host: Host, { emit, onError, onLawSearch, log, logError = log }: CoreOptions): Promise<Core> {
-  const config = await host.readConfig();
+  // 宿主给的配置先校验：缺项或写错时不起来，报错以宿主的说法开头、指名字段
+  const config = parseCoreConfig(await host.readConfig(), host.configSource);
   const law = createLawSearch(config, host.fetch);
   let lawCalls = 0;
   const countedLaw: typeof law = {

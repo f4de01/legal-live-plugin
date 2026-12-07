@@ -14,6 +14,7 @@
     "build:ipad": "tsx tools/build-ipad.ts",
     "build:ipad-asr": "tsx tools/build-ipad-asr.ts",
     "asr:tts": "tsx tools/asr-tts.ts",
+    "stand-in": "tsx tools/stand-in.ts",
     "capture:build": "capture\\windows\\build.cmd",
     "live:selftest": "tsx tools/live-selftest.ts",
     "self-check": "tsx tools/self-check.ts",

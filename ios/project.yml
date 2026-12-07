@@ -66,6 +66,13 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # 文字记录在「文件」App 里看得到：App 的「文稿」目录（records/<场次>/<连麦者>）对外可见（#81）
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # 回放时连开发机上的替身服务器（npm run stand-in），走局域网的 http；真实后端照旧是 https（#81）
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSLocalNetworkUsageDescription: 连接开发机上的替身服务器，回放剧本
         # 签名里读不到 App Group 时，日志退回用这个名字找共用目录（Shared/AppLog.swift）
         LegalLiveAppGroup: group.app.legallive.ipad
     settings:

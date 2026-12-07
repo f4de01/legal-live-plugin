@@ -46,7 +46,7 @@ struct ScreenWebView: UIViewRepresentable {
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         webView.navigationDelegate = bridge
         bridge.webView = webView
-        AppLog.info("打开副屏，\(what)")
+        AppLog.info("打开副屏，\(what)；\(SettingsStore.load().summary)")
         if let url = URL(string: "\(scheme)://app/screen/index.html") { webView.load(URLRequest(url: url)) }
         return webView
     }
@@ -59,9 +59,10 @@ struct ScreenWebView: UIViewRepresentable {
         AppLog.info("关掉副屏")
     }
 
-    /// 启动参数（src/ipad/transport.ts 的 Launch），补上签名到期时间。
+    /// 启动参数（src/ipad/transport.ts 的 Launch），补上签名到期时间、用不用假后端（设置页）。
     private func launchScript() -> String {
         var launch = self.launch
+        launch["fakeBackend"] = SettingsStore.load().useFakeBackend
         if let expiresAt = Signing.current.expiresAt { launch["installExpiresAt"] = (expiresAt.timeIntervalSince1970 * 1000).rounded() }
         let json = (try? JSONSerialization.data(withJSONObject: launch)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         return "globalThis.legalLiveLaunch = \(json);"
