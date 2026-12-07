@@ -90,5 +90,6 @@ jobs:
           cp "out/LegalLive-$BUILD_NUMBER.ipa" out/LegalLive.ipa
           gh release delete ios-latest --yes --cleanup-tag || true
           gh release create ios-latest out/LegalLive.ipa --target "$GITHUB_SHA" --prerelease \
-            --title "iOS 安装包（构建 $BUILD_NUMBER）" \
-            --notes "不签名的安装包，用 AltStore 以免费 Apple ID 签名安装，做法见 docs/iOS开发.md。提交 $GITHUB_SHA。"
+            --title "iOS 安装包（构建 ${BUILD_NUMBER}）" \
+            --notes "不签名的安装包，用 AltStore 以免费 Apple ID 签名安装，做法见 docs/iOS开发.md。提交 ${GITHUB_SHA}。"
+          # 变量后面紧跟中文时要加花括号：构建机上的 bash 3.2 会把中文的字节当成变量名的一部分（#80 第一次发布的标题成了乱码）
