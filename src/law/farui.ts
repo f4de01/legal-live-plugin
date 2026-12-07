@@ -1,10 +1,9 @@
-import { randomUUID } from 'node:crypto';
 import { fetchRetryingConnect, type ConnectRetry } from '../connect.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import { regionName } from '../region.ts';
 import { QuotaExhaustedError, SearchUnavailableError, type LawSearch, type LawSearchRequest, type Statute } from './search.ts';
 
-export interface FaRuiOptions extends Pick<ConnectRetry, 'onLog'> {
+export interface FaRuiOptions extends Pick<ConnectRetry, 'fetch' | 'onLog'> {
   /** 法睿开放平台的 API Key，原样放进 Authorization 请求头。 */
   apiKey: string;
   endpoint?: string;
@@ -54,7 +53,8 @@ export function lawSearchBody(request: LawSearchRequest, tuning: LawSearchTuning
   return {
     query,
     // 重试时服务端靠它认出是同一次检索：连接没建起来时重试发的是同一个请求体，每次检索新编一个
-    searchId: `live-${randomUUID()}`,
+    // 用全局的 crypto（Node 和浏览器都有），核心包里不带 node:crypto
+    searchId: `live-${crypto.randomUUID()}`,
     pageParam: { pageNumber: 1, pageSize: tuning.pageSize ?? PAGE_SIZE },
     lawFilterAndStatisticTree: { potencyLevel: (tuning.localLevels ?? request.region !== null) ? POTENCY_LEVELS : NATIONAL_LEVELS },
   };
@@ -62,7 +62,7 @@ export function lawSearchBody(request: LawSearchRequest, tuning: LawSearchTuning
 
 /** 发一次检索，返回接口的原始 JSON。探测工具用它看、录未经解析的真实返回。 */
 export async function postLawSearch(
-  { apiKey, endpoint, onLog }: FaRuiOptions,
+  { apiKey, endpoint, fetch, onLog }: FaRuiOptions,
   body: Record<string, unknown>,
   signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
@@ -71,7 +71,7 @@ export async function postLawSearch(
     signal,
     headers: { ...lawSearchHeaders(), Authorization: apiKey },
     body: JSON.stringify(body),
-  }, { who: '法律检索', onLog });
+  }, { fetch, who: '法律检索', onLog });
   const text = await response.text();
   if (!response.ok) throw new Error(`法睿返回 ${response.status}：${text.slice(0, 300)}`);
   return parseJsonObject(text, '法睿的返回');
@@ -82,7 +82,7 @@ export async function postLawSearch(
  * 法睿网关立刻答 400 MissingAccessKeyId（实测，见 docs/接口/连接失败.md「开播前自检」），请求到不了检索，
  * 不认得是哪个账号，收到 HTTP 响应（不论状态码）就算连得上。不重试；Connection: close 理由同 selfCheckDeepSeek。
  */
-export async function selfCheckFaRui({ endpoint }: Pick<FaRuiOptions, 'endpoint'>, signal: AbortSignal): Promise<void> {
+export async function selfCheckFaRui({ endpoint, fetch }: Pick<FaRuiOptions, 'endpoint' | 'fetch'>, signal: AbortSignal): Promise<void> {
   const response = await fetch(lawSearchUrl(endpoint), {
     method: 'POST',
     signal,

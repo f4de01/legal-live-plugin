@@ -4,17 +4,20 @@
  */
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { configPath, loadConfig, type Config } from '../config.ts';
-import { createGovSearch } from '../gov/create.ts';
-import { createLawSearch } from '../law/create.ts';
-import { createLlmBackend } from '../llm/create.ts';
-import { createPipeline, type Pipeline } from '../pipeline/pipeline.ts';
+import { configPath, type Config } from '../config.ts';
+import { startCore, type Core } from '../core.ts';
+import type { Pipeline } from '../pipeline/pipeline.ts';
 import type { Indicator, RoundInfo, ScreenEvent, Stage } from '../pipeline/types.ts';
 import { startScreenServer, type ScreenServer } from '../screen/server.ts';
-import { createRecordStore } from '../record/store.ts';
+import { createNodeHost, type NodeHost } from './host.ts';
+
+/** 退出时最多等文字记录写多久（毫秒）。本机磁盘上写一份 Markdown 远用不了这么久。 */
+const QUIT_WAIT_MS = 5_000;
 
 export interface Session {
   config: Config;
+  host: NodeHost;
+  core: Core;
   pipeline: Pipeline;
   screen: ScreenServer;
   /** 从启动起过了几秒，打印用。 */
@@ -29,22 +32,10 @@ export async function startSession({ port, open, observe }: {
   /** 核心管线发给副屏的每个事件，和它所属的那一轮（live 用来算耗时）。 */
   observe?: (event: ScreenEvent, round?: RoundInfo) => void;
 }): Promise<Session> {
-  const config = loadConfig();
-  const llm = createLlmBackend(config);
-  const law = createLawSearch(config);
-  let lawCalls = 0;
-  // 打印每次法规检索的检索词，方便对照查到的法条；积分按次扣，结束时报总次数
-  const loggedLaw: typeof law = {
-    search(request, signal) {
-      lawCalls += 1;
-      console.log(`[${elapsed()}s] 法规检索（第 ${lawCalls} 次）：${request.query}`);
-      return law.search(request, signal);
-    },
-  };
-  const gov = createGovSearch(config);
+  const host = createNodeHost();
+  const { config } = host;
   const startedAt = Date.now();
   const elapsed = () => ((Date.now() - startedAt) / 1000).toFixed(1).padStart(5);
-  const records = createRecordStore(config.records.dir, startedAt);
   // --port 0 让系统挑一个空闲端口，上一次的副屏还开着时用
   const screen = await startScreenServer(port === undefined ? config.screen?.port : Number(port), {
     nextCaller() {
@@ -57,11 +48,11 @@ export async function startSession({ port, open, observe }: {
     },
   }, { keysFile: join(dirname(configPath()), 'keybindings.local.json') });
 
-  const pipeline = createPipeline({
-    llm,
-    law: loggedLaw,
-    gov,
-    clock: { now: () => Date.now() },
+  const core = await startCore(host, {
+    // 打印每次法规检索的检索词，方便对照查到的法条；积分按次扣，结束时报总次数
+    onLawSearch: (request, count) => console.log(`[${elapsed()}s] 法规检索（第 ${count} 次）：${request.query}`),
+    log: (line) => console.log(`[${elapsed()}s] ${line}`),
+    logError: (line) => console.error(`[${elapsed()}s] ${line}`),
     emit: (event, round) => {
       screen.publish(event);
       observe?.(event, round);
@@ -92,22 +83,20 @@ export async function startSession({ port, open, observe }: {
       }
     },
     onError: (error) => console.error(`[${elapsed()}s] 出错，副屏保持不动：`, error instanceof Error ? error.message : error),
-    archive(record) {
-      // 记录写不进去不该打断直播，只报出来
-      try {
-        console.log(`[${elapsed()}s] 文字记录：${records.save(record)}`);
-      } catch (error) {
-        console.error(`[${elapsed()}s] 文字记录没写进去：`, error instanceof Error ? error.message : error);
-      }
-    },
   });
-  // 直播结束（Ctrl+C，或标准输入上的一行 q）时，最后一位的记录也写下来。
+  const { pipeline } = core;
+  // 直播结束（Ctrl+C，或标准输入上的一行 q）时，最后一位的记录也写下来，写完再退出。
   // q 是给代理和自测用的：Git Bash 发的 SIGINT 到不了 Windows 上的 node，直接杀进程又不走 exit 里的收尾（#47）
+  // 等写完的这一小段里再按 Ctrl+C 或 q 不另起一次（还在监听，第二下 Ctrl+C 也不会绕过 exit 里的收尾直接杀进程）；
+  // 宿主写记录卡住时最多等 QUIT_WAIT_MS
+  let quitting = false;
   const quit = () => {
-    pipeline.close();
-    process.exit(0);
+    if (quitting) return;
+    quitting = true;
+    const cap = new Promise((resolve) => setTimeout(resolve, QUIT_WAIT_MS).unref());
+    void Promise.race([core.end(), cap]).finally(() => process.exit(0));
   };
-  process.once('SIGINT', quit);
+  process.on('SIGINT', quit);
   let typed = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (text: string) => {
@@ -121,7 +110,7 @@ export async function startSession({ port, open, observe }: {
   console.log(`快捷键配置页：${screen.url}settings`);
   if (open) openBrowser(screen.url);
   await screen.firstViewer(10_000);
-  return { config, pipeline, screen, elapsed, lawCalls: () => lawCalls };
+  return { config, host, core, pipeline, screen, elapsed, lawCalls: core.lawCalls };
 }
 
 /**
@@ -131,7 +120,7 @@ export async function startSession({ port, open, observe }: {
 export async function endSession(session: Session, { open, what }: { open: boolean; what: string }): Promise<void> {
   await session.pipeline.idle();
   if (!open) {
-    session.pipeline.close();
+    await session.core.end();
     await session.screen.close();
     console.log(`${what}完毕，法规检索共 ${session.lawCalls()} 次。`);
     process.exit(0);

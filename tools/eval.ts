@@ -24,7 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig } from '../src/config.ts';
+import { createNodeHost } from '../src/cli/host.ts';
 import { countSearches, type ScenarioResult } from '../src/eval/measure.ts';
 import { quotaStopReport, watchQuota } from '../src/eval/quota.ts';
 import { evaluateScenario } from '../src/eval/replay.ts';
@@ -67,10 +67,11 @@ if (!gate.go) {
 }
 console.log(gate.message);
 
-const config = loadConfig();
-const llm = createLlmBackend(config);
-const law = createLawSearch(config);
-const gov = createGovSearch(config);
+const host = createNodeHost();
+const { config } = host;
+const llm = createLlmBackend(config, host.fetch);
+const law = createLawSearch(config, host.fetch);
+const gov = createGovSearch(config, host.fetch);
 /** 检索额度用完时记下原因：手上这一段不再喂转写片段，也不记结果。 */
 const quota = watchQuota(law);
 

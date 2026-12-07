@@ -13,7 +13,7 @@ const source = (name: string) => readFileSync(new URL(`../src/screen/${name}`, i
  * 网页引用了一个本机服务不提供的脚本时整块页面会空白，所以这里逐个取一遍，连同脚本里 import 的。
  */
 async function expectScriptsServed(page: string, url: string) {
-  const queue = [...page.matchAll(/<script type="module" src="\/([^"]+)"><\/script>/g)].map((m) => m[1] ?? '');
+  const queue = [...page.matchAll(/<script type="module" src="\.?\/([^"]+)"><\/script>/g)].map((m) => m[1] ?? '');
   expect(queue.length).toBeGreaterThan(0);
   for (const name of queue) {
     const response = await fetch(new URL(name, url));

@@ -115,15 +115,15 @@ function govResponse(_path: string, _body: string, res: ServerResponse) {
 }
 
 function farui(sub: Substitute, log: string[] = []): LawSearch {
-  return createFaRuiLawSearch({ apiKey: 'test', endpoint: sub.url, onLog: (line) => log.push(line) });
+  return createFaRuiLawSearch({ apiKey: 'test', endpoint: sub.url, fetch, onLog: (line) => log.push(line) });
 }
 
 function deepseek(sub: Substitute, log: string[] = []): LlmBackend {
-  return createDeepSeekBackend({ apiKey: 'test', model: 'test', baseUrl: sub.url, onLog: (line) => log.push(line) });
+  return createDeepSeekBackend({ apiKey: 'test', model: 'test', baseUrl: sub.url, fetch, onLog: (line) => log.push(line) });
 }
 
 function govSearch(sub: Substitute, log: string[] = []): GovSearch {
-  return createDeepSeekGovSearch({ apiKey: 'test', domains: ['gov.cn'], baseUrl: sub.url, onLog: (line) => log.push(line) });
+  return createDeepSeekGovSearch({ apiKey: 'test', domains: ['gov.cn'], baseUrl: sub.url, fetch, onLog: (line) => log.push(line) });
 }
 
 async function collect(stream: AsyncIterable<string>): Promise<string> {

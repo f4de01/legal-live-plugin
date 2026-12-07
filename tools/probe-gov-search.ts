@@ -41,7 +41,7 @@ for (const probe of probes) {
   const started = Date.now();
   let raw: Record<string, unknown>;
   try {
-    raw = await postSearch(deepseek, query, count);
+    raw = await postSearch({ ...deepseek, fetch }, query, count);
   } catch (error) {
     console.log(`\n## ${query}\n${error instanceof Error ? error.message : String(error)}`);
     continue;

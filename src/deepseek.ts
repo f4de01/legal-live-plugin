@@ -2,6 +2,7 @@
  * DeepSeek 账号的共用部分：大模型后端（llm/deepseek.ts）和政府网站搜索（gov/deepseek.ts）都用配置里 backends.deepseek
  * 的同一个地址和 Key，接口地址的拼法和开播前自检放在这里。
  */
+import type { Fetch } from './host.ts';
 
 const DEFAULT_BASE_URL = 'https://api.deepseek.com';
 
@@ -15,7 +16,10 @@ export function deepSeekUrl(baseUrl: string | undefined, path: string): string {
  * 带 Connection: close，下一次自检新建连接，每次都量到建加密连接的时间（代理出问题时慢、断的就是这一步）。
  * 同一个地址和 Key 也是政府网站搜索在用的，它的结果同时替政府网站搜索作证（见 self-check.ts）。
  */
-export async function selfCheckDeepSeek({ apiKey, baseUrl }: { apiKey: string; baseUrl?: string }, signal: AbortSignal): Promise<void> {
+export async function selfCheckDeepSeek(
+  { apiKey, baseUrl, fetch }: { apiKey: string; baseUrl?: string; fetch: Fetch },
+  signal: AbortSignal,
+): Promise<void> {
   const response = await fetch(deepSeekUrl(baseUrl, '/models'), {
     signal,
     headers: { Authorization: `Bearer ${apiKey}`, Connection: 'close' },

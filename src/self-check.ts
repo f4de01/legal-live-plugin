@@ -6,6 +6,7 @@
 import type { Config } from './config.ts';
 import { reason } from './connect.ts';
 import { selfCheckDeepSeek } from './deepseek.ts';
+import type { Fetch } from './host.ts';
 import { selfCheckFaRui } from './law/farui.ts';
 import type { SelfCheckWarn } from './pipeline/status.ts';
 import type { Dependency } from './pipeline/timeout.ts';
@@ -22,6 +23,8 @@ export const ROUNDS = 3;
 const TIMEOUT_MS = 10_000;
 
 export interface SelfCheckOptions {
+  /** 经宿主发请求（src/host.ts）。 */
+  fetch: Fetch;
   /** 某个依赖失败或太慢时调用；live 里是 pipeline.beginSelfCheck() 的返回。 */
   warn: SelfCheckWarn;
   /** 每次请求的耗时和失败原因打到哪，默认终端。 */
@@ -48,9 +51,9 @@ export interface SelfCheckResult {
 
 /** 自检三个外部依赖。不会抛错：连不上的照样返回结果、报提醒。 */
 export async function selfCheck(config: Config, options: SelfCheckOptions): Promise<SelfCheckResult[]> {
-  const { warn, log = console.log, rounds = ROUNDS, slowMs = SLOW_MS, timeoutMs = TIMEOUT_MS } = options;
-  const deepseek = { apiKey: config.backends.deepseek?.apiKey ?? '', baseUrl: config.backends.deepseek?.baseUrl };
-  const farui = { endpoint: config.backends.farui?.endpoint };
+  const { fetch, warn, log = console.log, rounds = ROUNDS, slowMs = SLOW_MS, timeoutMs = TIMEOUT_MS } = options;
+  const deepseek = { apiKey: config.backends.deepseek?.apiKey ?? '', baseUrl: config.backends.deepseek?.baseUrl, fetch };
+  const farui = { endpoint: config.backends.farui?.endpoint, fetch };
 
   async function check(dependency: Dependency, probe: (signal: AbortSignal) => Promise<void>): Promise<SelfCheckResult> {
     const attempts: SelfCheckAttempt[] = [];

@@ -2,6 +2,7 @@
 // 副屏只画事件，不含业务逻辑。事件的类型就是核心管线发的 ScreenEvent，管线改了事件的样子，这里的类型检查会跟着报
 import { normalizeKey } from './key-rules.js';
 import { transcriptAfter } from './transcript.js';
+import { connect, sendAction } from './transport.js';
 
 /** @typedef {import('../pipeline/types.ts').ScreenEvent} ScreenEvent */
 /** @typedef {import('../pipeline/types.ts').Citation} Citation */
@@ -188,7 +189,7 @@ function renderNextCaller(event) {
 }
 
 /**
- * 律师的两个动作：点按钮或按快捷键，交给本机服务处理；按钮上短暂写明已经发出。
+ * 律师的两个动作：点按钮或按快捷键，经通道（transport.js）交给核心管线；按钮上短暂写明已经发出。
  * 快捷键在配置页（/settings）里改，本机服务用 keys 事件发过来，按钮上的键跟着变。
  */
 const buttons = [...document.querySelectorAll('button[data-action]')].filter((b) => b instanceof HTMLButtonElement);
@@ -200,8 +201,8 @@ async function act(button) {
   if (!name) return;
   const original = name.textContent;
   try {
-    const response = await fetch(`/actions/${button.dataset.action}`, { method: 'POST' });
-    name.textContent = response.ok ? (button.dataset.sent ?? '') : '没发出去，再按一次';
+    const sent = await sendAction(button.dataset.action ?? '');
+    name.textContent = sent ? (button.dataset.sent ?? '') : '没发出去，再按一次';
   } catch {
     name.textContent = '没发出去，再按一次';
   }
@@ -232,13 +233,8 @@ function applyKeys(keys) {
   }
 }
 
-const events = new EventSource('/events');
-events.addEventListener('keys', (message) => {
-  if (message instanceof MessageEvent) applyKeys(JSON.parse(message.data));
-});
-events.addEventListener('message', (message) => {
-  /** @type {ScreenEvent} */
-  const event = JSON.parse(message.data);
+/** @param {ScreenEvent} event */
+function render(event) {
   if (event.type === 'summary') renderSummary(event);
   if (event.type === 'statutes') renderStatutes(event);
   if (event.type === 'gov') renderGov(event);
@@ -246,4 +242,6 @@ events.addEventListener('message', (message) => {
   if (event.type === 'transcript') renderTranscript(event);
   if (event.type === 'next-caller') renderNextCaller(event);
   if (event.type === 'status') renderStatus(event);
-});
+}
+
+connect({ onEvent: render, onKeys: applyKeys });

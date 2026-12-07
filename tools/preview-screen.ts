@@ -104,7 +104,7 @@ events.push({ type: 'status', at: 0, stage: 'search', level: 'error', reason: '�
 
 const screenFile = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
 const page = screenFile('index.html');
-const tag = '<script type="module" src="/screen.js"></script>';
+const tag = '<script type="module" src="./screen.js"></script>';
 if (!page.includes(tag)) throw new Error('副屏网页里找不到 screen.js 的 script 标签，预览脚本要跟着改');
 
 // file:// 下的网页不能 import 别的模块：把 screen.js 和它 import 的本地模块拼成一段内嵌脚本
