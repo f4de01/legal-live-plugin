@@ -58,8 +58,10 @@ struct StoredSettings: Equatable {
     var useFakeBackend: Bool
 
     /// 首页上的一行：用的哪个后端、还缺什么。不写密钥本身。
+    static let fakeSummary = "后端：假后端（不花钱）"
+
     var summary: String {
-        if useFakeBackend { return "后端：假后端（不花钱）" }
+        if useFakeBackend { return Self.fakeSummary }
         let host = URL(string: settings.deepseekURL.trimmingCharacters(in: .whitespaces))?.host ?? "官方地址"
         let missing = settings.missing
         return missing.isEmpty ? "后端：设置里的（DeepSeek \(host)）" : "后端：设置里的，还没填\(missing.joined(separator: "、"))"

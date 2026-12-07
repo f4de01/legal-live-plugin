@@ -72,7 +72,7 @@ final class SegmentIds {
 }
 
 /// 一路声音的识别，照电脑版 src/asr/recognizer.ts 的 channel 一句一句翻过来：边说边出临时片段；
-/// 流式模型判断一句说完（尾静音 0.8 秒）后，切出这一句交给定稿模型，定稿片段用同一个编号就地替换临时文字。
+/// 流式模型判断一句说完（尾静音够 rules.afterSpeech 秒）后，切出这一句交给定稿模型，定稿片段用同一个编号就地替换临时文字。
 /// 同一路里一句的定稿给出之前，下一句的临时片段先压着，只留最新的。
 /// 不加锁：accept、finish 和定稿模型的 completion 都在同一个队列上调。
 final class ListenChannel {

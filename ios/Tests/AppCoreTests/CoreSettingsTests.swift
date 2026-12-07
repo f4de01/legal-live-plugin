@@ -37,4 +37,15 @@ final class CoreSettingsTests: XCTestCase {
         XCTAssertEqual(backends["farui"], ["apiKey": ""])
         XCTAssertEqual(settings.missing, ["DeepSeek 密钥", "法睿密钥"])
     }
+
+    /// 录音识别（#85）不调法睿、不调 DeepSeek：设置页选了真实后端（#81 回放后没改回来）也用假后端，循环跑不会花钱。
+    func testListenRunAlwaysUsesFakeBackend() {
+        XCTAssertTrue(ScreenPurpose.listen.usesFakeBackend(settingsSayFake: false))
+        XCTAssertTrue(ScreenPurpose.listen.usesFakeBackend(settingsSayFake: true))
+    }
+
+    func testReplayFollowsSettings() {
+        XCTAssertFalse(ScreenPurpose.replay.usesFakeBackend(settingsSayFake: false))
+        XCTAssertTrue(ScreenPurpose.replay.usesFakeBackend(settingsSayFake: true))
+    }
 }

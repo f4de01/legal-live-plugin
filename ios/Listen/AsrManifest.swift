@@ -24,6 +24,7 @@ struct AsrManifest: Decodable, Equatable {
     let offline: Model
     let hotwordsScore: Double
     let endpoint: ListenRules
+    let decoder: DecoderRules
     let audio: [AudioPair]
 
     static func parse(_ data: Data) throws -> AsrManifest { try JSONDecoder().decode(AsrManifest.self, from: data) }
@@ -37,4 +38,13 @@ struct ListenRules: Decodable, Equatable {
     let maxUtterance: Double
     let leadIn: Double
     let tail: Double
+}
+
+/// 两个模型（流式、定稿）共用的解码参数，跟电脑版同一套（src/asr/rules.ts 的 DECODER）。
+struct DecoderRules: Decodable, Equatable {
+    let sampleRate: Int
+    let featureDim: Int
+    let numThreads: Int
+    let decodingMethod: String
+    let maxActivePaths: Int
 }

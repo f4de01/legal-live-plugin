@@ -17,8 +17,14 @@ struct LatencyStats: Equatable {
     }
 }
 
+/// 「循环跑」（#85）：录音一遍接一遍喂多久，看发热会不会降速。开关、日志、报告上的说法都从这里来。
+enum ListenLoop {
+    static let seconds = 30.0 * 60
+    /// 如「循环跑 30 分钟」。
+    static var label: String { "循环跑 \(Int(seconds / 60)) 分钟" }
+}
+
 /// iPad 上一次录音识别量到的东西。时刻都是从开始喂录音算起的秒数。
-/// 发热用 ProcessInfo.ThermalState 的原始值：0 正常、1 偏热、2 很热、3 过热。
 struct ListenMeasurements {
     struct Lag {
         let at: Double
@@ -31,13 +37,13 @@ struct ListenMeasurements {
     /// 每秒一次：这一秒本 App 进程用了几个核（1.0 = 一个核用满）。
     var cpu: [(at: Double, cores: Double)] = []
     /// 发热状态变了才记，第一条是开始时的状态。
-    var thermal: [(at: Double, state: Int)] = []
+    var thermal: [(at: Double, state: ProcessInfo.ThermalState)] = []
     /// 识别指示报过的出错原因，按先后，重复的只留一个。
     var problems: [String] = []
     /// 第一遍录音的定稿片段，写进报告给识别打分工具。
     var finals: [TranscriptSegment] = []
 
-    mutating func thermal(_ state: Int, at: Double) {
+    mutating func thermal(_ state: ProcessInfo.ThermalState, at: Double) {
         if thermal.last?.state != state { thermal.append((at, state)) }
     }
 
@@ -63,6 +69,8 @@ struct ListenReportHeader {
     let streamingModel: String
     let offlineModel: String
     let hotwordsScore: Double
+    /// 认出字后静多久算说完（秒，清单里的 afterSpeech）；模型没加载时没有。定稿延迟里含着这一段。
+    let afterSpeech: Double?
 }
 
 /// iPad 录音识别报告（#85）：一份纯文字。数字都写在 # 开头的行里，后面是第一遍的定稿片段，按剧本格式一句一行；
@@ -75,7 +83,7 @@ enum ListenReport {
         var lines: [String] = []
         lines.append("# iPad 录音识别报告")
         let looped = header.loop ? "是" : "否"
-        lines.append("# 录音：\(header.audioName)，一遍 \(duration(header.audioSeconds))；循环跑 30 分钟：\(looped)（喂了 \(header.passes) 遍，用时 \(duration(header.wallSeconds))）")
+        lines.append("# 录音：\(header.audioName)，一遍 \(duration(header.audioSeconds))；\(ListenLoop.label)：\(looped)（喂了 \(header.passes) 遍，用时 \(duration(header.wallSeconds))）")
         lines.append("# 开始：\(header.startedAt)（本机时间）")
         lines.append("# 设备：\(header.device)，\(header.system)，\(header.cores) 个核；App \(header.app)")
         lines.append("# 模型：流式 \(header.streamingModel)，定稿 \(header.offlineModel)；热词加分 \(number(header.hotwordsScore))")
@@ -86,7 +94,7 @@ enum ListenReport {
                 let kind = isFinal ? "定稿片段" : "临时片段"
                 let lags = m.lags.filter { $0.speaker == speaker && $0.isFinal == isFinal }.map(\.lagMs)
                 var line = "#   \(speaker.rawValue) \(kind)：\(stats(lags))"
-                if isFinal, !lags.isEmpty { line += "（含判断说完要等的 0.8 秒尾静音）" }
+                if isFinal, !lags.isEmpty, let silence = header.afterSpeech { line += "（含判断说完要等的 \(number(silence)) 秒尾静音）" }
                 lines.append(line)
             }
         }
@@ -94,7 +102,7 @@ enum ListenReport {
         let cpuText = busy.isEmpty ? "没量到" : "平均 \(percent(busy.reduce(0, +) / Double(busy.count)))，最高 \(percent(busy.max() ?? 0))"
         lines.append("# 处理器（本 App 进程，100% = 一个核；副屏网页在另外的进程里，不算在内）：\(cpuText)")
         if let first = m.thermal.first {
-            let highest = m.thermal.map(\.state).max() ?? first.state
+            let highest = m.thermal.map(\.state).max(by: { $0.rawValue < $1.rawValue }) ?? first.state
             lines.append("# 发热：开始时\(thermalName(first.state))，最高\(thermalName(highest))")
             for change in m.thermal { lines.append("#   \(clock(change.at)) \(thermalName(change.state))") }
         } else {
@@ -129,13 +137,13 @@ enum ListenReport {
         return "\(s.count) 个，平均 \(seconds(s.meanMs))，九成 \(seconds(s.p90Ms))，最慢 \(seconds(s.maxMs))"
     }
 
-    static func thermalName(_ state: Int) -> String {
+    static func thermalName(_ state: ProcessInfo.ThermalState) -> String {
         switch state {
-        case 0: return "正常"
-        case 1: return "偏热"
-        case 2: return "很热"
-        case 3: return "过热"
-        default: return "未知（\(state)）"
+        case .nominal: return "正常"
+        case .fair: return "偏热"
+        case .serious: return "很热"
+        case .critical: return "过热"
+        @unknown default: return "未知（\(state.rawValue)）"
         }
     }
 

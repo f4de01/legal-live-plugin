@@ -9,7 +9,8 @@ final class ListenReportTests: XCTestCase {
             audioName: "劳动-口头辞退（合成语音）", audioSeconds: 322, loop: false, passes: 1, wallSeconds: 325,
             startedAt: "2026-12-08 10:00:00", device: "iPad13,16", system: "iPadOS 16.6.1", app: "0.1.0（构建 42）", cores: 6,
             streamingModel: "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30",
-            offlineModel: "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", hotwordsScore: 1.5
+            offlineModel: "sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03", hotwordsScore: 1.5,
+            afterSpeech: 0.8
         )
         var m = ListenMeasurements()
         m.lags = [
@@ -21,9 +22,9 @@ final class ListenReportTests: XCTestCase {
             .init(at: 320, speaker: .caller, isFinal: true, lagMs: 1700),
         ]
         m.cpu = [(1, 1.2), (2, 0.8), (301, 2.0)]
-        m.thermal(0, at: 0)
-        m.thermal(0, at: 100)
-        m.thermal(1, at: 310)
+        m.thermal(.nominal, at: 0)
+        m.thermal(.nominal, at: 100)
+        m.thermal(.fair, at: 310)
         m.finals = [
             TranscriptSegment(id: "连麦者-2", speaker: .caller, atMs: 5500, text: "喂？喂，律师，能听到吗？", isFinal: true),
             TranscriptSegment(id: "律师-1", speaker: .lawyer, atMs: 1800, text: "好，下一位连麦的朋友，你好，能听到吗？", isFinal: true),
@@ -93,10 +94,12 @@ final class WaveFileTests: XCTestCase {
           "tokens":"offline/tokens.txt","hotwords":"offline/hotwords.txt","skippedHotwords":[]},
          "hotwordsScore":1.5,
          "endpoint":{"afterSpeech":0.8,"silenceOnly":2.4,"maxUtterance":20,"leadIn":0.5,"tail":0.4},
+         "decoder":{"sampleRate":16000,"featureDim":80,"numThreads":2,"decodingMethod":"modified_beam_search","maxActivePaths":4},
          "audio":[{"name":"劳动-口头辞退（合成语音）","caller":"audio/1/caller.wav","lawyer":"audio/1/lawyer.wav"}]}
         """#
         let manifest = try AsrManifest.parse(Data(json.utf8))
         XCTAssertEqual(manifest.endpoint.afterSpeech, 0.8)
+        XCTAssertEqual(manifest.decoder, DecoderRules(sampleRate: 16000, featureDim: 80, numThreads: 2, decodingMethod: "modified_beam_search", maxActivePaths: 4))
         XCTAssertEqual(manifest.streaming.skippedHotwords, ["诉讼时效"])
         XCTAssertEqual(manifest.audio.first?.lawyer, "audio/1/lawyer.wav")
     }
