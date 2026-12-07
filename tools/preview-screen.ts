@@ -3,24 +3,30 @@
  * 三段式输出、地域标签、政府网站搜索结果和三种引用核对结果（核对通过、已失效、未核实）都在里面，改副屏样式后打开或截图看效果。
  * 静态网页不连事件流，无头浏览器截图不会卡住。
  *
- *   npm run preview:screen -- <输出的 html 路径> [--scroll 像素]
+ *   npm run preview:screen -- <输出的 html 路径> [--scroll 像素] [--install 小时]
  *
  * --scroll 让主区域画完后往下滚这么多，看往下读时顶部的状态指示还在不在、挡没挡内容。
+ * --install 是 iPad 上签名还剩几小时，看「安装」标签的提醒（剩 48 小时以内才报）；不给时不发，「安装」标签应当看不见。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { GovPage } from '../src/gov/search.ts';
+import { installIndicator } from '../src/ipad/install.ts';
 import type { Statute } from '../src/law/search.ts';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
 import { DEFAULT_KEYS, describeKeyBindings } from '../src/screen/keys.ts';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { scroll: { type: 'string', default: '0' } } });
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { scroll: { type: 'string', default: '0' }, install: { type: 'string' } },
+});
 const output = positionals[0];
 const scroll = Number(values.scroll);
-if (!output || !(scroll >= 0)) {
-  console.error('用法：npm run preview:screen -- <输出的 html 路径> [--scroll 像素]');
+const installHours = values.install === undefined ? undefined : Number(values.install);
+if (!output || !(scroll >= 0) || (installHours !== undefined && Number.isNaN(installHours))) {
+  console.error('用法：npm run preview:screen -- <输出的 html 路径> [--scroll 像素] [--install 小时]');
   process.exit(1);
 }
 
@@ -101,6 +107,9 @@ await pipeline.idle();
 events.push({ type: 'status', at: 0, stage: 'capture', level: 'warning', reason: '连麦者一路：连续 60 秒没声音，没在连麦可不管' });
 events.push({ type: 'status', at: 0, stage: 'recognition', level: 'ok' });
 events.push({ type: 'status', at: 0, stage: 'search', level: 'error', reason: '政府网站搜索超时：15 秒没有返回' });
+if (installHours !== undefined) {
+  events.push({ type: 'status', at: 0, stage: 'install', ...installIndicator(installHours * 60 * 60 * 1000, 0) });
+}
 
 const screenFile = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
 const page = screenFile('index.html');

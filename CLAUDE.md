@@ -28,6 +28,10 @@ When writing tickets, a real replay that two tickets both need goes into one tic
 
 When asking the human to check 法睿's「个人用量明细」, give each time as the site shows it: the local clock of this machine, the same one `records/` folder names use. The site sums points per minute, so put each search whose cost you want to read in a minute of its own.
 
+### iOS
+
+Before changing `ios/`, `src/ipad/`, or anything bundled into the iPad core (`npm run build:ipad`), read `docs/iOS开发.md`: AltStore's limits on names and file paths, the iPadOS 16 WebView's missing browser APIs, and how to build and install. Each of these failed only on the device in #80, after every check here had passed.
+
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

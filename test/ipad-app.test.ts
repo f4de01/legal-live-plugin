@@ -82,9 +82,7 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
   });
 
   it('iPadOS 16 的 WebView 没有 AbortSignal.any（Safari 17.4 才有）：照样回放，检索指示报的是连不上后端', async () => {
-    const any = Reflect.get(AbortSignal, 'any');
-    Reflect.deleteProperty(AbortSignal, 'any');
-    try {
+    await withoutNewerApis(async () => {
       fakeShell(unreachable);
       globalThis.legalLiveLaunch = { script: '00:00 连麦者：律师你好，我被公司口头辞退了，干了三年，能要赔偿吗？\n', speed: 1000 };
       const transport = await loadTransport();
@@ -94,9 +92,25 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
       await until(() => events.some((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error'));
       const status = events.find((e) => e.type === 'status' && e.stage === 'search');
       expect(status?.type === 'status' && status.level !== 'ok' && status.reason).toBe('大模型后端出错：未能找到使用指定主机名的服务器。');
-    } finally {
-      Reflect.set(AbortSignal, 'any', any);
-    }
+    });
+  });
+
+  it('iPadOS 16 的 WebView 里没有 Safari 16.0 以后的接口：整段剧本照样出问题总结、法规原文、结论，文字记录写得出（回归保护）', async () => {
+    await withoutNewerApis(async () => {
+      const shell = fakeShell(realisticBackends);
+      globalThis.legalLiveLaunch = { script: SCRIPT, speed: 1000 };
+      const transport = await loadTransport();
+      const events: ScreenEvent[] = [];
+      transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+
+      await until(() => events.some((e) => e.type === 'conclusion' && e.done));
+      expect(await transport.sendAction('next-caller')).toBe(true);
+      await until(() => shell.messages.some((m) => m.kind === 'writeRecord'));
+      expect(events.some((e) => e.type === 'summary')).toBe(true);
+      expect(events.some((e) => e.type === 'statutes' && e.statutes.length > 0)).toBe(true);
+      expect(events.filter((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error')).toEqual([]);
+      expect(shell.messages.filter((m) => m.kind === 'log' && m.level === 'error')).toEqual([]);
+    });
   });
 
   it('外壳没回应头就说完了：请求当即失败，检索指示写明原因，不干等到超时', async () => {
@@ -206,6 +220,43 @@ function sse(answer: string): string[] {
     lines.push(`data: ${JSON.stringify({ choices: [{ delta: { content: answer.slice(i, i + 10) } }] })}\n\n`);
   }
   return [...lines, 'data: [DONE]\n\n'];
+}
+
+/**
+ * iPadOS 16 的 WebView 跟 Safari 16 一样，比 Node 少一批接口；打包的 target 只转换语法，不补接口。
+ * 这里列的是 Safari 16.0 以后才有、Node 22 里有的（最低系统是 iPadOS 16.0），跑 fn 的时候拿掉，跑完放回。
+ * 核心里新用了一个较新的浏览器接口，先查它从 Safari 哪一版有；16.0 以后的加进这张表。
+ */
+const ITERATOR_PROTOTYPE: object = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
+const NEWER_THAN_SAFARI_16: [owner: object, name: string, since: string][] = [
+  [AbortSignal, 'any', '17.4'],
+  [Promise, 'withResolvers', '17.4'],
+  [Object, 'groupBy', '17.4'],
+  [Map, 'groupBy', '17.4'],
+  [Array, 'fromAsync', '16.4'],
+  [String.prototype, 'isWellFormed', '16.4'],
+  [String.prototype, 'toWellFormed', '16.4'],
+  [ArrayBuffer.prototype, 'transfer', '17.4'],
+  [URL, 'canParse', '17'],
+  [URL, 'parse', '18'],
+  [Promise, 'try', '18.2'],
+  ...['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom'].map(
+    (name): [object, string, string] => [Set.prototype, name, '17'],
+  ),
+  // 迭代器的新方法挂在迭代器原型上，[].values().map(...) 这样用；Safari 18.4 才有
+  ...['map', 'filter', 'take', 'drop', 'flatMap', 'reduce', 'toArray', 'forEach', 'some', 'every', 'find'].map(
+    (name): [object, string, string] => [ITERATOR_PROTOTYPE, name, '18.4'],
+  ),
+];
+
+async function withoutNewerApis(fn: () => Promise<void>): Promise<void> {
+  const saved = NEWER_THAN_SAFARI_16.map(([owner, name]) => [owner, name, Object.getOwnPropertyDescriptor(owner, name)] as const);
+  for (const [owner, name] of NEWER_THAN_SAFARI_16) Reflect.deleteProperty(owner, name);
+  try {
+    await fn();
+  } finally {
+    for (const [owner, name, descriptor] of saved) if (descriptor) Object.defineProperty(owner, name, descriptor);
+  }
 }
 
 /** 等到条件成立，最多 5 秒。 */
