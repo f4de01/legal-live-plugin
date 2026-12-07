@@ -37,6 +37,11 @@ describe('副屏网页', () => {
     }
   });
 
+  it('「安装」标签平时收起：hidden 不被状态指示的 display 盖掉（#80 真机上一直显示「安装 正常」）', () => {
+    expect(html).toMatch(/<span class="indicator ok" id="status-install" hidden>/);
+    expect(html).toMatch(/\.indicator\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
+  });
+
   it('副屏上能操作的只有「切到下一位」和「重新查」两个按钮', () => {
     const markup = html.replace(/<style>[\s\S]*?<\/style>/g, '');
     // 每个可操作元素取到下一个结束标签为止的文字（按钮里套着 span 和 kbd）
