@@ -62,7 +62,7 @@ for (const query of queries) {
   console.log(`北京时间 ${new Date(started + 8 * 3600_000).toISOString().slice(11, 19)} 发出`);
   let raw: Record<string, unknown>;
   try {
-    raw = await postLawSearch(farui, body);
+    raw = await postLawSearch({ ...farui, fetch }, body);
   } catch (error) {
     console.log(`「${String(body.query)}」检索失败，${Date.now() - started} 毫秒：${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

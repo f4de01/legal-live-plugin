@@ -13,3 +13,5 @@ capture/windows/bin/
 keybindings.local.json
 # 并行代理的工作副本
 .claude/worktrees/
+# 给 iPad 打的核心包，npm run build:ipad 生成
+dist/

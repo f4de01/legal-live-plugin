@@ -14,9 +14,9 @@ describe('配置示例', () => {
   it('config.example.json 读得通，选出的大模型后端、法律检索源和政府网站搜索源都建得起来', () => {
     const config = loadConfig(fileURLToPath(new URL('../config.example.json', import.meta.url)));
 
-    expect(() => createLlmBackend(config)).not.toThrow();
-    expect(() => createLawSearch(config)).not.toThrow();
-    expect(() => createGovSearch(config)).not.toThrow();
+    expect(() => createLlmBackend(config, fetch)).not.toThrow();
+    expect(() => createLawSearch(config, fetch)).not.toThrow();
+    expect(() => createGovSearch(config, fetch)).not.toThrow();
   });
 
   it('语音识别的模型目录和热词表按配置文件所在目录解析，指向仓库里的法律术语热词表', () => {

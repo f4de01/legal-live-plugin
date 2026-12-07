@@ -27,7 +27,7 @@ const CONCURRENCY = Number(process.env.PROBE_CONCURRENCY ?? 1);
 const { positionals } = parseArgs({ allowPositionals: true });
 const farui = loadConfig().backends.farui;
 if (!farui?.apiKey) throw new Error('配置文件里缺少 backends.farui.apiKey，先跑 bash scripts/setup-farui.sh');
-const options = farui;
+const options = { ...farui, fetch };
 
 const files = readdirSync(DIR)
   .filter((file) => file.endsWith('.txt'))

@@ -2,6 +2,7 @@
  * 连接没建起来时自动重试一次（#54）。大模型后端、法规检索、政府网站搜索发请求都经这里。
  * 哪些失败算「连接没建起来」按本机实测的 Node fetch 错误形状定，见 docs/接口/连接失败.md。
  */
+import type { Fetch } from './host.ts';
 import type { Dependency } from './pipeline/timeout.ts';
 
 /**
@@ -28,6 +29,8 @@ export function reason(error: unknown): string {
 }
 
 export interface ConnectRetry {
+  /** 经宿主发请求（src/host.ts）。三个依赖的 Options 都经 Pick 取这一项。 */
+  fetch: Fetch;
   /** 哪个依赖，写进终端那一行。 */
   who: Dependency;
   /** 连接没建起来、重试成功时打的那一行，默认打到终端。三个依赖的 Options 都经 Pick 取这一项。 */
@@ -40,7 +43,7 @@ export interface ConnectRetry {
  * 两次都受调用方超时包装的同一个 signal 管，不另外加时间。
  * 重试也失败时，报错写成「<第二次的原因>（连不上，已重试一次）」，cause 是第二次的错误。
  */
-export async function fetchRetryingConnect(url: string | URL, init: RequestInit, { who, onLog = console.log }: ConnectRetry): Promise<Response> {
+export async function fetchRetryingConnect(url: string | URL, init: RequestInit, { fetch, who, onLog = console.log }: ConnectRetry): Promise<Response> {
   let first: unknown;
   try {
     return await fetch(url, init);

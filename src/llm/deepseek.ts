@@ -3,14 +3,14 @@ import { deepSeekUrl } from '../deepseek.ts';
 import { isRecord, parseJsonObject } from '../json.ts';
 import type { LlmBackend, LlmRequest } from './backend.ts';
 
-export interface DeepSeekOptions extends Pick<ConnectRetry, 'onLog'> {
+export interface DeepSeekOptions extends Pick<ConnectRetry, 'fetch' | 'onLog'> {
   apiKey: string;
   model: string;
   baseUrl?: string;
 }
 
 /** DeepSeek Chat Completions：关闭思考，流式输出（SSE）。 */
-export function createDeepSeekBackend({ apiKey, model, baseUrl, onLog }: DeepSeekOptions): LlmBackend {
+export function createDeepSeekBackend({ apiKey, model, baseUrl, fetch, onLog }: DeepSeekOptions): LlmBackend {
   return {
     async *stream(request: LlmRequest, signal?: AbortSignal) {
       // signal 触发时 fetch 中止，正在读的流也随之出错结束。
@@ -29,7 +29,7 @@ export function createDeepSeekBackend({ apiKey, model, baseUrl, onLog }: DeepSee
           stream: true,
           ...(request.json ? { response_format: { type: 'json_object' } } : {}),
         }),
-      }, { who: '大模型后端', onLog });
+      }, { fetch, who: '大模型后端', onLog });
       if (!response.ok || !response.body) {
         const detail = await response.text().catch(() => '');
         throw new Error(`DeepSeek 返回 ${response.status}：${detail.slice(0, 300)}`);

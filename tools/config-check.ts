@@ -22,7 +22,7 @@ if (!existsSync(path)) {
     const config = loadConfig(path);
     for (const create of [createLlmBackend, createLawSearch, createGovSearch]) {
       try {
-        create(config);
+        create(config, fetch);
       } catch (error) {
         problems.push(error instanceof Error ? error.message : String(error));
       }

@@ -7,31 +7,27 @@
  *
  * 文件名里的问题总结取这一位最后一版有法律问题的一句话概括，方便找到某一位连麦者的那一段。
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import type { Host } from '../host.ts';
 import type { CallRecord, CaseSummary, RecordEntry } from '../pipeline/types.ts';
 
 export interface RecordStore {
-  /** 这一场直播的文件夹。 */
-  dir: string;
-  /** 写下一次连麦的记录，返回写到的文件。 */
-  save(record: CallRecord): string;
+  /** 写下一次连麦的记录，返回宿主说的写到了哪。 */
+  save(record: CallRecord): Promise<string>;
 }
 
-/** liveStartedAt 是这一场直播开始的时刻（毫秒），定下文件夹名。 */
-export function createRecordStore(root: string, liveStartedAt: number): RecordStore {
-  const dir = join(root, `${day(liveStartedAt)} ${clockTime(liveStartedAt)}`);
+/**
+ * 文件夹名和文件名在这里定，经宿主写出（记录目录在哪由宿主管）。
+ * liveStartedAt 是这一场直播开始的时刻（毫秒），定下文件夹名。
+ */
+export function createRecordStore(writeRecord: Host['writeRecord'], liveStartedAt: number): RecordStore {
+  const folder = `${day(liveStartedAt)} ${clockTime(liveStartedAt)}`;
   let count = 0;
   return {
-    dir,
     save(record) {
       count += 1;
-      mkdirSync(dir, { recursive: true });
       const gist = lastGist(record);
       const name = [`第${count}位`, clockTime(record.startedAt), ...(gist ? [fileSafe(gist)] : [])].join(' ');
-      const file = join(dir, `${name}.md`);
-      writeFileSync(file, renderRecord(record, count));
-      return file;
+      return writeRecord(folder, `${name}.md`, renderRecord(record, count));
     },
   };
 }

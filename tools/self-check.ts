@@ -11,7 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig } from '../src/config.ts';
+import { createNodeHost } from '../src/cli/host.ts';
 import type { Dependency } from '../src/pipeline/timeout.ts';
 import { selfCheck, SLOW_MS, type SelfCheckAttempt } from '../src/self-check.ts';
 
@@ -19,7 +19,8 @@ const { values } = parseArgs({
   options: { times: { type: 'string', default: '1' }, save: { type: 'string' } },
 });
 const times = Math.max(1, Number(values.times) || 1);
-const config = loadConfig();
+const host = createNodeHost();
+const { config } = host;
 const all = new Map<Dependency, SelfCheckAttempt[]>();
 
 const lines: string[] = [];
@@ -35,7 +36,7 @@ say(`开播前自检 ${stamp}${values.save ? `，条件：${values.save}` : ''}`
 
 for (let round = 1; round <= times; round += 1) {
   say(`第 ${round} 轮`);
-  const results = await selfCheck(config, { warn: () => {}, log: (line) => say(`  ${line}`) });
+  const results = await selfCheck(config, { fetch: host.fetch, warn:() => {}, log: (line) => say(`  ${line}`) });
   for (const { dependency, attempts, sameAs } of results) {
     if (!sameAs) all.set(dependency, [...(all.get(dependency) ?? []), ...attempts]);
   }

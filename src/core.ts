@@ -1,0 +1,79 @@
+/**
+ * 核心：读配置、建大模型后端、法规检索和政府网站搜索、起核心管线、写文字记录，碰外界的全经宿主（src/host.ts）。
+ * 电脑上 replay、listen、live 配 Node 宿主用它（src/cli/session.ts）；iPad 上由核心包（npm run build:ipad）配 Swift 外壳的宿主用它。
+ * 这里和它引到的模块不能用 Node 独有的东西，核心包的测试会拦。
+ */
+import type { Config } from './config.ts';
+import { createGovSearch } from './gov/create.ts';
+import type { Host } from './host.ts';
+import { createLawSearch } from './law/create.ts';
+import type { LawSearchRequest } from './law/search.ts';
+import { createLlmBackend } from './llm/create.ts';
+import { createPipeline, type Pipeline, type PipelineDeps } from './pipeline/pipeline.ts';
+import { createRecordStore } from './record/store.ts';
+
+export type { Host } from './host.ts';
+export { parseScript } from './script/parse.ts';
+
+export interface CoreOptions {
+  /** 核心管线发给副屏的每个事件。 */
+  emit: PipelineDeps['emit'];
+  /** 外部依赖出错或超时；副屏保持不动，只有检索指示变色。 */
+  onError?: PipelineDeps['onError'];
+  /** 每次真发出法规检索时调用；count 是这一场到目前为止的次数（积分按次扣）。 */
+  onLawSearch?: (request: LawSearchRequest, count: number) => void;
+  /** 给工程师看的一行（文字记录写到了哪、连接重试）。 */
+  log: (line: string) => void;
+  /** 给工程师看的出错行（文字记录没写进去）；不给时用 log。 */
+  logError?: (line: string) => void;
+}
+
+export interface Core {
+  config: Config;
+  pipeline: Pipeline;
+  /** 法规检索到目前为止的次数。 */
+  lawCalls(): number;
+  /** 直播结束：归档当前这一位，等所有文字记录都经宿主写完。 */
+  end(): Promise<void>;
+}
+
+export async function startCore(host: Host, { emit, onError, onLawSearch, log, logError = log }: CoreOptions): Promise<Core> {
+  const config = await host.readConfig();  const law = createLawSearch(config, host.fetch);
+  let lawCalls = 0;
+  const countedLaw: typeof law = {
+    search(request, signal) {
+      lawCalls += 1;
+      onLawSearch?.(request, lawCalls);
+      return law.search(request, signal);
+    },
+  };
+  const records = createRecordStore((folder, file, text) => host.writeRecord(folder, file, text), Date.now());
+  /** 还没写完的文字记录，end() 要等它们。 */
+  const writing = new Set<Promise<void>>();
+  const pipeline = createPipeline({
+    llm: createLlmBackend(config, host.fetch),
+    law: countedLaw,
+    gov: createGovSearch(config, host.fetch),
+    clock: { now: () => Date.now() },
+    emit,
+    onError,
+    archive(record) {
+      // 记录写不进去不该打断直播，只报出来
+      const write = records.save(record).then(
+        (where) => log(`文字记录：${where}`),
+        (error: unknown) => logError(`文字记录没写进去：${error instanceof Error ? error.message : String(error)}`),
+      );
+      writing.add(write);
+      void write.finally(() => writing.delete(write));
+    },
+  });
+  return {
+    config,
+    pipeline,
+    lawCalls: () => lawCalls,
+    async end() {
+      pipeline.close();
+      await Promise.all(writing);
+    },
+  };
+}
