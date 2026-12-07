@@ -11,7 +11,7 @@ npm install
 copy config.example.json config.local.json
 ```
 
-律师的开播设备是 iPhone 和 Windows，iPad 作副屏（ADR-0003），iOS 版的规格见 GitHub Issue #77。
+律师的开播设备是 iPhone 和 Windows，iPad 作副屏（ADR-0003），iOS 版的规格见 GitHub Issue #77，侧载和续签见 `docs/iOS开发.md`。
 
 在 `config.local.json` 里填好 DeepSeek 的密钥和法睿开放平台的 API Key。这个文件不进仓库。法睿的 API Key 用向导填：在 Git Bash 里跑 `bash scripts/setup-farui.sh`，它会打开法睿站点、说清楚点哪里，隐藏输入后写进 `config.local.json` 并检查一遍。`llm.backend` 和 `llm.model` 选大模型后端和模型，`lawSearch.backend` 选法律检索源，`govSearch.backend` 选政府网站搜索源、`govSearch.domains` 列出限定的政府网站域名（DeepSeek 搜索和大模型共用 DeepSeek 的密钥）。要用别处的配置文件，设环境变量 `LEGAL_LIVE_CONFIG`。
 
