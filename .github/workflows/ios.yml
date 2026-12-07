@@ -1,7 +1,8 @@
 # iOS 安装包：在 macOS 构建机上编出不签名的 .ipa（ADR-0004），在 Windows 上用 AltStore 以免费 Apple ID 签名安装。
 # 手动触发：GitHub 仓库的 Actions → 「iOS 安装包」→ Run workflow；或 gh workflow run ios.yml [-f release=true]。
 # 每次的安装包都在这次运行的构建产物里；勾选「发布到 Release」时，再覆盖 Release 上固定的 ios-latest。
-# 只出安装包，不拦合并：合并门槛仍是 npm run check 和 npm run tests:on-base。
+# 先跑 Swift 单元测试（ios/Package.swift），再出安装包。不拦合并：合并门槛仍是 npm run check 和 npm run tests:on-base；
+# 改了 ios/ 的分支，合并前用 gh workflow run ios.yml --ref <分支> 跑一次（docs/iOS开发.md「触发编译」）。
 name: iOS 安装包
 
 on:
@@ -28,6 +29,11 @@ jobs:
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Swift 单元测试
+        working-directory: ios
+        # ios/Package.swift 收的纯计算文件，在构建机本机（macOS）上跑，不开模拟器。放在编译前面：测试红了就不出安装包、不发布
+        run: swift test
 
       - uses: actions/setup-node@v4
         with:
