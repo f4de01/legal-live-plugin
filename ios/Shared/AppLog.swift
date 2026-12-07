@@ -1,13 +1,13 @@
 import Foundation
 
-/// 主 App 和屏幕广播扩展共用的日志：没有 Xcode 调试台，靠它在 iPad 上查看、导出。
+/// 主 App 和采集工具（扩展）共用的日志：没有 Xcode 调试台，靠它在 iPad 上查看、导出。
 /// 一行一条：时间、来自谁、级别、内容；主 App 写 app.log，扩展写 broadcast.log。
 /// App Group 能用时两份都在共用目录里，主 App 的日志页都看得到；用不了时各写各的目录，日志页只看得到主 App 的，页上写明。
 /// 不写密钥、不写转写原文和请求内容。
 enum AppLog {
     enum Source: String {
         case app = "App"
-        case broadcast = "扩展"
+        case broadcast = "采集工具"
 
         var fileName: String { self == .app ? "app.log" : "broadcast.log" }
     }
@@ -92,15 +92,8 @@ enum AppLog {
         }
     }
 
-    private static func stamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
-        return formatter.string(from: date)
-    }
+    /// 日志按这串排序，要固定格式：不随设备的 12/24 小时制和日历变。
+    private static func stamp(_ date: Date) -> String { Signing.fixedFormat("yyyy-MM-dd HH:mm:ss.SSS", date) }
 
-    private static func fileStamp(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter.string(from: date)
-    }
+    private static func fileStamp(_ date: Date) -> String { Signing.fixedFormat("yyyyMMdd-HHmmss", date) }
 }

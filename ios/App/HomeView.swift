@@ -1,7 +1,7 @@
 import ReplayKit
 import SwiftUI
 
-/// 首页：签名还剩几天、挑一段文字剧本回放、启动屏幕广播扩展（验它能起来）、看日志。
+/// 首页：签名还剩几天、挑一段文字剧本回放、启动采集工具（验它能起来）、看日志。
 struct HomeView: View {
     private let scripts = Script.bundled()
 
@@ -24,9 +24,9 @@ struct HomeView: View {
                 Section {
                     BroadcastPicker().frame(height: 44)
                 } header: {
-                    Text("屏幕广播扩展")
+                    Text("采集工具")
                 } footer: {
-                    Text("点上面的按钮、再点「开始直播」：扩展记一条启动日志后自己停下，这一版还不采声音。")
+                    Text("点上面的按钮、再点「开始直播」：采集工具记一条启动日志后自己停下，这一版还不采声音。")
                 }
                 Section {
                     NavigationLink("日志") { LogView() }

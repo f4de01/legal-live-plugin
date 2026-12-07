@@ -32,15 +32,21 @@ struct Signing {
         guard let expiresAt else { return "读不到签名到期时间（不是用 AltStore 装的？）" }
         let left = expiresAt.timeIntervalSince(now)
         let when = Signing.format(expiresAt)
-        if left <= 0 { return "签名已过期（\(when)），请用 AltStore 续签" }
+        let renew = "请工程师用 AltStore 续签"
+        if left <= 0 { return "签名已过期（\(when)），\(renew)" }
         let days = Int(left / 86_400)
         let head = days >= 1 ? "签名还剩 \(days) 天" : "签名不到 1 天就到期"
-        return left <= 2 * 86_400 ? "\(head)（\(when) 到期），请用 AltStore 续签" : "\(head)（\(when) 到期）"
+        return left <= 2 * 86_400 ? "\(head)（\(when) 到期），\(renew)" : "\(head)（\(when) 到期）"
     }
 
-    static func format(_ date: Date) -> String {
+    static func format(_ date: Date) -> String { fixedFormat("yyyy-MM-dd HH:mm", date) }
+
+    /// 按本机时区、固定格式写时间：不随设备的 12/24 小时制和日历变。
+    static func fixedFormat(_ pattern: String, _ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = pattern
         return formatter.string(from: date)
     }
 

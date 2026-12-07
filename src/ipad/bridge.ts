@@ -56,16 +56,15 @@ export function createBridge(post: (message: ShellMessage) => void, config: Conf
         pending.delete(id);
         signal?.removeEventListener('abort', onAbort);
       };
+      const aborted = () => (signal?.reason instanceof Error ? signal.reason : new Error('请求被取消'));
       const onAbort = () => {
         finish();
         post({ kind: 'abort', id });
-        const reason: unknown = signal?.reason;
-        const error = reason instanceof Error ? reason : new Error('请求被取消');
-        if (stream) stream.error(error);
-        else reject(error);
+        if (stream) stream.error(aborted());
+        else reject(aborted());
       };
       if (signal?.aborted) {
-        reject(signal.reason instanceof Error ? signal.reason : new Error('请求被取消'));
+        reject(aborted());
         return;
       }
       signal?.addEventListener('abort', onAbort);
@@ -81,10 +80,17 @@ export function createBridge(post: (message: ShellMessage) => void, config: Conf
           });
           resolve(new Response(body, { status, headers }));
         },
-        chunk: (bytes) => stream?.enqueue(bytes),
+        chunk(bytes) {
+          if (stream) stream.enqueue(bytes);
+          else this.error('外壳回话的顺序不对：没回应头就送来返回体');
+        },
         end() {
+          if (!stream) {
+            this.error('外壳回话的顺序不对：没回应头就说完了');
+            return;
+          }
           finish();
-          stream?.close();
+          stream.close();
         },
         error(message) {
           finish();

@@ -81,6 +81,20 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
     expect(shell.messages.some((m) => m.kind === 'fetch')).toBe(true);
   });
 
+  it('外壳没回应头就说完了：请求当即失败，检索指示写明原因，不干等到超时', async () => {
+    fakeShell((message, reply) => {
+      if (message.kind === 'fetch') reply({ id: message.id, type: 'end' });
+    });
+    globalThis.legalLiveLaunch = { script: '00:00 连麦者：律师你好，我被公司口头辞退了，干了三年，能要赔偿吗？\n', speed: 1000 };
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+
+    await until(() => events.some((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error'));
+    const status = events.find((e) => e.type === 'status' && e.stage === 'search');
+    expect(status?.type === 'status' && status.level !== 'ok' && status.reason).toBe('大模型后端出错：外壳回话的顺序不对：没回应头就说完了');
+  });
+
   it('外壳分段送回的返回体逐段到核心，结论边写边出；切到下一位时文字记录经外壳写出', async () => {
     const shell = fakeShell(realisticBackends);
     globalThis.legalLiveLaunch = { script: SCRIPT, speed: 1000 };
