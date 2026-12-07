@@ -8,7 +8,8 @@ let package = Package(
     name: "LegalLiveCore",
     platforms: [.macOS(.v13)],
     targets: [
-        .target(name: "BroadcastCore", path: "Broadcast", sources: ["LevelMeter.swift"]),
+        // 扩展的中文显示名（zh-Hans.lproj）不归这里：不排除的话 SwiftPM 当它是本地化资源，要求写 defaultLocalization
+        .target(name: "BroadcastCore", path: "Broadcast", exclude: ["zh-Hans.lproj"], sources: ["LevelMeter.swift"]),
         .testTarget(name: "BroadcastCoreTests", dependencies: ["BroadcastCore"], path: "Tests/BroadcastCoreTests"),
     ],
     swiftLanguageVersions: [.v5]
