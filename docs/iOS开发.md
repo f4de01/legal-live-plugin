@@ -42,6 +42,8 @@
 
 更新版本：下载新的 `.ipa`，照第 3 步再装一次，数据保留。
 
+**App 和扩展的显示名（`Info.plist` 的 `CFBundleDisplayName`）只能用 ASCII**。AltStore 拿它去给苹果注册 App ID；带中文时安装失败，AltStore 的 Error Log 里写着 `AltStore.AppleDeveloperError 3009: The name " " contains invalid characters`（#80 第一次安装）。所以 `Info.plist` 里写英文名，中文名放进 `ios/App/zh-Hans.lproj/InfoPlist.strings`（扩展的放在 `ios/Broadcast/` 下同名文件），中文系统的桌面和屏幕广播选单上照样显示中文。流水线打包后会检查这一点。
+
 ## 7 天过期
 
 本 App 和 AltStore 一样，签名 7 天过期，过期后打不开，续签做法见下面「续签」。App 首页第一行写着签名还剩几天。剩 2 天以内时，首页那一行会提示续签，副屏状态指示也会多出黄色的「安装」标签，写明还剩多久；续签后再打开副屏，标签就会消失。

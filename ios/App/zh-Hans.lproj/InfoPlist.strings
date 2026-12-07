@@ -1,0 +1,2 @@
+/* 桌面上显示的中文名。Info.plist 里的显示名得是 ASCII：AltStore 拿它去注册 App ID，中文会被报 "contains invalid characters"（#80） */
+"CFBundleDisplayName" = "法律直播";

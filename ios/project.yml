@@ -4,6 +4,7 @@
 # 签名不在这里做：免费 Apple ID 由 AltStore 签（ADR-0004），编出来的包不签名。
 name: LegalLive
 options:
+  developmentLanguage: zh-Hans
   deploymentTarget:
     iOS: "16.0"
   createIntermediateGroups: true
@@ -38,7 +39,11 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: 法律直播
+        # 显示名只能用 ASCII：AltStore 拿它去注册 App ID，带中文时报 "The name “ ” contains invalid characters"（#80）。
+        # 中文名在 App/zh-Hans.lproj/InfoPlist.strings，中文系统的桌面上照样显示「法律直播」
+        CFBundleDisplayName: LegalLive
+        CFBundleName: LegalLive
+        CFBundleDevelopmentRegion: zh-Hans
         UILaunchScreen: {}
         # 分屏时也能看副屏：四个方向都支持，不要求全屏
         UISupportedInterfaceOrientations~ipad:
@@ -71,7 +76,10 @@ targets:
     info:
       path: Broadcast/Info.plist
       properties:
-        CFBundleDisplayName: 法律直播采集
+        # 同上，中文名在 Broadcast/zh-Hans.lproj/InfoPlist.strings
+        CFBundleDisplayName: LegalLive Capture
+        CFBundleName: LegalLiveCapture
+        CFBundleDevelopmentRegion: zh-Hans
         LegalLiveAppGroup: group.app.legallive.ipad
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload

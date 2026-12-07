@@ -64,6 +64,18 @@ jobs:
           (cd out && zip -qry "LegalLive-$BUILD_NUMBER.ipa" Payload)
           ls -l out
 
+      - name: 检查 AltStore 能注册的名字
+        run: |
+          # AltStore 用 Info.plist 的显示名去注册 App ID，只认 ASCII（#80 第一次安装失败：The name “ ” contains invalid characters）
+          for bundle in out/Payload/LegalLive.app out/Payload/LegalLive.app/PlugIns/Broadcast.appex; do
+            name=$(plutil -extract CFBundleDisplayName raw "${bundle}/Info.plist")
+            echo "${bundle}：${name}"
+            if ! printf '%s' "${name}" | LC_ALL=C grep -q '^[ -~]*[A-Za-z0-9][ -~]*$'; then
+              echo "::error::${bundle} 的显示名不是 ASCII，AltStore 注册不了"; exit 1
+            fi
+            test -f "${bundle}/zh-Hans.lproj/InfoPlist.strings" || { echo "::error::${bundle} 缺中文显示名"; exit 1; }
+          done
+
       - name: 检查安装包里没有密钥
         run: |
           # Release 上的安装包谁都能下载（ADR-0004）。本机配置文件不进仓库，这里再拦一道：不许有配置文件，不许有像密钥的串
