@@ -58,6 +58,16 @@ describe('配置：语音识别', () => {
   });
 });
 
+describe('配置：密钥', () => {
+  it('选中的法规检索源没填密钥时读配置就报错，以「配置文件 <路径>：」开头、指名字段', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'legal-live-config-')), 'config.json');
+    const example = parseJsonObject(readFileSync(new URL('../config.example.json', import.meta.url), 'utf8'), '配置示例');
+    writeFileSync(path, JSON.stringify({ ...example, backends: { deepseek: { apiKey: 'k' }, farui: { apiKey: '' } } }));
+
+    expect(() => loadConfig(path)).toThrow(`配置文件 ${path}：缺少 backends.farui.apiKey`);
+  });
+});
+
 describe('配置：实时采集', () => {
   const write = (capture: unknown) => {
     const path = join(mkdtempSync(join(tmpdir(), 'legal-live-config-')), 'config.json');
