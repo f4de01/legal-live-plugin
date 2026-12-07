@@ -11,9 +11,6 @@ on:
         description: 发布到 Release（覆盖 ios-latest）
         type: boolean
         default: false
-  # 临时：#80 在工单分支上调通编译用，合并前删掉
-  push:
-    branches: [issue-80-ipad-app-replay]
 
 permissions:
   contents: write
