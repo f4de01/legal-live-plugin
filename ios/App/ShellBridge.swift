@@ -8,7 +8,7 @@ import WebKit
 /// 读配置不经这里：这一版用网页里写定的假后端（src/ipad/fake-backend.ts），钥匙串见 #81。
 @MainActor
 final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-    static let channel = "legalLive"
+    nonisolated static let channel = "legalLive"
 
     weak var webView: WKWebView?
     private var requests: [Int: Task<Void, Never>] = [:]
