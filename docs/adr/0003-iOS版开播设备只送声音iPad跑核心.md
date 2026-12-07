@@ -7,7 +7,7 @@
 - **开播设备上只跑采集工具**，采连麦者和律师两路声音，经网络实时送给 iPad；识别、核心管线、副屏、文字记录都在 iPad 上。两种场景只差采集工具一端：iPhone 上是屏幕广播扩展（ReplayKit，「整机播放的声音」是连麦者一路，「麦克风」是律师一路），Windows 上是现有的按进程采集工具。两路的帧格式沿用 `src/capture/capture.ts` 开头那一份，从管道换成网络。
 - **iPad 上用 WKWebView 跑现有的 TypeScript 核心和副屏网页**，Swift 只做外壳：代发网络请求（WebView 直连 DeepSeek、法睿会被跨域限制挡住，流式返回逐段转回网页）、写文字记录、读钥匙串里的密钥、本地语音识别（iOS 版 sherpa-onnx，模型和热词表与电脑版同一套）、保持屏幕常亮。
 - **iPhone 和 iPad 之间用设备直连**（Wi-Fi 加蓝牙点对点，不需要路由器），有共同的 Wi-Fi 时走 Wi-Fi。
-- **没有 Mac 也能开发**：GitHub Actions 的 macOS 构建机编译、签名、上传 TestFlight，测试机从 TestFlight 安装；App 和扩展自带可导出的日志，代替 Xcode 调试台。
+- **没有 Mac 也能开发**：GitHub Actions 的 macOS 构建机编译、签名、上传 TestFlight，测试机从 TestFlight 安装；App 和扩展自带可导出的日志，代替 Xcode 调试台。（签名和安装由 ADR-0004 取代：不用 TestFlight，改用免费 Apple ID 侧载）
 
 原因：
 
@@ -29,4 +29,4 @@
 - iPad 上的 App 直播时要一直在前台（iPadOS 不让后台 App 长时间识别）；看别的 App 只能分屏。
 - 律师在 iPhone 上每次开播要点一次「开始采集」，系统顶部的录制标记会一直亮着；系统不存视频文件。
 - 律师移动开播时要戴耳机，系统不做回声消除。
-- 每改一次 iOS 代码，到装上测试机要 15–30 分钟；TestFlight 版本 90 天过期，要定期重编。
+- 每改一次 iOS 代码，到装上测试机要 15–30 分钟；签名 7 天过期，见 ADR-0004。
