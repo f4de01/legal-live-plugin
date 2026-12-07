@@ -30,7 +30,7 @@ When asking the human to check 法睿's「个人用量明细」, give each time 
 
 ### iOS
 
-Before changing `ios/`, `src/ipad/`, or anything bundled into the iPad core (`npm run build:ipad`), read `docs/iOS开发.md`: AltStore's limits on names and file paths, the iPadOS 16 WebView's missing browser APIs, and how to build and install. Each of these failed only on the device in #80, after every check here had passed.
+Before changing `ios/`, `src/ipad/`, or anything bundled into the iPad core (`npm run build:ipad`), read `docs/iOS开发.md`: AltStore's limits on names and file paths, the iPadOS 16 WebView's missing browser APIs, Swift unit tests, and how to build and install. A branch that changes `ios/` is built on the build machine (`gh workflow run ios.yml --ref <branch>`) before it merges, and `ios-latest` is published from `main` after. Each of these failed only on the device in #80, after every check here had passed.
 
 ### Domain docs
 

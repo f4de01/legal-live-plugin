@@ -11,9 +11,12 @@
 | 采集工具 | `ios/Broadcast/` | iPhone 上的采集工具，用屏幕广播上传扩展（Broadcast Upload Extension）实现。现在是检查点 2i 的工具（#83）：两路声音分开量电平，写成「电平报告」，不存声音；做法见 `checkpoints/02i-屏幕广播电平/` |
 | 两边共用 | `ios/Shared/` | 日志、读签名到期时间、电平报告的存放和读写 |
 | 网页那一侧 | `src/ipad/` | 核心包里的副屏通道、和 Swift 外壳的消息约定（`bridge.ts`）、假后端、「安装」标签 |
-| 流水线 | `.github/workflows/ios.yml` | macOS 构建机编出不签名的 `.ipa` |
+| Swift 单元测试 | `ios/Package.swift`、`ios/Tests/` | 不碰设备的纯计算（现在是电平报告的量法 `LevelMeter.swift`），构建机上 `swift test` 跑 |
+| 流水线 | `.github/workflows/ios.yml` | macOS 构建机先跑 Swift 单元测试，再编出不签名的 `.ipa` |
 
-`npm run check` 不碰 `ios/`，在 Windows 上照样跑。Swift 那层没有自动测试，只在真机上验，靠日志排查。
+`npm run check` 不碰 `ios/`，在 Windows 上照样跑。Windows 上编不了 Swift，Swift 只在构建机上编译、测试（见下面「触发编译」）。
+
+**Swift 单元测试只测纯计算**：格式解析、采样换算、统计这类不碰 UIKit、ReplayKit、钥匙串、网络的代码。写这类代码时放进单独的文件，加到 `ios/Package.swift` 的 `sources` 里，在 `ios/Tests/` 下写测试，手工造输入（例如 `LevelMeterTests` 造各种格式的声音缓冲）。它守得住格式、大小端、换算这类算错的地方，守不住系统接口用错：#83 里取声音缓冲的两次调用参数不一致，是审查看出来的；把它放回去，手工造的缓冲照样读得出，测试不红（造的缓冲是一整块对齐的内存，真机送来的不一定）。接口怎么调，照苹果文档写、靠审查和真机。屏幕广播、识别、网络收发、钥匙串仍只在真机上验，靠报告和日志排查。
 
 **核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。`test/ipad-app.test.ts` 的 `NEWER_THAN_SAFARI_16` 列着 Safari 16.0 以后才有的接口，测试拿掉它们再跑整段剧本；核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有，16.0 以后的加进这张表。现成的兼容检查（eslint-plugin-compat 7.0.2）试过，这些接口它一个都不报，所以没用。
 
@@ -21,15 +24,26 @@
 
 ## 触发编译
 
-1. 改动合进 `main` 并推上去。手动触发时默认编 `main`。
-2. 在 GitHub 仓库页进入 Actions → 「iOS 安装包」→ Run workflow。要让 iPad 能直接下载，勾上「发布到 Release（覆盖 ios-latest）」。也可以在命令行里触发：
+改了 `ios/` 的票编两次：合并前在分支上编一次，确认编得过、测试全过；合并后从 `main` 编一次并发布。编不过的代码不进 `main`。
+
+1. **合并前**：把分支推上去，在分支上编，不发布：
+
+   ```
+   git push -u origin <分支>
+   gh workflow run ios.yml --ref <分支>
+   gh run watch
+   ```
+
+   编过再合并；合并后删掉远端分支（`git push origin --delete <分支>`）。
+2. **合并后**：`main` 推上去后从 `main` 编，并发布到 Release（覆盖 `ios-latest`），iPhone、iPad 从那里下载安装。代理不用先问，编完告诉人构建号：
 
    ```
    gh workflow run ios.yml -f release=true
    gh run watch
    ```
 
-3. 跑完大约 3 分钟。每次的安装包都在这次运行页底部的 Artifacts 里（`LegalLive-<构建号>`，下载下来是一个 zip，里面是 `.ipa`）；勾了发布的，Release 上的 `ios-latest` 换成这一次的 `LegalLive.ipa`。
+   在 GitHub 仓库页也能触发：Actions → 「iOS 安装包」→ Run workflow，勾上「发布到 Release（覆盖 ios-latest）」。
+3. 跑完大约 3 分钟（排队等 macOS 构建机时更久）。每次的安装包都在这次运行页底部的 Artifacts 里（`LegalLive-<构建号>`，下载下来是一个 zip，里面是 `.ipa`）；勾了发布的，Release 上的 `ios-latest` 换成这一次的 `LegalLive.ipa`。
 4. 构建号就是流水线的运行次数，每次自动加一。App 首页的「版本」一行会显示构建号，用它对上是哪一次编的。
 
 安装包谁都能下载，所以包里不能有密钥。流水线在打包后会检查一遍：包里有本机配置文件、或者有像密钥的串，就直接失败。
