@@ -10,6 +10,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
 import { isRecord, parseJsonObject } from '../src/json.ts';
 import { buildIpadCore } from '../tools/build-ipad.ts';
+import { startStandIn, type StandIn } from '../tools/stand-in.ts';
 
 type Transport = typeof import('../src/screen/transport.js');
 
@@ -37,8 +38,22 @@ async function loadTransport(): Promise<Transport> {
 
 type Message = Record<string, unknown>;
 
-/** 假外壳：记下网页发来的每条消息，answer 决定怎么回。回话照 Swift 的做法，经 legalLiveBridge.receive 送回网页。 */
-function fakeShell(answer: (message: Message, reply: (value: Message) => void) => void) {
+/** 设置页里填的配置（Swift 从钥匙串和设置拼出来）；地址是假的，由各用例的 answer 回话。 */
+const SETTINGS_CONFIG = {
+  llm: { backend: 'deepseek', model: 'deepseek-flash' },
+  lawSearch: { backend: 'farui' },
+  govSearch: { backend: 'deepseek', domains: ['gov.cn'] },
+  backends: {
+    deepseek: { apiKey: 'sk-settings-deepseek-key', baseUrl: 'https://deepseek.settings' },
+    farui: { apiKey: 'settings-farui-key', endpoint: 'https://farui.settings' },
+  },
+};
+
+/**
+ * 假外壳：记下网页发来的每条消息，answer 决定怎么回。回话照 Swift 的做法，经 legalLiveBridge.receive 送回网页。
+ * 网页要配置时回 config（answer 先处理了就不回）。
+ */
+function fakeShell(answer: (message: Message, reply: (value: Message) => void) => void, config: unknown = SETTINGS_CONFIG) {
   const messages: Message[] = [];
   const reply = (value: Message) => {
     const bridge: unknown = Reflect.get(globalThis, 'legalLiveBridge');
@@ -53,7 +68,8 @@ function fakeShell(answer: (message: Message, reply: (value: Message) => void) =
         postMessage(message: unknown) {
           if (!isRecord(message)) throw new Error('网页发来的消息不是对象');
           messages.push(message);
-          answer(message, reply);
+          if (message.kind === 'readConfig') reply({ id: message.id, type: 'config', value: config });
+          else answer(message, reply);
         },
       },
     },
@@ -146,6 +162,150 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
     expect(record?.text).toEqual(expect.stringContaining('口头辞退'));
   });
 });
+
+describe('iPad App：配置从设置页来（#81）', () => {
+  it('请求发到设置里填的地址、带设置里的密钥；网页交给外壳记的日志里没有密钥', async () => {
+    const shell = fakeShell(realisticBackends);
+    globalThis.legalLiveLaunch = { script: SCRIPT, speed: 1000 };
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+
+    await until(() => events.some((e) => e.type === 'conclusion' && e.done));
+    const fetches = shell.messages.filter((m) => m.kind === 'fetch');
+    expect(new Set(fetches.map((m) => new URL(String(m.url)).origin))).toEqual(new Set(['https://deepseek.settings', 'https://farui.settings']));
+    const headers = fetches.map((m) => JSON.stringify(m.headers));
+    expect(headers.some((h) => h.includes('sk-settings-deepseek-key'))).toBe(true);
+    expect(headers.some((h) => h.includes('settings-farui-key'))).toBe(true);
+    const logs = shell.messages.filter((m) => m.kind === 'log').map((m) => String(m.line));
+    expect(logs.length).toBeGreaterThan(0);
+    expect(logs.filter((line) => line.includes('sk-settings-deepseek-key') || line.includes('settings-farui-key'))).toEqual([]);
+  });
+
+  it('设置里没填密钥：核心不起来，日志写明「设置：」缺哪一项', async () => {
+    const shell = fakeShell(realisticBackends, { ...SETTINGS_CONFIG, backends: {} });
+    globalThis.legalLiveLaunch = {};
+    const transport = await loadTransport();
+    transport.connect({ onEvent: () => {}, onKeys: () => {} });
+
+    await until(() => shell.messages.some((m) => m.kind === 'log' && m.level === 'error'));
+    const error = shell.messages.find((m) => m.kind === 'log' && m.level === 'error');
+    expect(String(error?.line)).toMatch(/设置：缺少 backends\.deepseek\.apiKey/);
+  });
+
+  it('启动参数要假后端：不问外壳要配置，请求指向连不上的假地址，不花钱（回归保护：#80 的假后端回放照旧）', async () => {
+    const shell = fakeShell(unreachable);
+    globalThis.legalLiveLaunch = { script: '00:00 连麦者：律师你好，我被公司口头辞退了，干了三年，能要赔偿吗？\n', speed: 1000, fakeBackend: true };
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+
+    await until(() => events.some((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error'));
+    expect(shell.messages.filter((m) => m.kind === 'readConfig')).toEqual([]);
+    const fetches = shell.messages.filter((m) => m.kind === 'fetch');
+    expect(fetches.every((m) => String(m.url).startsWith('https://fake-backend.invalid/'))).toBe(true);
+  });
+});
+
+describe('iPad App：本机替身服务器回放（#81，不花钱）', () => {
+  let standIn: StandIn | undefined;
+  let shell: ReturnType<typeof proxyingShell> | undefined;
+  afterEach(async () => {
+    // 先掐断还在代发的请求：用例结束后网页的桥已经撤了，回话没处送
+    shell?.stop();
+    await standIn?.close();
+    standIn = undefined;
+  });
+
+  async function replayAgainstStandIn() {
+    standIn = await startStandIn({ host: '127.0.0.1', port: 0, chunkDelayMs: 5 });
+    const config = {
+      ...SETTINGS_CONFIG,
+      backends: { deepseek: { apiKey: 'stand-in', baseUrl: standIn.url }, farui: { apiKey: 'stand-in', endpoint: standIn.url } },
+    };
+    shell = proxyingShell(config);
+    globalThis.legalLiveLaunch = { script: SCRIPT, speed: 1000 };
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+    await until(() => events.some((e) => e.type === 'conclusion' && e.done));
+    return { shell, transport, events, standIn };
+  }
+
+  it('外壳照 Swift 的做法代发到替身服务器：问题总结、法规原文、结论依次上屏，结论边写边出', async () => {
+    const { events } = await replayAgainstStandIn();
+    const first = (type: ScreenEvent['type']) => events.findIndex((e) => e.type === type);
+    expect(first('summary')).toBeGreaterThanOrEqual(0);
+    expect(first('statutes')).toBeGreaterThan(first('summary'));
+    expect(first('conclusion')).toBeGreaterThan(first('statutes'));
+    const conclusions = events.filter((e) => e.type === 'conclusion');
+    expect(conclusions.filter((e) => !e.done).length).toBeGreaterThan(1);
+    const statutes = events.findLast((e) => e.type === 'statutes');
+    expect(statutes?.type === 'statutes' && statutes.statutes.length).toBeGreaterThan(0);
+    expect(events.filter((e) => e.type === 'status' && e.level === 'error')).toEqual([]);
+  });
+
+  it('「重新查」只重新检索、重写结论，不重做问题总结；「切到下一位」清空副屏并经外壳写出上一位的文字记录', async () => {
+    const { shell, transport, events, standIn: server } = await replayAgainstStandIn();
+    await globalThis.legalLive?.core.pipeline.idle();
+    const summaries = () => server.requests.filter((r) => r.path.endsWith('/chat/completions') && r.body.response_format !== undefined).length;
+    const lawSearches = () => server.requests.filter((r) => r.path === '/open/v1/law/search').length;
+    const [summariesBefore, lawBefore, doneBefore] = [summaries(), lawSearches(), events.filter((e) => e.type === 'conclusion' && e.done).length];
+
+    expect(await transport.sendAction('recheck')).toBe(true);
+    await until(() => events.filter((e) => e.type === 'conclusion' && e.done).length > doneBefore);
+    expect(lawSearches()).toBeGreaterThan(lawBefore);
+    expect(summaries()).toBe(summariesBefore);
+
+    expect(await transport.sendAction('next-caller')).toBe(true);
+    await until(() => shell.messages.some((m) => m.kind === 'writeRecord'));
+    expect(events.at(-1)?.type).toBe('next-caller');
+    const record = shell.messages.find((m) => m.kind === 'writeRecord');
+    expect(record?.file).toEqual(expect.stringMatching(/^第1位 .*\.md$/));
+    expect(record?.text).toEqual(expect.stringContaining('口头辞退'));
+  });
+});
+
+/**
+ * 照 Swift 外壳（ios/App/ShellBridge.swift）的做法代发：真的发 HTTP 请求，回应头先回，返回体收到一段转一段，
+ * 网页说不要了就掐断。文字记录回写到了哪。
+ */
+function proxyingShell(config: unknown) {
+  const requests = new Map<unknown, AbortController>();
+  let stopped = false;
+  const shell = fakeShell((message, replyNow) => {
+    const reply = (value: Message) => void (stopped || replyNow(value));
+    const { id } = message;
+    if (message.kind === 'writeRecord') reply({ id, type: 'done', value: `records/${String(message.folder)}/${String(message.file)}` });
+    else if (message.kind === 'abort') requests.get(id)?.abort();
+    else if (message.kind === 'fetch') {
+      const controller = new AbortController();
+      requests.set(id, controller);
+      const headers = isRecord(message.headers) ? Object.fromEntries(Object.entries(message.headers).map(([k, v]) => [k, String(v)])) : {};
+      void (async () => {
+        try {
+          const body = typeof message.body === 'string' ? message.body : null;
+          const response = await fetch(String(message.url), { method: String(message.method), headers, body, signal: controller.signal });
+          reply({ id, type: 'head', status: response.status, headers: Object.fromEntries(response.headers) });
+          const reader = response.body?.getReader();
+          for (let read = await reader?.read(); read && !read.done; read = await reader?.read()) {
+            reply({ id, type: 'chunk', base64: Buffer.from(read.value).toString('base64') });
+          }
+          reply({ id, type: 'end' });
+        } catch (error) {
+          if (!controller.signal.aborted) reply({ id, type: 'error', message: error instanceof Error ? error.message : String(error) });
+        }
+      })();
+    }
+  }, config);
+  return {
+    ...shell,
+    stop() {
+      stopped = true;
+      for (const controller of requests.values()) controller.abort();
+    },
+  };
+}
 
 describe('iPad App：签名快到期时副屏报提醒', () => {
   const HOUR = 60 * 60 * 1000;
