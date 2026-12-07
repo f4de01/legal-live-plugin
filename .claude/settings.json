@@ -1,5 +1,8 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(gh workflow run ios.yml:*)"
+    ],
     "deny": [
       "Read(./config.local.json)",
       "Read(./config.local.json.bak)"
