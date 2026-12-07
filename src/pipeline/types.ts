@@ -60,8 +60,9 @@ export type Indicator = { level: 'ok' } | { level: 'warning' | 'error'; reason: 
 /**
  * 副屏顶部三个状态指示对应的环节：采集（两路声音）、识别（语音转文字）、检索（转写之后的一切外部依赖：大模型后端、法律检索、政府网站搜索）。
  * 核心管线只报检索；采集和识别由各自的模块报。
+ * iPad 上还有第四个「安装」（App 的签名快到期，src/ipad/install.ts），只报提醒，正常时副屏上不显示。
  */
-export type Stage = 'capture' | 'recognition' | 'search';
+export type Stage = 'capture' | 'recognition' | 'search' | 'install';
 
 /** 一次连麦的文字记录：这一位在副屏上出现过的内容和律师的动作，按先后排。只有文字，没有音频。 */
 export interface CallRecord {

@@ -1,0 +1,94 @@
+# iOS 安装包：在 macOS 构建机上编出不签名的 .ipa（ADR-0004），在 Windows 上用 AltStore 以免费 Apple ID 签名安装。
+# 手动触发：GitHub 仓库的 Actions → 「iOS 安装包」→ Run workflow；或 gh workflow run ios.yml [-f release=true]。
+# 每次的安装包都在这次运行的构建产物里；勾选「发布到 Release」时，再覆盖 Release 上固定的 ios-latest。
+# 只出安装包，不拦合并：合并门槛仍是 npm run check 和 npm run tests:on-base。
+name: iOS 安装包
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 发布到 Release（覆盖 ios-latest）
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      # 构建号：这个流水线第几次运行，每次自动加一
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 打核心包
+        run: |
+          npm ci
+          npm run build:ipad
+
+      - name: 生成 Xcode 工程
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: 编译（不签名）
+        working-directory: ios
+        run: |
+          xcodebuild -project LegalLive.xcodeproj -scheme LegalLive -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD_NUMBER" -quiet build
+
+      - name: 打成 .ipa
+        run: |
+          APP=ios/build/Build/Products/Release-iphoneos/LegalLive.app
+          # 不用证书的临时签名，只为把 App Group 这类权限写进可执行文件：AltStore 签名时照这些权限去申请
+          codesign --force --sign - --entitlements ios/Broadcast/Broadcast.entitlements "$APP/PlugIns/Broadcast.appex"
+          codesign --force --sign - --entitlements ios/App/App.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry "LegalLive-$BUILD_NUMBER.ipa" Payload)
+          ls -l out
+
+      - name: 检查安装包里没有密钥
+        run: |
+          # Release 上的安装包谁都能下载（ADR-0004）。本机配置文件不进仓库，这里再拦一道：不许有配置文件，不许有像密钥的串
+          if find out/Payload -iname 'config.local.json*' | grep .; then
+            echo "::error::安装包里有本机配置文件"; exit 1
+          fi
+          if grep -rlaE 'sk-[A-Za-z0-9]{20,}' out/Payload; then
+            echo "::error::安装包里有像 DeepSeek 密钥的串"; exit 1
+          fi
+          echo "没有发现密钥"
+
+      - name: 放进构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: LegalLive-${{ github.run_number }}
+          path: out/LegalLive-${{ github.run_number }}.ipa
+          if-no-files-found: error
+
+      - name: 发布到 Release（覆盖 ios-latest）
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "out/LegalLive-$BUILD_NUMBER.ipa" out/LegalLive.ipa
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest out/LegalLive.ipa --target "$GITHUB_SHA" --prerelease \
+            --title "iOS 安装包（构建 $BUILD_NUMBER）" \
+            --notes "不签名的安装包，用 AltStore 以免费 Apple ID 签名安装，做法见 docs/iOS开发.md。提交 $GITHUB_SHA。"

@@ -161,15 +161,22 @@ function renderTranscript(event) {
 }
 
 /** @type {Record<EventOf<'status'>['stage'], HTMLElement>} */
-const indicators = { capture: byId('status-capture'), recognition: byId('status-recognition'), search: byId('status-search') };
+const indicators = {
+  capture: byId('status-capture'),
+  recognition: byId('status-recognition'),
+  search: byId('status-search'),
+  install: byId('status-install'),
+};
 
 /**
  * 状态指示按级别（正常、提醒、出错）变样式、写原因；副屏上别的内容一概不动。
+ * 「安装」标签只在报提醒时出现，正常时收起。
  * @param {EventOf<'status'>} event
  */
 function renderStatus(event) {
   const indicator = indicators[event.stage];
   indicator.className = `indicator ${event.level}`;
+  if (event.stage === 'install') indicator.hidden = event.level === 'ok';
   const state = indicator.querySelector('.state');
   if (state) state.textContent = event.level === 'ok' ? '正常' : event.reason;
 }

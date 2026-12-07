@@ -1,0 +1,83 @@
+# iOS 工程的描述文件（XcodeGen）。Xcode 工程不进仓库，由流水线（.github/workflows/ios.yml）在 macOS 构建机上生成：
+#   xcodegen generate     在 ios/ 下生成 LegalLive.xcodeproj 以及两个 Info.plist、两个 entitlements
+# 网页部分是 npm run build:ipad 打出的核心包（dist/ipad），回放用的剧本取自 scenarios/，都原样放进安装包。
+# 签名不在这里做：免费 Apple ID 由 AltStore 签（ADR-0004），编出来的包不签名。
+name: LegalLive
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    # 构建号由流水线按运行次数传进来，这里只是本地生成时的默认值
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  LegalLive:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+      - path: ../dist/ipad
+        type: folder
+        buildPhase: resources
+      - path: ../scenarios
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: Broadcast
+    scheme: {}
+    entitlements:
+      path: App/App.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.legallive.ipad
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 法律直播
+        UILaunchScreen: {}
+        # 分屏时也能看副屏：四个方向都支持，不要求全屏
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        # 签名里读不到 App Group 时，日志退回用这个名字找共用目录（Shared/AppLog.swift）
+        LegalLiveAppGroup: group.app.legallive.ipad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.legallive.ipad
+        TARGETED_DEVICE_FAMILY: "1,2"
+  Broadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Broadcast
+      - path: Shared
+    entitlements:
+      path: Broadcast/Broadcast.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.app.legallive.ipad
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleDisplayName: 法律直播采集
+        LegalLiveAppGroup: group.app.legallive.ipad
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.legallive.ipad.Broadcast
+        TARGETED_DEVICE_FAMILY: "1,2"
