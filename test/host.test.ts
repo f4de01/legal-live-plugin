@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Config } from '../src/config.ts';
+import type { CoreConfig } from '../src/core-config.ts';
 import type { Host } from '../src/host.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
 import { parseJsonObject } from '../src/json.ts';
@@ -29,7 +29,8 @@ const fixture = (name: string) => parseJsonObject(readFileSync(new URL(`../tools
 const LAW_FIXTURE = fixture('farui-law-search.json');
 const SEARCH_FIXTURE = fixture('deepseek-search.json');
 
-const CONFIG: Config = {
+/** 宿主给的配置只有核心用得到的四项，没有电脑专用的 records、capture 等。 */
+const CONFIG: CoreConfig = {
   llm: { backend: 'deepseek', model: 'deepseek-flash' },
   lawSearch: { backend: 'farui' },
   govSearch: { backend: 'deepseek', domains: ['gov.cn'] },
@@ -37,8 +38,6 @@ const CONFIG: Config = {
     deepseek: { apiKey: 'fake-deepseek', baseUrl: 'https://deepseek.fake' },
     farui: { apiKey: 'fake-farui', endpoint: 'https://farui.fake' },
   },
-  records: { dir: '不该被核心用到' },
-  capture: { processName: '直播伴侣.exe' },
 };
 
 const SUMMARY = JSON.stringify({
@@ -74,14 +73,15 @@ interface FakeHost extends Host {
   urls: string[];
 }
 
-/** 假宿主。conclusionStream 给了就用它回结论请求（流式测试用），否则一次给完。 */
-function fakeHost(conclusionStream?: () => ReadableStream<Uint8Array>): FakeHost {
+/** 假宿主。conclusionStream 给了就用它回结论请求（流式测试用），否则一次给完；config 是宿主给核心的配置，未经校验。 */
+function fakeHost(conclusionStream?: () => ReadableStream<Uint8Array>, config: unknown = CONFIG): FakeHost {
   const records: FakeHost['records'] = [];
   const urls: string[] = [];
   return {
     records,
     urls,
-    readConfig: () => Promise.resolve(CONFIG),
+    configSource: '设置',
+    readConfig: () => Promise.resolve(config),
     writeRecord(folder, file, text) {
       records.push({ folder, file, text });
       return Promise.resolve(`${folder}/${file}`);
@@ -156,6 +156,40 @@ describe('宿主接口：iPad 核心包配假宿主', () => {
     await live.end();
     const done = events.findLast((e) => e.type === 'conclusion' && e.done);
     expect(done?.type === 'conclusion' && done.text).toBe(head + tail);
+  });
+});
+
+describe('宿主给的配置：核心先校验再起来', () => {
+  const start = (config: unknown) => core.startCore(fakeHost(undefined, config), { emit: () => {}, log: () => {} });
+  /** 拒绝的报错以宿主的说法开头、指名字段，不提电脑上的配置文件。 */
+  const rejects = async (config: unknown, field: RegExp) => {
+    const error: unknown = await start(config).then(() => undefined, (e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    const message = error instanceof Error ? error.message : '';
+    expect(message).toMatch(/^设置：/);
+    expect(message).toMatch(field);
+    expect(message).not.toContain('配置文件');
+  };
+
+  it('缺 llm 时拒绝，指名 llm', async () => {
+    await rejects({ ...CONFIG, llm: undefined }, /\bllm\b/);
+  });
+
+  it('llm.backend 不认识时拒绝，指名 llm.backend', async () => {
+    await rejects({ ...CONFIG, llm: { backend: 'gpt', model: 'x' } }, /llm\.backend/);
+  });
+
+  it('govSearch.domains 为空时拒绝，指名 govSearch.domains', async () => {
+    await rejects({ ...CONFIG, govSearch: { backend: 'deepseek', domains: [] } }, /govSearch\.domains/);
+  });
+
+  it('backends.deepseek.apiKey 是空串时拒绝，指名 backends.deepseek.apiKey', async () => {
+    await rejects({ ...CONFIG, backends: { ...CONFIG.backends, deepseek: { apiKey: '', baseUrl: 'https://deepseek.fake' } } }, /backends\.deepseek\.apiKey/);
+  });
+
+  it('带着电脑专用的多余字段照常起来，核心拿到的配置只留它用得到的四项', async () => {
+    const live = await start({ ...CONFIG, records: { dir: 'records' }, capture: { processName: '直播伴侣.exe' } });
+    expect(live.config).toEqual(CONFIG);
   });
 });
 

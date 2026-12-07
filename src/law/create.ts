@@ -1,10 +1,10 @@
-import type { Config } from '../config.ts';
+import type { CoreConfig } from '../core-config.ts';
 import type { Fetch } from '../host.ts';
 import { createFaRuiLawSearch } from './farui.ts';
 import type { LawSearch } from './search.ts';
 
 /** 按配置文件选出法律检索源，请求经宿主的 fetch 发出。以后接入元典，在这里加一个分支。 */
-export function createLawSearch(config: Config, fetch: Fetch): LawSearch {
+export function createLawSearch(config: CoreConfig, fetch: Fetch): LawSearch {
   const { backend } = config.lawSearch;
   switch (backend) {
     case 'farui': {

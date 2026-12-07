@@ -3,7 +3,7 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { configPath, loadConfig, type Config } from '../config.ts';
+import { configPath, configSource, loadConfig, type Config } from '../config.ts';
 import type { Host } from '../host.ts';
 
 export interface NodeHost extends Host {
@@ -23,6 +23,8 @@ export function createNodeHost(path = configPath()): NodeHost {
       await writeFile(where, text);
       return where;
     },
+    // 读配置时已按同一套规矩校验过，核心再校验一遍不会出错
     readConfig: () => Promise.resolve(config),
+    configSource: configSource(path),
   };
 }

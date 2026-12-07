@@ -14,7 +14,6 @@
  *   { id, type: 'done', value }             写文字记录办完，value 是写到了哪
  *   { id, type: 'error', message }          出错；回应头之前到就是请求失败，之后到就是返回体断了
  */
-import type { Config } from '../config.ts';
 import type { Host } from '../host.ts';
 import { isRecord } from '../json.ts';
 
@@ -40,8 +39,11 @@ interface Pending {
   error(message: string): void;
 }
 
-/** config 是这一版给核心的配置：钥匙串和设置页之前（#81），由网页这边给定。 */
-export function createBridge(post: (message: ShellMessage) => void, config: Config): Bridge {
+/**
+ * config 是这一版给核心的配置：钥匙串和设置页之前（#81），由网页这边给定。形状见 src/core-config.ts 的 CoreConfig，
+ * 核心起来前会校验，写错时报错以「设置：」开头。
+ */
+export function createBridge(post: (message: ShellMessage) => void, config: unknown): Bridge {
   const pending = new Map<number, Pending>();
   let nextId = 0;
 
@@ -108,6 +110,7 @@ export function createBridge(post: (message: ShellMessage) => void, config: Conf
     host: {
       fetch: fetchViaShell,
       readConfig: () => Promise.resolve(config),
+      configSource: '设置',
       writeRecord(folder, file, text) {
         const id = (nextId += 1);
         return new Promise<string>((resolve, reject) => {

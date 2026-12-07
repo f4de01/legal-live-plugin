@@ -1,4 +1,4 @@
-import type { Config } from '../config.ts';
+import type { CoreConfig } from '../core-config.ts';
 
 /**
  * 这一版 iPad App 的配置：假后端（#80）。大模型后端、法规检索、政府网站搜索都指向一个不存在的地址（.invalid 保留域名，
@@ -7,7 +7,7 @@ import type { Config } from '../config.ts';
  */
 export const FAKE_BACKEND = 'https://fake-backend.invalid';
 
-export const FAKE_BACKEND_CONFIG: Config = {
+export const FAKE_BACKEND_CONFIG: CoreConfig = {
   llm: { backend: 'deepseek', model: 'deepseek-chat' },
   lawSearch: { backend: 'farui' },
   govSearch: { backend: 'deepseek', domains: ['gov.cn'] },
@@ -16,7 +16,4 @@ export const FAKE_BACKEND_CONFIG: Config = {
     deepseek: { apiKey: 'fake-backend-no-key', baseUrl: FAKE_BACKEND },
     farui: { apiKey: 'fake-backend-no-key', endpoint: FAKE_BACKEND },
   },
-  // 下面两项电脑上才用（#93）；iPad 上文字记录写到哪由外壳定
-  records: { dir: '' },
-  capture: { processName: '' },
 };
