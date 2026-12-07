@@ -2,10 +2,10 @@
  * 宿主接口（#78）：给 iPad 打的核心包配一个假宿主跑剧本。核心只经宿主发网络请求、写文字记录、读配置，
  * 假宿主的网络请求原样回放法睿和 DeepSeek 搜索的真实录制，大模型的回答按请求要不要 JSON 分辨。
  */
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../src/config.ts';
 import type { Host } from '../src/host.ts';
@@ -193,6 +193,15 @@ describe('iPad 核心包里的副屏网页', () => {
 });
 
 describe('iPad 核心包', () => {
+  it('剧本合成一个 scenarios.json 带进包里，包里的文件名只用 ASCII（AltStore 解包时中文文件名写不进去）', () => {
+    const scenarios = readdirSync(fileURLToPath(new URL('../scenarios/', import.meta.url))).filter((name) => name.endsWith('.txt'));
+    const bundled: unknown = JSON.parse(readFileSync(join(bundleDir, 'scenarios.json'), 'utf8'));
+    expect(bundled).toContainEqual({ name: '劳动-口头辞退', text: SCRIPT });
+    expect(Array.isArray(bundled) && bundled.length).toBe(scenarios.length);
+    const files = readdirSync(bundleDir, { recursive: true, encoding: 'utf8' });
+    expect(files.filter((file) => /[^\x20-\x7e]/.test(file))).toEqual([]);
+  });
+
   it('包里没有 Node 独有的引用，核心管线和三个外部依赖都打进去了', async () => {
     // 按浏览器打包时引了 node: 模块就打不出来（beforeAll 已经打成了）；全局的 Node 对象打包不拦，看产物
     const { inputs } = await buildIpadCore(bundleDir);
