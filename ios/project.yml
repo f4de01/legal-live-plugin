@@ -1,6 +1,6 @@
 # iOS 工程的描述文件（XcodeGen）。Xcode 工程不进仓库，由流水线（.github/workflows/ios.yml）在 macOS 构建机上生成：
 #   xcodegen generate     在 ios/ 下生成 LegalLive.xcodeproj 以及两个 Info.plist、两个 entitlements
-# 网页部分是 npm run build:ipad 打出的核心包（dist/ipad），回放用的剧本取自 scenarios/，都原样放进安装包。
+# 网页部分是 npm run build:ipad 打出的核心包（dist/ipad，连同合成一个文件的回放剧本），原样放进安装包。
 # 签名不在这里做：免费 Apple ID 由 AltStore 签（ADR-0004），编出来的包不签名。
 name: LegalLive
 options:
@@ -22,10 +22,8 @@ targets:
     sources:
       - path: App
       - path: Shared
+      # 回放用的剧本由 build:ipad 合进 dist/ipad/scenarios.json；不放 scenarios/ 原文件，包里的文件名只能用 ASCII
       - path: ../dist/ipad
-        type: folder
-        buildPhase: resources
-      - path: ../scenarios
         type: folder
         buildPhase: resources
     dependencies:

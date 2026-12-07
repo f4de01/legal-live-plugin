@@ -37,20 +37,23 @@ struct HomeView: View {
     }
 }
 
-/// 安装包里的一段文字剧本（scenarios/ 原样放进来的）。
-struct Script: Identifiable {
+/// 安装包里的一段文字剧本：npm run build:ipad 把 scenarios/ 合进核心包的 scenarios.json（包里的文件名只能用 ASCII）。
+struct Script: Identifiable, Decodable {
     let name: String
-    let url: URL
+    let text: String
     var id: String { name }
 
     static func bundled() -> [Script] {
-        guard let folder = Bundle.main.url(forResource: "scenarios", withExtension: nil),
-              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        else { return [] }
-        return files
-            .filter { $0.pathExtension == "txt" }
-            .map { Script(name: $0.deletingPathExtension().lastPathComponent, url: $0) }
-            .sorted { $0.name < $1.name }
+        guard let url = Bundle.main.url(forResource: "scenarios", withExtension: "json", subdirectory: "ipad") else {
+            AppLog.error("安装包里没有 ipad/scenarios.json")
+            return []
+        }
+        do {
+            return try JSONDecoder().decode([Script].self, from: Data(contentsOf: url))
+        } catch {
+            AppLog.error("剧本读不了：\(error.localizedDescription)")
+            return []
+        }
     }
 }
 

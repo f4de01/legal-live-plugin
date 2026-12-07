@@ -53,9 +53,7 @@ struct ScreenWebView: UIViewRepresentable {
 
     /// 启动参数（src/ipad/transport.ts 的 Launch）：要回放的剧本、签名到期时间。
     private func launchScript() -> String {
-        var launch: [String: Any] = ["speed": 1]
-        if let text = try? String(contentsOf: script.url, encoding: .utf8) { launch["script"] = text }
-        else { AppLog.error("剧本读不了：\(script.name)") }
+        var launch: [String: Any] = ["speed": 1, "script": script.text]
         if let expiresAt = Signing.current.expiresAt { launch["installExpiresAt"] = (expiresAt.timeIntervalSince1970 * 1000).rounded() }
         let json = (try? JSONSerialization.data(withJSONObject: launch)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         return "globalThis.legalLiveLaunch = \(json);"

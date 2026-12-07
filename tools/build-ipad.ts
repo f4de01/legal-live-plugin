@@ -7,7 +7,7 @@
  *
  * 按浏览器打包：核心里一旦引了 node:fs 这类 Node 独有的模块，这里就打不出来。
  */
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, type BuildOptions, type Plugin } from 'esbuild';
@@ -26,6 +26,18 @@ const coreFromBundle: Plugin = {
   },
 };
 
+/**
+ * iPad 上回放用的剧本：scenarios/ 里的每一段合进一个 scenarios.json（[{ name, text }]，name 是不带 .txt 的文件名）。
+ * 不原样放文件：剧本的文件名是中文，AltStore 解包写盘时报 NSCocoaErrorDomain 512（#80），包里的文件名只用 ASCII。
+ */
+function bundledScenarios(): { name: string; text: string }[] {
+  const dir = join(ROOT, 'scenarios');
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.txt'))
+    .sort()
+    .map((file) => ({ name: file.slice(0, -'.txt'.length), text: readFileSync(join(dir, file), 'utf8') }));
+}
+
 /** 打出来的包，返回打进 .js 的每个源文件（相对仓库根目录）。 */
 export async function buildIpadCore(outDir: string): Promise<{ inputs: string[] }> {
   const common: BuildOptions = { bundle: true, format: 'esm', platform: 'browser', target: TARGET, metafile: true, logLevel: 'silent', absWorkingDir: ROOT };
@@ -36,6 +48,7 @@ export async function buildIpadCore(outDir: string): Promise<{ inputs: string[] 
   ]);
   mkdirSync(screenDir, { recursive: true });
   for (const name of SCREEN_FILES) copyFileSync(join(ROOT, 'src/screen', name), join(screenDir, name));
+  writeFileSync(join(outDir, 'scenarios.json'), JSON.stringify(bundledScenarios()));
   return { inputs: [...new Set(results.flatMap((result) => Object.keys(result.metafile?.inputs ?? {})))] };
 }
 
