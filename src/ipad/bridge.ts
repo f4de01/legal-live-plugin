@@ -6,12 +6,14 @@
  *   { kind: 'fetch', id, url, method, headers, body }   代发一次请求；body 是文本或 null
  *   { kind: 'abort', id }                               核心不要这次请求了
  *   { kind: 'writeRecord', id, folder, file, text }     写一份文字记录
+ *   { kind: 'readConfig', id }                          要设置页里的配置（含钥匙串里的密钥）
  *   { kind: 'log', level, line }                        网页里的一行日志，记进 App 的日志
  * 外壳回给网页的（id 对上发出的那条，type 分辨）：
  *   { id, type: 'head', status, headers }   请求有了回应，返回体接着来
  *   { id, type: 'chunk', base64 }           返回体的一段，按到达的先后
  *   { id, type: 'end' }                     返回体完了
  *   { id, type: 'done', value }             写文字记录办完，value 是写到了哪
+ *   { id, type: 'config', value }           设置页里的配置，形状见 src/core-config.ts 的 CoreConfig，核心起来前校验
  *   { id, type: 'error', message }          出错；回应头之前到就是请求失败，之后到就是返回体断了
  */
 import type { Host } from '../host.ts';
@@ -21,6 +23,7 @@ export type ShellMessage =
   | { kind: 'fetch'; id: number; url: string; method: string; headers: Record<string, string>; body: string | null }
   | { kind: 'abort'; id: number }
   | { kind: 'writeRecord'; id: number; folder: string; file: string; text: string }
+  | { kind: 'readConfig'; id: number }
   | { kind: 'log'; level: 'info' | 'error'; line: string };
 
 export interface Bridge {
@@ -36,14 +39,15 @@ interface Pending {
   chunk?(bytes: Uint8Array): void;
   end?(): void;
   done?(value: string): void;
+  config?(value: unknown): void;
   error(message: string): void;
 }
 
 /**
- * config 是这一版给核心的配置：钥匙串和设置页之前（#81），由网页这边给定。形状见 src/core-config.ts 的 CoreConfig，
- * 核心起来前会校验，写错时报错以「设置：」开头。
+ * 配置默认问外壳要：设置页里填的，密钥存在钥匙串里（#81）。给了 config（假后端）就用它，不问外壳。
+ * 形状见 src/core-config.ts 的 CoreConfig，核心起来前会校验，写错时报错以「设置：」开头。
  */
-export function createBridge(post: (message: ShellMessage) => void, config: unknown): Bridge {
+export function createBridge(post: (message: ShellMessage) => void, config?: unknown): Bridge {
   const pending = new Map<number, Pending>();
   let nextId = 0;
 
@@ -109,7 +113,23 @@ export function createBridge(post: (message: ShellMessage) => void, config: unkn
   return {
     host: {
       fetch: fetchViaShell,
-      readConfig: () => Promise.resolve(config),
+      readConfig() {
+        if (config !== undefined) return Promise.resolve(config);
+        const id = (nextId += 1);
+        return new Promise<unknown>((resolve, reject) => {
+          pending.set(id, {
+            config(value) {
+              pending.delete(id);
+              resolve(value);
+            },
+            error(message) {
+              pending.delete(id);
+              reject(new Error(message));
+            },
+          });
+          post({ kind: 'readConfig', id });
+        });
+      },
       configSource: '设置',
       writeRecord(folder, file, text) {
         const id = (nextId += 1);
@@ -136,6 +156,7 @@ export function createBridge(post: (message: ShellMessage) => void, config: unkn
       else if (reply.type === 'chunk' && typeof reply.base64 === 'string') call.chunk?.(fromBase64(reply.base64));
       else if (reply.type === 'end') call.end?.();
       else if (reply.type === 'done' && typeof reply.value === 'string') call.done?.(reply.value);
+      else if (reply.type === 'config') call.config?.(reply.value);
       else if (reply.type === 'error') call.error(typeof reply.message === 'string' ? reply.message : '外壳报错，没写原因');
     },
     log: (level, line) => post({ kind: 'log', level, line }),

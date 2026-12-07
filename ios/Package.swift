@@ -11,6 +11,9 @@ let package = Package(
         // 扩展的中文显示名（zh-Hans.lproj）不归这里：不排除的话 SwiftPM 当它是本地化资源，要求写 defaultLocalization
         .target(name: "BroadcastCore", path: "Broadcast", exclude: ["zh-Hans.lproj"], sources: ["LevelMeter.swift"]),
         .testTarget(name: "BroadcastCoreTests", dependencies: ["BroadcastCore"], path: "Tests/BroadcastCoreTests"),
+        // 主 App 里的纯计算：设置页拼给核心的配置（#81）。中文显示名、图标不归这里
+        .target(name: "AppCore", path: "App", exclude: ["zh-Hans.lproj", "Assets.xcassets"], sources: ["CoreSettings.swift"]),
+        .testTarget(name: "AppCoreTests", dependencies: ["AppCore"], path: "Tests/AppCoreTests"),
     ],
     swiftLanguageVersions: [.v5]
 )

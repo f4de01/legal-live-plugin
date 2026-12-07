@@ -12,6 +12,7 @@
     "listen": "tsx src/cli/listen.ts",
     "live": "tsx src/cli/live.ts",
     "build:ipad": "tsx tools/build-ipad.ts",
+    "stand-in": "tsx tools/stand-in.ts",
     "capture:build": "capture\\windows\\build.cmd",
     "live:selftest": "tsx tools/live-selftest.ts",
     "self-check": "tsx tools/self-check.ts",

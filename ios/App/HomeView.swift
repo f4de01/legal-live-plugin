@@ -5,6 +5,7 @@ import SwiftUI
 struct HomeView: View {
     private let scripts = Script.bundled()
     @State private var starter = BroadcastStarter()
+    @State private var settings = SettingsStore.load()
 
     var body: some View {
         NavigationStack {
@@ -14,13 +15,17 @@ struct HomeView: View {
                     Text("版本 \(AppVersion.text)").foregroundStyle(.secondary)
                 }
                 Section {
+                    NavigationLink("设置") { SettingsView() }
+                    Text(settings.summary).foregroundStyle(.secondary)
+                }
+                Section {
                     ForEach(scripts) { script in
                         NavigationLink(script.name) { ScreenView(script: script) }
                     }
                 } header: {
                     Text("回放文字剧本")
                 } footer: {
-                    Text("这一版接的是假后端：转写照常上屏，检索指示报「大模型后端出错」。")
+                    Text("用哪个后端在「设置」里选。假后端：转写照常上屏，检索指示报「大模型后端出错」。文字记录在「文件」App →「我的 iPad」→「法律直播」→ records 里，一场一个文件夹。")
                 }
                 Section {
                     Button("开始采集", action: starter.start)
@@ -36,6 +41,8 @@ struct HomeView: View {
                 }
             }
             .navigationTitle("法律直播")
+            // 从设置页回来时重读，首页那一行跟着变
+            .onAppear { settings = SettingsStore.load() }
         }
     }
 }

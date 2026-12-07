@@ -1,17 +1,17 @@
 import Foundation
 import WebKit
 
-/// 最小的 Swift 宿主（#80）：网页经 WebKit 消息通道请外壳代办，消息的约定见 src/ipad/bridge.ts。
-/// - fetch：用 URLSession 代发（WebView 直连会被跨域限制挡住），收齐了一次送回；边收边转留给 #81。
-/// - writeRecord：写进 App 的「文稿」目录下的 records/<场次>/<连麦者>。
+/// Swift 宿主（#80、#81）：网页经 WebKit 消息通道请外壳代办，消息的约定见 src/ipad/bridge.ts。
+/// - fetch：用 URLSession 代发（WebView 直连会被跨域限制挡住），返回体边收边转（StreamingFetcher）。
+/// - writeRecord：写进 App 的「文稿」目录下的 records/<场次>/<连麦者>，「文件」App 里看得到。
+/// - readConfig：设置页里的配置，密钥从钥匙串读（SettingsView.swift）。选了假后端时网页不来要。
 /// - log：网页里的日志记进 App 的日志。
-/// 读配置不经这里：这一版用网页里写定的假后端（src/ipad/fake-backend.ts），钥匙串见 #81。
 @MainActor
 final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     nonisolated static let channel = "legalLive"
 
     weak var webView: WKWebView?
-    private var requests: [Int: Task<Void, Never>] = [:]
+    private lazy var fetcher = StreamingFetcher { [weak self] value in self?.reply(value) }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
@@ -21,23 +21,24 @@ final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
             let line = "网页：\(body["line"] as? String ?? "")"
             if body["level"] as? String == "error" { AppLog.error(line) } else { AppLog.info(line) }
         case "fetch":
-            requests[id] = Task { await self.fetch(id, body) }
+            fetch(id, body)
         case "abort":
-            requests.removeValue(forKey: id)?.cancel()
+            fetcher.cancel(id)
         case "writeRecord":
             writeRecord(id, body)
+        case "readConfig":
+            // 回话里带着密钥，只送进网页，不记日志
+            reply(["id": id, "type": "config", "value": SettingsStore.load().settings.coreConfig()])
         default:
             AppLog.error("网页发来不认识的消息：\(kind)")
         }
     }
 
     func cancelAll() {
-        requests.values.forEach { $0.cancel() }
-        requests.removeAll()
+        fetcher.stop()
     }
 
-    private func fetch(_ id: Int, _ body: [String: Any]) async {
-        defer { requests.removeValue(forKey: id) }
+    private func fetch(_ id: Int, _ body: [String: Any]) {
         guard let text = body["url"] as? String, let url = URL(string: text) else {
             reply(["id": id, "type": "error", "message": "请求地址不对"])
             return
@@ -46,21 +47,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
         request.httpMethod = body["method"] as? String ?? "GET"
         for (name, value) in body["headers"] as? [String: String] ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
         if let text = body["body"] as? String { request.httpBody = Data(text.utf8) }
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if Task.isCancelled { return }
-            let http = response as? HTTPURLResponse
-            var headers: [String: String] = [:]
-            for (name, value) in http?.allHeaderFields ?? [:] { headers[String(describing: name).lowercased()] = String(describing: value) }
-            reply(["id": id, "type": "head", "status": http?.statusCode ?? 200, "headers": headers])
-            if !data.isEmpty { reply(["id": id, "type": "chunk", "base64": data.base64EncodedString()]) }
-            reply(["id": id, "type": "end"])
-        } catch {
-            if Task.isCancelled { return }
-            // 只记地址的主机名，不记请求内容和请求头（里面有密钥）
-            AppLog.error("代发请求没成：\(url.host ?? "?")：\(error.localizedDescription)")
-            reply(["id": id, "type": "error", "message": error.localizedDescription])
-        }
+        fetcher.start(id, request)
     }
 
     private func writeRecord(_ id: Int, _ body: [String: Any]) {
