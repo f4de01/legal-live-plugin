@@ -45,6 +45,38 @@ jobs:
           npm ci
           npm run build:ipad
 
+      # 识别资源（#85）：模型跟电脑版同一套，随安装包带（docs/语音识别.md「iPad」）。模型几百 MB，按下载脚本缓存
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: asr-models-${{ hashFiles('tools/asr-models.ts') }}
+
+      - name: 打识别资源
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          npm run asr:models
+          # 合成语音的两路录音只能在 Windows 上合成（npm run asr:tts），放在本仓库的 Release「ipad-asr-audio」上，不进仓库。
+          # 还没传上去时照样出安装包，首页「录音识别」写明没带录音
+          if gh release download ipad-asr-audio --dir dist/asr-audio/laodong-koutou-citui; then
+            npm run build:ipad-asr -- --audio dist/asr-audio/laodong-koutou-citui
+          else
+            echo "::warning::本仓库的 Release 上没有 ipad-asr-audio，这一版不带录音（做法见 docs/语音识别.md「iPad」）"
+            npm run build:ipad-asr
+          fi
+          du -sh dist/ipad-asr
+
+      - name: 下载 iOS 版 sherpa-onnx
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 跟电脑版的 sherpa-onnx-node 同一个版本；onnxruntime 静态链在这个动态库里，只嵌一个框架
+          version=$(node -p "require('./node_modules/sherpa-onnx-node/package.json').version")
+          gh release download xcframework -R k2-fsa/sherpa-onnx \
+            --pattern "sherpa-onnx-v${version}-ios-shared-onnxruntime-static.xcframework.zip" --dir ios/Frameworks
+          (cd ios/Frameworks && unzip -q ./*.zip && rm ./*.zip && ls)
+          test -d ios/Frameworks/SherpaOnnxC.xcframework
+
       - name: 生成 Xcode 工程
         working-directory: ios
         run: |
@@ -62,6 +94,7 @@ jobs:
         run: |
           APP=ios/build/Build/Products/Release-iphoneos/LegalLive.app
           # 不用证书的临时签名，只为把 App Group 这类权限写进可执行文件：AltStore 签名时照这些权限去申请
+          codesign --force --sign - "$APP/Frameworks/SherpaOnnxC.framework"
           codesign --force --sign - --entitlements ios/Broadcast/Broadcast.entitlements "$APP/PlugIns/Broadcast.appex"
           codesign --force --sign - --entitlements ios/App/App.entitlements "$APP"
           codesign -d --entitlements - "$APP"
@@ -85,6 +118,9 @@ jobs:
               echo "::error::${bundle} 的构建号是 ${build}，不是这次的 ${BUILD_NUMBER}"; exit 1
             fi
           done
+          # 识别资源和 sherpa-onnx 要在包里（#85）：少了它们 App 照样装得上，到 iPad 上才发现识别不了
+          test -f out/Payload/LegalLive.app/ipad-asr/asr.json || { echo "::error::安装包里没有识别资源 ipad-asr/"; exit 1; }
+          test -d out/Payload/LegalLive.app/Frameworks/SherpaOnnxC.framework || { echo "::error::安装包里没有 SherpaOnnxC.framework"; exit 1; }
           # 包里的文件名只能用 ASCII：剧本原样放进来时，中文文件名让 AltStore 解包写盘报 NSCocoaErrorDomain 512（#80）
           if (cd out && find Payload | LC_ALL=C grep '[^ -~]'); then
             echo "::error::安装包里有非 ASCII 的文件名"; exit 1

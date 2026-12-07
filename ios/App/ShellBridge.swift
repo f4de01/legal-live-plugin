@@ -6,12 +6,28 @@ import WebKit
 /// - writeRecord：写进 App 的「文稿」目录下的 records/<场次>/<连麦者>，「文件」App 里看得到。
 /// - readConfig：设置页里的配置，密钥从钥匙串读（SettingsView.swift）。选了假后端时网页不来要。
 /// - log：网页里的日志记进 App 的日志。
+/// - ready：核心起来了；录音识别（ListenSession）这之后经 ingest、recognition 喂转写片段、报识别指示。
 @MainActor
 final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     nonisolated static let channel = "legalLive"
 
     weak var webView: WKWebView?
+    /// 网页里的核心起来了（{ kind: 'ready' }）：录音识别（#85）等它再喂转写片段。
+    var onReady: (() -> Void)?
     private lazy var fetcher = StreamingFetcher { [weak self] value in self?.reply(value) }
+
+    /// 一个转写片段交给核心管线（字段见 src/pipeline/types.ts 的 TranscriptSegment）。
+    func ingest(_ segment: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: segment), let json = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript("globalThis.legalLive?.core.pipeline.ingest(\(json)); true")
+    }
+
+    /// 识别指示：nil 是正常，否则是出错原因（src/ipad/transport.ts 的 legalLive.recognition）。
+    func recognition(_ problem: String?) {
+        let json = problem.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        webView?.evaluateJavaScript("globalThis.legalLive?.recognition(\(json)); true")
+    }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let kind = body["kind"] as? String else { return }
@@ -29,6 +45,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
         case "readConfig":
             // 回话里带着密钥，只送进网页，不记日志
             reply(["id": id, "type": "config", "value": SettingsStore.load().settings.coreConfig()])
+        case "ready":
+            onReady?()
         default:
             AppLog.error("网页发来不认识的消息：\(kind)")
         }

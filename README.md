@@ -27,6 +27,8 @@ copy config.example.json config.local.json
 | `npm run capture:build` | 用 Windows 自带的 C# 编译器编出采集小工具 `capture/windows/bin/live-capture.exe`（不进仓库），不用装 SDK、不用 Docker |
 | `npm run asr:models` | 下载语音识别的两个模型到 `models/`（不进仓库），已有的跳过 |
 | `npm run asr:score -- <剧本> <识别结果>` | 对照剧本给识别结果打分：分说话人的错字率，热词表里法律术语认对几次 |
+| `npm run asr:tts -- <剧本> <目录>` | 只在 Windows 上：用自带的中文语音把剧本合成两路录音（`caller.wav`、`lawyer.wav`），给 iPad 的录音识别带上，见 `docs/语音识别.md`「iPad」 |
+| `npm run build:ipad-asr [-- --audio <目录>]` | 打给 iPad 用的识别资源：两个模型、按词表分好的热词、断句规矩、两路录音，写进 `dist/ipad-asr/`（不进仓库） |
 | `npm run build:ipad` | 打给 iPad 用的核心包：核心按浏览器打成 `dist/ipad/core.js`，副屏网页放进 `dist/ipad/screen/`（不进仓库） |
 | `npm run check` | 类型检查、lint、测试、冒烟检查、C# 工具编译检查（只在 Windows 上），最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
 | `npm test` | 核心管线的测试，用替身后端和替身检索，不联网 |

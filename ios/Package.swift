@@ -14,6 +14,9 @@ let package = Package(
         // 主 App 里的纯计算：设置页拼给核心的配置（#81）。中文显示名、图标不归这里
         .target(name: "AppCore", path: "App", exclude: ["zh-Hans.lproj", "Assets.xcassets"], sources: ["CoreSettings.swift"]),
         .testTarget(name: "AppCoreTests", dependencies: ["AppCore"], path: "Tests/AppCoreTests"),
+        // 录音识别里不碰 sherpa-onnx、UIKit 的部分（#85）：读 WAV、一句一句定稿、报告
+        .target(name: "ListenCore", path: "Listen"),
+        .testTarget(name: "ListenCoreTests", dependencies: ["ListenCore"], path: "Tests/ListenCoreTests"),
     ],
     swiftLanguageVersions: [.v5]
 )

@@ -8,6 +8,7 @@
  *   { kind: 'writeRecord', id, folder, file, text }     写一份文字记录
  *   { kind: 'readConfig', id }                          要设置页里的配置（含钥匙串里的密钥）
  *   { kind: 'log', level, line }                        网页里的一行日志，记进 App 的日志
+ *   { kind: 'ready' }                                   核心起来了，globalThis.legalLive 已放上：外壳可以喂转写片段、报识别指示
  * 外壳回给网页的（id 对上发出的那条，type 分辨）：
  *   { id, type: 'head', status, headers }   请求有了回应，返回体接着来
  *   { id, type: 'chunk', base64 }           返回体的一段，按到达的先后
@@ -24,10 +25,13 @@ export type ShellMessage =
   | { kind: 'abort'; id: number }
   | { kind: 'writeRecord'; id: number; folder: string; file: string; text: string }
   | { kind: 'readConfig'; id: number }
-  | { kind: 'log'; level: 'info' | 'error'; line: string };
+  | { kind: 'log'; level: 'info' | 'error'; line: string }
+  | { kind: 'ready' };
 
 export interface Bridge {
   host: Host;
+  /** 核心起来了，告诉外壳。 */
+  ready(): void;
   /** 外壳的一条回话。认不出的丢掉。 */
   receive(reply: unknown): void;
   /** 网页里的一行日志交给外壳。 */
@@ -160,6 +164,7 @@ export function createBridge(post: (message: ShellMessage) => void, config?: unk
       else if (reply.type === 'error') call.error(typeof reply.message === 'string' ? reply.message : '外壳报错，没写原因');
     },
     log: (level, line) => post({ kind: 'log', level, line }),
+    ready: () => post({ kind: 'ready' }),
   };
 }
 

@@ -1,7 +1,7 @@
 import ReplayKit
 import SwiftUI
 
-/// 首页：签名还剩几天、挑一段文字剧本回放、开始采集（检查点 2i 量电平）、看电平报告和日志。
+/// 首页：签名还剩几天、挑一段文字剧本回放、两路录音识别（检查点 3i）、开始采集（检查点 2i 量电平）、看电平报告和日志。
 struct HomeView: View {
     private let scripts = Script.bundled()
     @State private var starter = BroadcastStarter()
@@ -27,6 +27,7 @@ struct HomeView: View {
                 } footer: {
                     Text("用哪个后端在「设置」里选。假后端：转写照常上屏，检索指示报「大模型后端出错」。文字记录在「文件」App →「我的 iPad」→「法律直播」→ records 里，一场一个文件夹。")
                 }
+                ListenSection()
                 Section {
                     Button("开始采集", action: starter.start)
                         .background(BroadcastPicker(starter: starter).frame(width: 1, height: 1).opacity(0.01))

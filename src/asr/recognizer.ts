@@ -4,12 +4,14 @@
  *
  * 认出的字不确定，不进自动化测试（片段编号、临时片段和定稿的对应由 test/asr-recognizer.test.ts 用模型替身测）；质量用录音打分（npm run asr:score），接口实测见 docs/接口/sherpa-onnx.md。
  */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sherpa, { type OnlineRecognizerResult } from 'sherpa-onnx-node';
 import type { Speaker, TranscriptSegment } from '../pipeline/types.ts';
 import { parseHotwords, tokenizeHotword } from './hotwords.ts';
+import { readTokens, transducerFiles, type TransducerPaths } from './model-files.ts';
+import { ENDPOINT, LEAD_IN, TAIL } from './rules.ts';
 
 export interface RecognizerOptions {
   streamingModel: string;
@@ -42,15 +44,6 @@ export interface Recognizer {
   skippedHotwords: { streaming: string[]; offline: string[] };
 }
 
-/**
- * 一句话说完的判断（秒）：认出字之后静了多久算说完；什么也没认出时静多久清一次；一句最长多久强制断开。
- * 尾静音越短定稿越快，但一句话中间换气也会被断开；断开只影响定稿的粒度，核心管线按句处理不受影响。
- */
-const ENDPOINT = { afterSpeech: 0.8, silenceOnly: 2.4, maxUtterance: 20 };
-/** 切一句音频交给定稿模型时，前后各多留一点（秒）：流式结果的开始时间偏晚、最后一个字的时间戳落在字的中间。 */
-const LEAD_IN = 0.5;
-const TAIL = 0.4;
-
 export function createRecognizer(options: RecognizerOptions): Recognizer {
   const streaming = transducerFiles(options.streamingModel);
   const offline = transducerFiles(options.offlineModel);
@@ -58,7 +51,7 @@ export function createRecognizer(options: RecognizerOptions): Recognizer {
   const hotwordsDir = mkdtempSync(join(tmpdir(), 'legal-live-hotwords-'));
   const skippedHotwords: Recognizer['skippedHotwords'] = { streaming: [], offline: [] };
   const hotwordsFor = (name: keyof Recognizer['skippedHotwords'], tokensPath: string) => {
-    const tokens = new Set(readFileSync(tokensPath, 'utf8').split(/\r?\n/).map((line) => line.split(' ')[0] ?? ''));
+    const tokens = readTokens(readFileSync(tokensPath, 'utf8'));
     const lines = terms.flatMap((term) => {
       const tokenized = tokenizeHotword(term, tokens);
       if (tokenized === null) skippedHotwords[name].push(term);
@@ -231,24 +224,3 @@ function tidy(text: string): string {
   return text.trim().replace(/\s+/g, ' ').replace(/ (?![A-Za-z0-9])|(?<![A-Za-z0-9]) /g, '');
 }
 
-interface TransducerPaths {
-  encoder: string;
-  decoder: string;
-  joiner: string;
-  tokens: string;
-}
-
-/** 在模型目录里找 transducer 的三个文件和词表；有 int8 量化版的用量化版。 */
-function transducerFiles(dir: string): TransducerPaths {
-  if (!existsSync(dir)) throw new Error(`找不到语音识别模型 ${dir}，先跑 npm run asr:models 下载`);
-  const files = readdirSync(dir);
-  const pick = (part: string) => {
-    const candidates = files.filter((name) => name.startsWith(part) && name.endsWith('.onnx'));
-    const chosen = candidates.find((name) => name.includes('.int8.')) ?? candidates[0];
-    if (!chosen) throw new Error(`语音识别模型 ${dir} 里没有 ${part}*.onnx，配置的应当是 transducer 模型的目录`);
-    return join(dir, chosen);
-  };
-  const tokens = join(dir, 'tokens.txt');
-  if (!existsSync(tokens)) throw new Error(`语音识别模型 ${dir} 里没有 tokens.txt`);
-  return { encoder: pick('encoder'), decoder: pick('decoder'), joiner: pick('joiner'), tokens };
-}
