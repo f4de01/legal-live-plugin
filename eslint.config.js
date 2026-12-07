@@ -16,6 +16,11 @@ export default tseslint.config(
     rules: {
       // 外部数据（模型回答、接口返回、配置文件）先校验再用，不靠 as 断言成类型。见 CODING_STANDARDS.md
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
+      // 核心也在 iPadOS 16 的 WebView 里跑（ADR-0003），那里没有 AbortSignal.any（Safari 17.4 才有）
+      'no-restricted-properties': [
+        'error',
+        { object: 'AbortSignal', property: 'any', message: 'iPadOS 16 的 WebView 里没有 AbortSignal.any，用 src/abort.ts 的 anySignal。' },
+      ],
     },
   },
   {

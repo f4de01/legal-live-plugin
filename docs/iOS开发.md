@@ -15,6 +15,8 @@
 
 `npm run check` 不碰 `ios/`，在 Windows 上照样跑。Swift 那层没有自动测试，只在真机上验，靠日志排查。
 
+**核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有。
+
 ## 触发编译
 
 1. 改动合进 `main` 并推上去。手动触发时默认编 `main`。
@@ -44,7 +46,7 @@
 
 **App 和扩展的显示名（`Info.plist` 的 `CFBundleDisplayName`）只能用 ASCII**。AltStore 拿它去给苹果注册 App ID；带中文时安装失败，AltStore 的 Error Log 里写着 `AltStore.AppleDeveloperError 3009: The name " " contains invalid characters`（#80 第一次安装）。所以 `Info.plist` 里写英文名，中文名放进 `ios/App/zh-Hans.lproj/InfoPlist.strings`（扩展的放在 `ios/Broadcast/` 下同名文件），中文系统的桌面和屏幕广播选单上照样显示中文。流水线打包后会检查这一点。
 
-**包里的文件名也只用 ASCII**。剧本原样放进包里时，中文文件名让 AltStore 解包写盘失败，报 `NSCocoaErrorDomain 512: An unknown error occured while writing to disk`（#80 第二次安装，疑似是这个原因）。现在 `npm run build:ipad` 把剧本合成一个 `scenarios.json`；流水线打包后也会检查，包里有非 ASCII 的文件名就失败。
+**包里的文件名也只用 ASCII**。剧本原样放进包里时，中文文件名让 AltStore 解包写盘失败，报 `NSCocoaErrorDomain 512: An unknown error occured while writing to disk`（#80 第二次安装；去掉中文文件名后第三次就装上了）。现在 `npm run build:ipad` 把剧本合成一个 `scenarios.json`；流水线打包后也会检查，包里有非 ASCII 的文件名就失败。
 
 ## 7 天过期
 

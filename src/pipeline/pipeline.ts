@@ -1,3 +1,4 @@
+import { anySignal } from '../abort.ts';
 import type { GovPage, GovSearch } from '../gov/search.ts';
 import type { LawSearch, Statute } from '../law/search.ts';
 import type { LlmBackend } from '../llm/backend.ts';
@@ -277,7 +278,7 @@ function startCall(
     // 更新一轮的法规上屏了，旧一轮还在写的结论不再上屏，那次请求也不再要
     writing?.abort();
     writing = new AbortController();
-    await writeConclusion(round, statutes, AbortSignal.any([cancelled, writing.signal]));
+    await writeConclusion(round, statutes, anySignal([cancelled, writing.signal]));
   }
 
   /** 政府网站搜索和法规检索同时发起，互不等待；结果原样上屏，晚到的旧结果丢掉。 */

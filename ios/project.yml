@@ -42,6 +42,9 @@ targets:
         CFBundleDisplayName: LegalLive
         CFBundleName: LegalLive
         CFBundleDevelopmentRegion: zh-Hans
+        # 不写的话 XcodeGen 写死 1.0 和 1，流水线传的构建号进不来（#80 第一次装上时首页显示「1.0（构建 1）」）
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         # 分屏时也能看副屏：四个方向都支持，不要求全屏
         UISupportedInterfaceOrientations~ipad:
@@ -60,6 +63,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.legallive.ipad
         TARGETED_DEVICE_FAMILY: "1,2"
+        # 图标只给一张 1024×1024（App/Assets.xcassets），各种尺寸由 Xcode 生成
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   Broadcast:
     type: app-extension
     platform: iOS
@@ -78,6 +83,8 @@ targets:
         CFBundleDisplayName: LegalLive Capture
         CFBundleName: LegalLiveCapture
         CFBundleDevelopmentRegion: zh-Hans
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LegalLiveAppGroup: group.app.legallive.ipad
         NSExtension:
           NSExtensionPointIdentifier: com.apple.broadcast-services-upload
