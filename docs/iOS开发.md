@@ -55,13 +55,15 @@
 
 前提：设备已按下面「第一次装到一台设备」装好 AltStore，并信任过签名用 Apple ID。
 
-1. 在 iPad 上用 Safari 打开仓库的 Release 页，下载 `ios-latest` 里的 `LegalLive.ipa`，存进「文件」App。
+1. 下载 `ios-latest` 里的 `LegalLive.ipa`，存进 iPad 的「文件」App。识别模型随包带上以后（#85），安装包约 280 MB，在 iPad 上用 Safari 打开 Release 页常常下不动；可以在开发机上用 `gh release download ios-latest -p LegalLive.ipa` 下载，再传到 iPad。
 2. 开发机上以管理员身份打开 AltServer，设备和开发机连同一个 Wi-Fi。
 3. 在 iPad 上打开 AltStore → My Apps → 左上角「+」，选刚下载的 `LegalLive.ipa`。
 4. AltStore 问要不要保留 App 扩展时，选保留：采集工具就是这个扩展。每个扩展要多占一个 App ID，免费账号每 7 天最多注册 10 个。
 5. 装好后，My Apps 里能看到「法律直播」和它的到期天数。
 
-更新版本：下载新的 `.ipa`，照第 3 步再装一次，数据保留。
+更新版本：下载新的 `.ipa`，照第 3 步再装一次，数据保留，钥匙串里的密钥也还在。
+
+**AltStore 报 `AltServer.ServerError 2003: AltServer could not find this device`**：AltServer 在 Wi-Fi 上找不到这台设备（#82：当时 AltServer 已经开了大半天，服务都在运行）。用数据线把设备连到开发机，解锁后再点一次「+」就装上了。
 
 **App 和扩展的显示名（`Info.plist` 的 `CFBundleDisplayName`）只能用 ASCII**。AltStore 拿它去给苹果注册 App ID；带中文时安装失败，AltStore 的 Error Log 里写着 `AltStore.AppleDeveloperError 3009: The name " " contains invalid characters`（#80 第一次安装）。所以 `Info.plist` 里写英文名，中文名放进 `ios/App/zh-Hans.lproj/InfoPlist.strings`（扩展的放在 `ios/Broadcast/` 下同名文件），中文系统的桌面和屏幕广播选单上照样显示中文。流水线打包后会检查这一点。
 
