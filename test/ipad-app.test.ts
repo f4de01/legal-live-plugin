@@ -520,7 +520,7 @@ function sse(answer: string): string[] {
  * 核心里新用了一个较新的浏览器接口，先查它从 Safari 哪一版有；16.0 以后的加进这张表。
  */
 const ITERATOR_PROTOTYPE: object = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
-const NEWER_THAN_SAFARI_16: [owner: object, name: string, since: string][] = [
+const NEWER_THAN_SAFARI_16: [owner: object, name: PropertyKey, since: string][] = [
   [AbortSignal, 'any', '17.4'],
   [Promise, 'withResolvers', '17.4'],
   [Object, 'groupBy', '17.4'],
@@ -532,6 +532,8 @@ const NEWER_THAN_SAFARI_16: [owner: object, name: string, since: string][] = [
   [URL, 'canParse', '17'],
   [URL, 'parse', '18'],
   [Promise, 'try', '18.2'],
+  // for await (const bytes of response.body)：Safari 的 ReadableStream 不能这样遍历（#97，iPad 上报 undefined is not a function）
+  [ReadableStream.prototype, Symbol.asyncIterator, '27'],
   ...['union', 'intersection', 'difference', 'symmetricDifference', 'isSubsetOf', 'isSupersetOf', 'isDisjointFrom'].map(
     (name): [object, string, string] => [Set.prototype, name, '17'],
   ),
