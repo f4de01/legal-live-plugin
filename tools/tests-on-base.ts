@@ -22,6 +22,11 @@ const vitestEntry = join(nodeModules, 'vitest/vitest.mjs');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 
 const mergeBase = git('merge-base', base, 'HEAD');
+// 在 main 上（或刚合并完）跑，基准就是当前代码自己，「新加 0 条」看着像通过，其实什么也没比（#77 复盘）
+if (mergeBase === git('rev-parse', 'HEAD')) {
+  console.error(`当前代码就是基准 ${base}（${mergeBase.slice(0, 7)}），没有可比的。到工单分支上、合并进 ${base} 之前跑。`);
+  process.exit(1);
+}
 const dir = mkdtempSync(join(tmpdir(), 'tests-on-base-'));
 const worktree = join(dir, 'base');
 git('worktree', 'add', '--detach', worktree, mergeBase);
