@@ -46,7 +46,7 @@
    ```
 
    在 GitHub 仓库页也能触发：Actions → 「iOS 安装包」→ Run workflow，勾上「发布到 Release（覆盖 ios-latest）」。
-3. 跑完大约 3 分钟（排队等 macOS 构建机时更久）。每次的安装包都在这次运行页底部的 Artifacts 里（`LegalLive-<构建号>`，下载下来是一个 zip，里面是 `.ipa`）；勾了发布的，Release 上的 `ios-latest` 换成这一次的 `LegalLive.ipa`。
+3. 跑完大约 3 分钟（排队等 macOS 构建机时更久）。排队超过 15 分钟还没开始编（`gh run view <运行号>` 里 job 仍是 queued），`gh run cancel <运行号>` 后照原样重排一次，等新的运行号；重排后又排 15 分钟还没开始，去 githubstatus.com 看 Actions 是不是出了故障，再告诉人（#77 里一次排了 47 分钟，代理一直在 `gh run watch` 上等）。每次的安装包都在这次运行页底部的 Artifacts 里（`LegalLive-<构建号>`，下载下来是一个 zip，里面是 `.ipa`）；勾了发布的，Release 上的 `ios-latest` 换成这一次的 `LegalLive.ipa`。
 4. 构建号就是流水线的运行次数，每次自动加一。App 首页的「版本」一行会显示构建号，用它对上是哪一次编的。
 
 安装包谁都能下载，所以包里不能有密钥。流水线在打包后会检查一遍：包里有本机配置文件、或者有像密钥的串，就直接失败。
