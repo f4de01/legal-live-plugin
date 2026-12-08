@@ -61,7 +61,7 @@ struct ScreenWebView: UIViewRepresentable {
     static func dismantleUIView(_ uiView: WKWebView, coordinator: ShellBridge) {
         coordinator.endCore(keepGoing: false, why: "关掉副屏") {
             uiView.configuration.userContentController.removeScriptMessageHandler(forName: ShellBridge.channel)
-            coordinator.cancelAll()
+            coordinator.tearDown()
             AppLog.info("关掉副屏")
         }
     }

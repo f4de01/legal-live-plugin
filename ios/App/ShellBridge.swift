@@ -73,10 +73,11 @@ final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
         endCore(keepGoing: true, why: "进入后台", then: release)
     }
 
-    /// 一个转写片段交给核心管线（字段见 src/pipeline/types.ts 的 TranscriptSegment）。
+    /// 一个转写片段交给当时的核心（字段见 src/pipeline/types.ts 的 TranscriptSegment）。
+    /// 经 legalLive.ingest：退到后台收尾、新的一场还没起来时，片段等它起来，不丢（#94）。
     func ingest(_ segment: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: segment), let json = String(data: data, encoding: .utf8) else { return }
-        webView?.evaluateJavaScript("globalThis.legalLive?.core.pipeline.ingest(\(json)); true")
+        webView?.evaluateJavaScript("globalThis.legalLive?.ingest(\(json)); true")
     }
 
     /// 识别指示：nil 是正常，否则是出错原因（src/ipad/transport.ts 的 legalLive.recognition）。
@@ -112,7 +113,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     }
 
     /// 关副屏的最后一步：不再管进后台，掐断在途请求。收尾要在这之前做完（endCore）。
-    func cancelAll() {
+    func tearDown() {
         if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
         backgroundObserver = nil
         fetcher.stop()

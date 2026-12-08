@@ -190,7 +190,7 @@ describe('iPad App：关副屏、退到后台时外壳请核心收尾（#94）',
   async function replayHalfway() {
     let shell: { messages: Message[] } = { messages: [] };
     shell = fakeShell(slowRecords(() => shell));
-    // 第二句一小时以后才到：收尾时剧本只喂了一半
+    // 第二个转写片段一小时以后才到：收尾时剧本只喂了一半
     globalThis.legalLiveLaunch = { script: '00:00 连麦者：律师你好，我被公司口头辞退了，能要赔偿吗？\n59:00 连麦者：我在上海。\n', speed: 1 };
     const transport = await loadTransport();
     const events: ScreenEvent[] = [];
@@ -243,6 +243,19 @@ describe('iPad App：关副屏、退到后台时外壳请核心收尾（#94）',
     expect(records).toHaveLength(2);
     expect(records[1]?.text).toEqual(expect.stringContaining('工伤'));
     expect(records[1]?.text).not.toEqual(expect.stringContaining('口头辞退'));
+  });
+
+  it('退到后台收尾、新的一场还没起来时外壳喂进的转写片段不丢，进新的一场', async () => {
+    const { shell, events } = await replayHalfway();
+    askToEnd(5, true);
+    // 照 Swift 的做法经 legalLive 喂：这时旧的一场正在收尾，新的一场还没起来
+    globalThis.legalLive?.ingest({ id: 'x-1', speaker: '连麦者', atMs: 0, text: '我想问工伤怎么认定。', final: true });
+
+    await until(() => events.some((e) => e.type === 'transcript' && e.segment.text.includes('工伤')));
+    askToEnd(6, false);
+    await until(() => shell.messages.some((m) => m.kind === 'ended' && m.id === 6));
+    const records = shell.messages.filter((m) => m.kind === 'writeRecord');
+    expect(records.map((r) => String(r.text).includes('工伤'))).toEqual([false, true]);
   });
 });
 

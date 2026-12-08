@@ -16,7 +16,7 @@ struct TranscriptSegment: Equatable {
     /// 核心管线里叫 final：定稿片段为真，临时片段为假。
     let isFinal: Bool
 
-    /// 交给网页里的核心管线（legalLive.core.pipeline.ingest）的样子。
+    /// 交给网页里的核心（legalLive.ingest）的样子。
     var json: [String: Any] { ["id": id, "speaker": speaker.rawValue, "atMs": atMs, "text": text, "final": isFinal] }
 }
 
