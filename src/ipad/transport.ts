@@ -58,21 +58,60 @@ export const connect: typeof Desktop.connect = ({ onEvent }) => {
 
   const emit = (event: ScreenEvent) => onEvent(event);
   showInstall(launch.installExpiresAt, emit);
-  started = startCore(host, {
-    emit,
-    log,
-    logError,
-    onError: (error) => logError(`出错，副屏保持不动：${error instanceof Error ? error.message : String(error)}`),
+  const recognition = recognitionIndicator(emit);
+  /** 这张页面眼下的核心：退到后台收尾后换成新的一场。 */
+  let current: Core | undefined;
+  /** 起一个核心（新的一场）：起来后放上 globalThis.legalLive，告诉外壳 ready。 */
+  const boot = () => {
+    const core = startCore(host, {
+      emit,
+      log,
+      logError,
+      onError: (error) => logError(`出错，副屏保持不动：${error instanceof Error ? error.message : String(error)}`),
+    });
+    void core.then(
+      (ready) => {
+        current = ready;
+        globalThis.legalLive = { core: ready, parseScript, recognition };
+        bridge?.ready();
+      },
+      (error: unknown) => logError(`核心没起来：${error instanceof Error ? error.message : String(error)}`),
+    );
+    return core;
+  };
+  started = boot();
+  if (launch.script !== undefined) {
+    const script = launch.script;
+    void started.then(() => replay(() => current, script, launch.speed ?? 1, log, logError), () => {});
+  }
+  // 外壳请收尾（#94）：关副屏时收完就停；退到后台时收完清空副屏、起新的一场，和电脑版重启后一样
+  bridge?.onEnd((id, keepGoing) => {
+    const ending = started;
+    const done = endCore(ending);
+    if (keepGoing) {
+      started = done.then(() => {
+        emit({ type: 'next-caller', at: Date.now() });
+        return boot();
+      });
+    }
+    void done.then(() => bridge.ended(id));
   });
-  void started.then(
-    (core) => {
-      globalThis.legalLive = { core, parseScript, recognition: recognitionIndicator(emit) };
-      bridge?.ready();
-      if (launch.script !== undefined) void replay(core, launch.script, launch.speed ?? 1, log, logError);
-    },
-    (error: unknown) => logError(`核心没起来：${error instanceof Error ? error.message : String(error)}`),
-  );
 };
+
+/** 每个核心只收尾一次：外壳关副屏时可能已经为退到后台收过尾。 */
+const endings = new WeakMap<Core, Promise<void>>();
+
+/** 核心收尾：归档当前这一位，等文字记录经宿主写完。核心没起来的，没有可收的。 */
+async function endCore(core: Promise<Core> | undefined): Promise<void> {
+  const ending = await core?.catch(() => undefined);
+  if (!ending) return;
+  let done = endings.get(ending);
+  if (!done) {
+    done = ending.end();
+    endings.set(ending, done);
+  }
+  await done;
+}
 
 export const sendAction: typeof Desktop.sendAction = async (action) => {
   const core = await started;
@@ -94,12 +133,21 @@ function shellBridge(config: unknown): Bridge | undefined {
   const postMessage = isRecord(channel) ? channel.postMessage : undefined;
   if (!isRecord(channel) || typeof postMessage !== 'function') return undefined;
   const bridge = createBridge((message: ShellMessage) => void postMessage.call(channel, message), config);
-  Reflect.set(globalThis, 'legalLiveBridge', { receive: bridge.receive });
+  Reflect.set(globalThis, 'legalLiveBridge', { receive: bridge.receive, end: bridge.end });
   return bridge;
 }
 
-/** 按剧本里的时间把转写片段喂进核心管线，和电脑上的 npm run replay 一样。 */
-async function replay(core: Core, script: string, speed: number, log: (line: string) => void, logError: (line: string) => void) {
+/**
+ * 按剧本里的时间把转写片段喂进核心管线，和电脑上的 npm run replay 一样。
+ * 喂给当时的核心（core()）：退到后台收尾后起了新的一场，后面的片段进新的一场。
+ */
+async function replay(
+  core: () => Core | undefined,
+  script: string,
+  speed: number,
+  log: (line: string) => void,
+  logError: (line: string) => void,
+) {
   let segments;
   try {
     segments = parseScript(script);
@@ -112,9 +160,9 @@ async function replay(core: Core, script: string, speed: number, log: (line: str
   for (const segment of segments) {
     const due = start + segment.atMs / speed;
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, due - Date.now())));
-    core.pipeline.ingest(segment);
+    core()?.pipeline.ingest(segment);
   }
-  await core.pipeline.idle();
+  await core()?.pipeline.idle();
   log('剧本回放完毕');
 }
 

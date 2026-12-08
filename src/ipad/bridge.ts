@@ -9,6 +9,9 @@
  *   { kind: 'readConfig', id }                          要设置页里的配置（含钥匙串里的密钥）
  *   { kind: 'log', level, line }                        网页里的一行日志，记进 App 的日志
  *   { kind: 'ready' }                                   核心起来了，globalThis.legalLive 已放上：外壳可以喂转写片段、报识别指示
+ *   { kind: 'ended', id }                               外壳请的收尾办完了：当前这一位的文字记录已经经外壳写完（没说话的不写）
+ * 外壳请网页收尾（#94）：调 globalThis.legalLiveBridge.end(id, keepGoing)。关副屏时 keepGoing 为 false，
+ * 外壳等到 ended 再拆 WebView；退到后台时为 true，收尾后副屏清空、核心重新起来（新的一场），之后的转写算新的一位。
  * 外壳回给网页的（id 对上发出的那条，type 分辨）：
  *   { id, type: 'head', status, headers }   请求有了回应，返回体接着来
  *   { id, type: 'chunk', base64 }           返回体的一段，按到达的先后
@@ -26,12 +29,19 @@ export type ShellMessage =
   | { kind: 'writeRecord'; id: number; folder: string; file: string; text: string }
   | { kind: 'readConfig'; id: number }
   | { kind: 'log'; level: 'info' | 'error'; line: string }
-  | { kind: 'ready' };
+  | { kind: 'ready' }
+  | { kind: 'ended'; id: number };
 
 export interface Bridge {
   host: Host;
   /** 核心起来了，告诉外壳。 */
   ready(): void;
+  /** 外壳请收尾（外壳调 legalLiveBridge.end）；交给 onEnd 设的处理，还没设时当即回 ended。 */
+  end(id: unknown, keepGoing: unknown): void;
+  /** 设收尾的处理：办完后调 ended(id)。 */
+  onEnd(handler: (id: number, keepGoing: boolean) => void): void;
+  /** 外壳请的收尾（id 是外壳给的）办完了，告诉外壳。 */
+  ended(id: number): void;
   /** 外壳的一条回话。认不出的丢掉。 */
   receive(reply: unknown): void;
   /** 网页里的一行日志交给外壳。 */
@@ -54,6 +64,7 @@ interface Pending {
 export function createBridge(post: (message: ShellMessage) => void, config?: unknown): Bridge {
   const pending = new Map<number, Pending>();
   let nextId = 0;
+  let endHandler: ((id: number, keepGoing: boolean) => void) | undefined;
 
   function fetchViaShell(url: string | URL, init: RequestInit): Promise<Response> {
     const id = (nextId += 1);
@@ -165,6 +176,13 @@ export function createBridge(post: (message: ShellMessage) => void, config?: unk
     },
     log: (level, line) => post({ kind: 'log', level, line }),
     ready: () => post({ kind: 'ready' }),
+    end(id, keepGoing) {
+      if (typeof id !== 'number') return;
+      if (endHandler) endHandler(id, keepGoing === true);
+      else post({ kind: 'ended', id });
+    },
+    onEnd: (handler) => void (endHandler = handler),
+    ended: (id) => post({ kind: 'ended', id }),
   };
 }
 

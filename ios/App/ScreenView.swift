@@ -48,6 +48,7 @@ struct ScreenWebView: UIViewRepresentable {
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         webView.navigationDelegate = bridge
         bridge.webView = webView
+        bridge.watchBackground()
         AppLog.info("打开副屏，\(what)；\(fakeBackend ? StoredSettings.fakeSummary : SettingsStore.load().summary)")
         if let url = URL(string: "\(scheme)://app/screen/index.html") { webView.load(URLRequest(url: url)) }
         return webView
@@ -55,10 +56,14 @@ struct ScreenWebView: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
+    /// 关副屏：先请核心收尾、等当前这一位的文字记录写完（#94），再撤消息通道、掐断在途请求。
+    /// 等的时候闭包拉着 uiView，WebView 离开界面后照样跑完收尾。
     static func dismantleUIView(_ uiView: WKWebView, coordinator: ShellBridge) {
-        uiView.configuration.userContentController.removeScriptMessageHandler(forName: ShellBridge.channel)
-        coordinator.cancelAll()
-        AppLog.info("关掉副屏")
+        coordinator.endCore(keepGoing: false, why: "关掉副屏") {
+            uiView.configuration.userContentController.removeScriptMessageHandler(forName: ShellBridge.channel)
+            coordinator.cancelAll()
+            AppLog.info("关掉副屏")
+        }
     }
 
     /// 用不用假后端：录音识别一律用，回放照设置页。
