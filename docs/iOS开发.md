@@ -21,7 +21,7 @@
 
 **Swift 单元测试只测纯计算**：格式解析、采样换算、统计这类不碰 UIKit、ReplayKit、钥匙串、网络的代码。写这类代码时放进单独的文件，加到 `ios/Package.swift` 的 `sources` 里，在 `ios/Tests/` 下写测试，手工造输入（例如 `LevelMeterTests` 造各种格式的声音缓冲）。它守得住格式、大小端、换算这类算错的地方，守不住系统接口用错：#83 里取声音缓冲的两次调用参数不一致，是审查看出来的；把它放回去，手工造的缓冲照样读得出，测试不红（造的缓冲是一整块对齐的内存，真机送来的不一定）。接口怎么调，照苹果文档写、靠审查和真机。屏幕广播、识别、网络收发、钥匙串仍只在真机上验，靠报告和日志排查。
 
-**核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。`test/ipad-app.test.ts` 的 `NEWER_THAN_SAFARI_16` 列着 Safari 16.0 以后才有的接口，测试拿掉它们再跑整段剧本；核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有，16.0 以后的加进这张表。现成的兼容检查（eslint-plugin-compat 7.0.2）试过，这些接口它一个都不报，所以没用。
+**核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。`test/ipad-app.test.ts` 的 `NEWER_THAN_SAFARI_16` 列着 Safari 16.0 以后才有的接口，测试拿掉它们再跑整段剧本；核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有，16.0 以后的加进这张表。不光是新函数，新的用法也算：#97 里 `for await (const bytes of response.body)` 在 iPad 上报 `undefined is not a function`（`ReadableStream` 的异步遍历 Safari 27 才有），流式返回改用 `getReader()` 逐块读。现成的兼容检查（eslint-plugin-compat 7.0.2）试过，这些接口它一个都不报，所以没用。
 
 **改了副屏的样式或标签，先在电脑上截图看一眼**，再去编译、装 iPad：`npm run preview:screen -- <输出.html>` 生成静态副屏，用无头 Edge 截图（`msedge --headless=new --screenshot=<png> --window-size=1600,900 file:///<输出.html>`）。不带参数时「安装」标签应当看不见；加 `--install 30` 看签名还剩 30 小时的提醒。#80 里「安装」标签正常时也一直显示，测试只查网页源码，没查出来，装上 iPad 才看到。
 

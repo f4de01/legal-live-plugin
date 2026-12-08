@@ -35,22 +35,31 @@ export function createDeepSeekBackend({ apiKey, model, baseUrl, fetch, onLog }: 
         throw new Error(`DeepSeek 返回 ${response.status}：${detail.slice(0, 300)}`);
       }
 
+      // 用 getReader() 逐块读：iPadOS 16 的 WebView 里 ReadableStream 不能 for await 遍历（Safari 27 才有，#97）
+      const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      for await (const bytes of response.body) {
-        buffer += decoder.decode(bytes, { stream: true });
-        let newline: number;
-        while ((newline = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, newline);
-          buffer = buffer.slice(newline + 1);
-          const event = readSseLine(line);
-          if (event === 'done') return;
-          if (event) yield event;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let newline: number;
+          while ((newline = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            const event = readSseLine(line);
+            if (event === 'done') return;
+            if (event) yield event;
+          }
         }
+        // 最后一行可能没有换行符
+        const event = readSseLine(buffer + decoder.decode());
+        if (event && event !== 'done') yield event;
+      } finally {
+        // 提前收到 [DONE]、出错或调用方不再要时，断开这条流
+        reader.cancel().catch(() => {});
       }
-      // 最后一行可能没有换行符
-      const event = readSseLine(buffer + decoder.decode());
-      if (event && event !== 'done') yield event;
     },
   };
 }
