@@ -24,6 +24,19 @@ export default tseslint.config(
     },
   },
   {
+    // 同理，ReadableStream 的异步遍历 Safari 27 才有（#97）；tools/ 只在 Node 里跑，不管
+    files: ['src/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "ForOfStatement[await=true] > MemberExpression.right[property.name='body']",
+          message: 'iPadOS 16 的 ReadableStream 不能 for await 遍历，用 getReader() 逐块读（#97）。',
+        },
+      ],
+    },
+  },
+  {
     // 外部接口（大模型后端、法律检索、政府网站搜索）是核心管线的依赖，不反过来依赖管线；两边共用的类型放在 src/ 下的中立模块，如 src/region.ts
     files: ['src/llm/**/*.ts', 'src/law/**/*.ts', 'src/gov/**/*.ts'],
     rules: {
