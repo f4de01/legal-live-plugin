@@ -163,6 +163,102 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
   });
 });
 
+describe('iPad App：关副屏、退到后台时外壳请核心收尾（#94）', () => {
+  /**
+   * 照 Swift 写文字记录的样子回，只是晚一点回「写完了」：收尾的回话必须等到它之后。
+   * 写完时往消息表里记一行 { kind: '写完了' }，好看先后。
+   */
+  function slowRecords(shell: () => { messages: Message[] }) {
+    return (message: Message, reply: (value: Message) => void) => {
+      if (message.kind === 'writeRecord') {
+        setTimeout(() => {
+          shell().messages.push({ kind: '写完了' });
+          reply({ id: message.id, type: 'done', value: `records/${String(message.folder)}/${String(message.file)}` });
+        }, 50);
+      } else unreachable(message, reply);
+    };
+  }
+
+  /** 照 Swift 的做法请网页收尾：调 legalLiveBridge.end，网页收尾完了发 { kind: 'ended', id }。 */
+  function askToEnd(id: number, keepGoing: boolean) {
+    const bridge: unknown = Reflect.get(globalThis, 'legalLiveBridge');
+    const end: unknown = isRecord(bridge) ? bridge.end : undefined;
+    if (typeof end !== 'function') throw new Error('网页没有放 legalLiveBridge.end');
+    end(id, keepGoing);
+  }
+
+  async function replayHalfway() {
+    let shell: { messages: Message[] } = { messages: [] };
+    shell = fakeShell(slowRecords(() => shell));
+    // 第二个转写片段一小时以后才到：收尾时剧本只喂了一半
+    globalThis.legalLiveLaunch = { script: '00:00 连麦者：律师你好，我被公司口头辞退了，能要赔偿吗？\n59:00 连麦者：我在上海。\n', speed: 1 };
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+    await until(() => events.some((e) => e.type === 'transcript' && e.segment.text.includes('口头辞退')));
+    return { shell, events };
+  }
+
+  it('关副屏：剧本喂到一半时收尾，这一位的文字记录经外壳写出，收尾的回话在记录写完之后才到', async () => {
+    const { shell } = await replayHalfway();
+    askToEnd(7, false);
+
+    await until(() => shell.messages.some((m) => m.kind === 'ended'));
+    const kinds = shell.messages.map((m) => m.kind);
+    expect(shell.messages.find((m) => m.kind === 'writeRecord')?.text).toEqual(expect.stringContaining('口头辞退'));
+    expect(kinds.indexOf('ended')).toBeGreaterThan(kinds.indexOf('写完了'));
+    expect(shell.messages.find((m) => m.kind === 'ended')?.id).toBe(7);
+  });
+
+  it('这一位一句话都没说时收尾：外壳不收到文字记录，收尾照样回话', async () => {
+    let shell: { messages: Message[] } = { messages: [] };
+    shell = fakeShell(slowRecords(() => shell));
+    globalThis.legalLiveLaunch = {};
+    const transport = await loadTransport();
+    transport.connect({ onEvent: () => {}, onKeys: () => {} });
+    await until(() => shell.messages.some((m) => m.kind === 'ready'));
+    askToEnd(3, false);
+
+    await until(() => shell.messages.some((m) => m.kind === 'ended'));
+    expect(shell.messages.find((m) => m.kind === 'ended')?.id).toBe(3);
+    expect(shell.messages.some((m) => m.kind === 'writeRecord')).toBe(false);
+  });
+
+  it('退到后台：收尾写出这一位，副屏清空；回来后下一句转写算新的一位，下次收尾另写一份', async () => {
+    const { shell, events } = await replayHalfway();
+    const before = globalThis.legalLive?.core;
+    askToEnd(5, true);
+
+    await until(() => shell.messages.some((m) => m.kind === 'ended'));
+    expect(shell.messages.filter((m) => m.kind === 'writeRecord')).toHaveLength(1);
+    await until(() => globalThis.legalLive !== undefined && globalThis.legalLive.core !== before);
+    expect(events.at(-1)?.type).toBe('next-caller');
+
+    globalThis.legalLive?.core.pipeline.ingest({ id: 'x-1', speaker: '连麦者', atMs: 0, text: '我想问工伤怎么认定。', final: true });
+    await until(() => events.some((e) => e.type === 'transcript' && e.segment.text.includes('工伤')));
+    askToEnd(6, false);
+
+    await until(() => shell.messages.some((m) => m.kind === 'ended' && m.id === 6));
+    const records = shell.messages.filter((m) => m.kind === 'writeRecord');
+    expect(records).toHaveLength(2);
+    expect(records[1]?.text).toEqual(expect.stringContaining('工伤'));
+    expect(records[1]?.text).not.toEqual(expect.stringContaining('口头辞退'));
+  });
+
+  it('退到后台收尾、新的一场还没起来时外壳喂进的转写片段不丢，进新的一场', async () => {
+    const { shell, events } = await replayHalfway();
+    askToEnd(5, true);
+    // 照 Swift 的做法经 legalLive 喂：这时旧的一场正在收尾，新的一场还没起来
+    globalThis.legalLive?.ingest({ id: 'x-1', speaker: '连麦者', atMs: 0, text: '我想问工伤怎么认定。', final: true });
+
+    await until(() => events.some((e) => e.type === 'transcript' && e.segment.text.includes('工伤')));
+    askToEnd(6, false);
+    await until(() => shell.messages.some((m) => m.kind === 'ended' && m.id === 6));
+    const records = shell.messages.filter((m) => m.kind === 'writeRecord');
+    expect(records.map((r) => String(r.text).includes('工伤'))).toEqual([false, true]);
+  });
+});
+
 describe('iPad App：两路录音在 Swift 里识别，转写片段交给核心（#85）', () => {
   /** 照 Swift 的做法：核心起来后收到 ready，再经 legalLive 喂转写片段、报识别指示。用假后端。 */
   async function listening() {

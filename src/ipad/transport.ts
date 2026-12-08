@@ -7,13 +7,13 @@
  *   没有时用加载副屏网页之前放在 globalThis.legalLiveHost 的宿主（测试、浏览器里预览）。
  * - 启动参数：外壳在页面脚本之前放 globalThis.legalLiveLaunch，写明要回放的剧本和签名到期时间。
  * - 核心起来以后放在 globalThis.legalLive，并发 { kind: 'ready' } 告诉外壳。录音识别（#85）时外壳经它
- *   把转写片段喂进核心管线（legalLive.core.pipeline.ingest），识别出错、恢复时报识别指示（legalLive.recognition）。
+ *   把转写片段喂进核心（legalLive.ingest），识别出错、恢复时报识别指示（legalLive.recognition）。
  * 快捷键绑定不发：iPad 上点副屏的大按钮，按钮上的键名照网页里写的默认值。
  */
 import { parseScript, startCore, type Core, type Host } from '../core.ts';
 import { isRecord } from '../json.ts';
 import { errorOrOk } from '../pipeline/status.ts';
-import type { ScreenEvent } from '../pipeline/types.ts';
+import type { ScreenEvent, TranscriptSegment } from '../pipeline/types.ts';
 import type * as Desktop from '../screen/transport.js';
 import { createBridge, type Bridge, type ShellMessage } from './bridge.ts';
 import { FAKE_BACKEND_CONFIG } from './fake-backend.ts';
@@ -44,6 +44,11 @@ export interface Live {
   parseScript: typeof parseScript;
   /** 识别指示：null 是正常，否则是出错原因（模型缺失、加载失败、定稿模型出错）。只在变了时发给副屏。 */
   recognition(problem: string | null): void;
+  /**
+   * 喂一个转写片段，交给当时的核心（外壳喂识别结果用它）。退到后台收尾时，旧的一场一开始收尾就不再收片段，
+   * 片段等新的一场起来后按先后进去，不丢（#94）。
+   */
+  ingest(segment: TranscriptSegment): void;
 }
 
 let started: Promise<Core> | undefined;
@@ -58,21 +63,59 @@ export const connect: typeof Desktop.connect = ({ onEvent }) => {
 
   const emit = (event: ScreenEvent) => onEvent(event);
   showInstall(launch.installExpiresAt, emit);
-  started = startCore(host, {
-    emit,
-    log,
-    logError,
-    onError: (error) => logError(`出错，副屏保持不动：${error instanceof Error ? error.message : String(error)}`),
+  const recognition = recognitionIndicator(emit);
+  /** 交给当时的核心：started 在收尾一开始就换成新的一场，之后的片段等它起来。 */
+  const ingest = (segment: TranscriptSegment) => void started?.then((core) => core.pipeline.ingest(segment), () => {});
+  /** 起一个核心（新的一场）：起来后放上 globalThis.legalLive，告诉外壳 ready。 */
+  const boot = () => {
+    const core = startCore(host, {
+      emit,
+      log,
+      logError,
+      onError: (error) => logError(`出错，副屏保持不动：${error instanceof Error ? error.message : String(error)}`),
+    });
+    void core.then(
+      (ready) => {
+        globalThis.legalLive = { core: ready, parseScript, recognition, ingest };
+        bridge?.ready();
+      },
+      (error: unknown) => logError(`核心没起来：${error instanceof Error ? error.message : String(error)}`),
+    );
+    return core;
+  };
+  started = boot();
+  if (launch.script !== undefined) {
+    const script = launch.script;
+    void started.then(() => replay(ingest, () => started, script, launch.speed ?? 1, log, logError), () => {});
+  }
+  // 外壳请收尾（#94）：关副屏时收完就停；退到后台时收完清空副屏、起新的一场，和电脑版重启后一样
+  bridge?.onEnd((id, keepGoing) => {
+    const ending = started;
+    const done = endCore(ending);
+    if (keepGoing) {
+      started = done.then(() => {
+        emit({ type: 'next-caller', at: Date.now() });
+        return boot();
+      });
+    }
+    void done.then(() => bridge.ended(id));
   });
-  void started.then(
-    (core) => {
-      globalThis.legalLive = { core, parseScript, recognition: recognitionIndicator(emit) };
-      bridge?.ready();
-      if (launch.script !== undefined) void replay(core, launch.script, launch.speed ?? 1, log, logError);
-    },
-    (error: unknown) => logError(`核心没起来：${error instanceof Error ? error.message : String(error)}`),
-  );
 };
+
+/** 每个核心只收尾一次：外壳关副屏时可能已经为退到后台收过尾。 */
+const endings = new WeakMap<Core, Promise<void>>();
+
+/** 核心收尾：归档当前这一位，等文字记录经宿主写完。核心没起来的，没有可收的。 */
+async function endCore(core: Promise<Core> | undefined): Promise<void> {
+  const ending = await core?.catch(() => undefined);
+  if (!ending) return;
+  let done = endings.get(ending);
+  if (!done) {
+    done = ending.end();
+    endings.set(ending, done);
+  }
+  await done;
+}
 
 export const sendAction: typeof Desktop.sendAction = async (action) => {
   const core = await started;
@@ -94,12 +137,22 @@ function shellBridge(config: unknown): Bridge | undefined {
   const postMessage = isRecord(channel) ? channel.postMessage : undefined;
   if (!isRecord(channel) || typeof postMessage !== 'function') return undefined;
   const bridge = createBridge((message: ShellMessage) => void postMessage.call(channel, message), config);
-  Reflect.set(globalThis, 'legalLiveBridge', { receive: bridge.receive });
+  Reflect.set(globalThis, 'legalLiveBridge', { receive: bridge.receive, end: bridge.end });
   return bridge;
 }
 
-/** 按剧本里的时间把转写片段喂进核心管线，和电脑上的 npm run replay 一样。 */
-async function replay(core: Core, script: string, speed: number, log: (line: string) => void, logError: (line: string) => void) {
+/**
+ * 按剧本里的时间把转写片段喂进核心管线，和电脑上的 npm run replay 一样。
+ * 经 ingest 喂给当时的核心：退到后台收尾后起了新的一场，后面的片段进新的一场。core() 是当时的核心，回放完等它做完。
+ */
+async function replay(
+  ingest: (segment: TranscriptSegment) => void,
+  core: () => Promise<Core> | undefined,
+  script: string,
+  speed: number,
+  log: (line: string) => void,
+  logError: (line: string) => void,
+) {
   let segments;
   try {
     segments = parseScript(script);
@@ -112,9 +165,9 @@ async function replay(core: Core, script: string, speed: number, log: (line: str
   for (const segment of segments) {
     const due = start + segment.atMs / speed;
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, due - Date.now())));
-    core.pipeline.ingest(segment);
+    ingest(segment);
   }
-  await core.pipeline.idle();
+  await (await core()?.catch(() => undefined))?.pipeline.idle();
   log('剧本回放完毕');
 }
 
