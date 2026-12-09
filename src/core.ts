@@ -16,6 +16,8 @@ export type { Host } from './host.ts';
 /** 别的宿主经这里取，核心包里才只有一份这个类，核心的 instanceof 认得出（tools/build-ipad.ts 把副屏通道引的核心指向 core.js）。 */
 export { HostFetchError } from './host.ts';
 export { parseScript } from './script/parse.ts';
+/** 副屏通道（src/ipad/transport.ts）经这里取：直接引 status.ts 会把 timeout.ts 的 TimeoutError 再打一份。 */
+export { errorOrOk } from './pipeline/status.ts';
 
 export interface CoreOptions {
   /** 核心管线发给副屏的每个事件。 */

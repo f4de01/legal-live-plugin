@@ -11,7 +11,7 @@ import type { CoreConfig } from '../src/core-config.ts';
 import type { Host } from '../src/host.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
 import { parseJsonObject } from '../src/json.ts';
-import { buildIpadCore } from '../tools/build-ipad.ts';
+import { buildIpadCore, classesBundledTwice } from '../tools/build-ipad.ts';
 
 type CoreModule = typeof import('../src/core.ts');
 
@@ -234,6 +234,12 @@ describe('iPad 核心包', () => {
     expect(Array.isArray(bundled) && bundled.length).toBe(scenarios.length);
     const files = readdirSync(bundleDir, { recursive: true, encoding: 'utf8' });
     expect(files.filter((file) => /[^\x20-\x7e]/.test(file))).toEqual([]);
+  });
+
+  it('导出类的模块两个包里都打了一份时认得出（#92：bridge 引 host.ts，HostFetchError 多出一份，核心的 instanceof 认不出）', () => {
+    const core = ['src/core.ts', 'src/host.ts', 'src/json.ts'];
+    const screen = ['src/ipad/transport.ts', 'src/ipad/bridge.ts', 'src/host.ts', 'src/json.ts'];
+    expect(classesBundledTwice(core, screen)).toEqual(['src/host.ts']);
   });
 
   it('包里没有 Node 独有的引用，核心管线和三个外部依赖都打进去了', async () => {
