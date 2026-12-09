@@ -10,9 +10,8 @@
  *   把转写片段喂进核心（legalLive.ingest），识别出错、恢复时报识别指示（legalLive.recognition）。
  * 快捷键绑定不发：iPad 上点副屏的大按钮，按钮上的键名照网页里写的默认值。
  */
-import { parseScript, startCore, type Core, type Host } from '../core.ts';
+import { errorOrOk, parseScript, startCore, type Core, type Host } from '../core.ts';
 import { isRecord } from '../json.ts';
-import { errorOrOk } from '../pipeline/status.ts';
 import type { ScreenEvent, TranscriptSegment } from '../pipeline/types.ts';
 import type * as Desktop from '../screen/transport.js';
 import { createBridge, type Bridge, type ShellMessage } from './bridge.ts';

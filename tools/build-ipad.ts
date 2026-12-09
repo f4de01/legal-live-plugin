@@ -46,10 +46,27 @@ export async function buildIpadCore(outDir: string): Promise<{ inputs: string[] 
     build({ ...common, entryPoints: [join(ROOT, 'src/core.ts')], outfile: join(outDir, 'core.js') }),
     build({ ...common, entryPoints: [join(ROOT, 'src/ipad/transport.ts')], outfile: join(screenDir, 'transport.js'), plugins: [coreFromBundle] }),
   ]);
+  const [core, screen] = results.map((result) => Object.keys(result.metafile?.inputs ?? {}));
+  const twice = classesBundledTwice(core ?? [], screen ?? []);
+  if (twice.length) {
+    throw new Error(
+      `这些导出类的模块在 core.js 和 screen/transport.js 里各打了一份：${twice.join('、')}。` +
+        '两份类互不相认，核心的 instanceof 会认不出（#92）。src/ipad/ 里要用的类从 ../core.ts 引，core.ts 把它导出。',
+    );
+  }
   mkdirSync(screenDir, { recursive: true });
   for (const name of SCREEN_FILES) copyFileSync(join(ROOT, 'src/screen', name), join(screenDir, name));
   writeFileSync(join(outDir, 'scenarios.json'), JSON.stringify(bundledScenarios()));
   return { inputs: [...new Set(results.flatMap((result) => Object.keys(result.metafile?.inputs ?? {})))] };
+}
+
+/**
+ * 两个包（core.js、screen/transport.js）都打进去的源文件里，导出了类的那些（相对仓库根目录）。
+ * 副屏通道引的核心从 core.js 取，但它直接引的别的核心模块会再打一份；只放函数、常量的多一份无妨，类多一份就有两个身份。
+ */
+export function classesBundledTwice(core: string[], screen: string[]): string[] {
+  const inScreen = new Set(screen);
+  return core.filter((file) => inScreen.has(file) && /^export (abstract )?class /m.test(readFileSync(join(ROOT, file), 'utf8')));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

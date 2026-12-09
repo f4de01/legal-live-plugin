@@ -1,6 +1,12 @@
 #!/bin/sh
 # 提交前跑 npm run check；这是仓库唯一的把关（没有 CI）。
-# 通过时只打一行，外加本机配置检查的警告（它不拦提交，但要让人看见）；失败时打印全文。
+# 通过时只打一行，外加本机配置检查的警告（它不拦提交，但要让人看见）；失败时打印全文，最后一行写明没通过。
+# 两种结果的最后一行都以「npm run check」开头，过滤输出时总能看到结论。
+if [ ! -d node_modules ]; then
+  echo "这个工作区没有 node_modules，跑不了检查（git worktree 新开的要先 npm ci，或把主工作区的 node_modules 链过来）"
+  echo "npm run check 没通过"
+  exit 1
+fi
 log=$(mktemp)
 if npm run check >"$log" 2>&1; then
   sed -n '/^⚠/,$p' "$log" | grep -E '^(⚠|  - )'
@@ -10,5 +16,6 @@ else
   status=$?
   cat "$log"
   rm -f "$log"
+  echo "npm run check 没通过"
   exit $status
 fi
