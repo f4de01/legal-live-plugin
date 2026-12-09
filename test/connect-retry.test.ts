@@ -199,7 +199,7 @@ describe('连接没建起来的判断：iPad 外壳报的错（URLSession 的 do
     expect(notConnected(shellError(domain, code))).toBe(false);
   });
 
-  it('只带了外壳的消息、没有 domain 和 code 的普通错误不算', () => {
+  it('只带了外壳的消息、没有 domain 和 code 的普通错误不算（回归保护）', () => {
     expect(notConnected(new Error('未能找到使用指定主机名的服务器。'))).toBe(false);
   });
 });

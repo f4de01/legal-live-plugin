@@ -1,6 +1,7 @@
 /**
  * 连接没建起来时自动重试一次（#54）。大模型后端、法规检索、政府网站搜索发请求都经这里。
- * 哪些失败算「连接没建起来」按本机实测的 Node fetch 错误形状定，见 docs/接口/连接失败.md。
+ * 哪些失败算「连接没建起来」按实测定：电脑上是本机实测的 Node fetch 错误形状，iPad 上是构建机实测的 URLSession code
+ * （外壳经 HostFetchError 报上来），见 docs/接口/连接失败.md。
  */
 import { HostFetchError, type Fetch } from './host.ts';
 import type { Dependency } from './pipeline/timeout.ts';

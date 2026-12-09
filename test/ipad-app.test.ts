@@ -199,7 +199,7 @@ describe('iPad App：连接没建起来时自动重试一次（#92）', () => {
     });
   });
 
-  it('报清单外的错误（超时 -1001）：不重试，检索指示照旧变红', async () => {
+  it('报清单外的错误（超时 -1001）：不重试，检索指示照旧变红（回归保护）', async () => {
     const shell = failFirstFetch('NSURLErrorDomain', -1001, '请求超时。');
     const events = await replay();
 
