@@ -18,9 +18,13 @@
  *   { id, type: 'end' }                     返回体完了
  *   { id, type: 'done', value }             写文字记录办完，value 是写到了哪
  *   { id, type: 'config', value }           设置页里的配置，形状见 src/core-config.ts 的 CoreConfig，核心起来前校验
- *   { id, type: 'error', message }          出错；回应头之前到就是请求失败，之后到就是返回体断了
+ *   { id, type: 'error', message, domain?, code? }
+ *                                           出错；回应头之前到就是请求失败，之后到就是返回体断了。代发请求失败时
+ *                                           domain、code 是 URLSession 报的 NSError 原样（如 NSURLErrorDomain、-1003），
+ *                                           回应头之前到的抛成 HostFetchError 带上它们，核心据此判断连接没建起来、要不要重试（#92）
  */
-import type { Host } from '../host.ts';
+// HostFetchError 从核心取：核心包里副屏通道和核心分开打，直接引 host.ts 会多出一份类，核心的 instanceof 认不出
+import { HostFetchError, type Host } from '../core.ts';
 import { isRecord } from '../json.ts';
 
 export type ShellMessage =
@@ -54,7 +58,8 @@ interface Pending {
   end?(): void;
   done?(value: string): void;
   config?(value: unknown): void;
-  error(message: string): void;
+  /** domain、code 是外壳报的系统错误（NSError），外壳没带时为 undefined。 */
+  error(message: string, domain?: string, code?: number): void;
 }
 
 /**
@@ -113,10 +118,11 @@ export function createBridge(post: (message: ShellMessage) => void, config?: unk
           finish();
           stream.close();
         },
-        error(message) {
+        error(message, domain, code) {
           finish();
+          // 回应头之后断的是返回体断了，不归重试管；之前的带上 domain、code，核心据此判断连接没建起来
           if (stream) stream.error(new Error(message));
-          else reject(new Error(message));
+          else reject(new HostFetchError(message, domain, code));
         },
       });
       const headers: Record<string, string> = {};
@@ -172,7 +178,13 @@ export function createBridge(post: (message: ShellMessage) => void, config?: unk
       else if (reply.type === 'end') call.end?.();
       else if (reply.type === 'done' && typeof reply.value === 'string') call.done?.(reply.value);
       else if (reply.type === 'config') call.config?.(reply.value);
-      else if (reply.type === 'error') call.error(typeof reply.message === 'string' ? reply.message : '外壳报错，没写原因');
+      else if (reply.type === 'error') {
+        call.error(
+          typeof reply.message === 'string' ? reply.message : '外壳报错，没写原因',
+          typeof reply.domain === 'string' ? reply.domain : undefined,
+          typeof reply.code === 'number' ? reply.code : undefined,
+        );
+      }
     },
     log: (level, line) => post({ kind: 'log', level, line }),
     ready: () => post({ kind: 'ready' }),
