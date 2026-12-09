@@ -13,6 +13,8 @@ import { createPipeline, type Pipeline, type PipelineDeps } from './pipeline/pip
 import { createRecordStore } from './record/store.ts';
 
 export type { Host } from './host.ts';
+/** 别的宿主经这里取，核心包里才只有一份这个类，核心的 instanceof 认得出（tools/build-ipad.ts 把副屏通道引的核心指向 core.js）。 */
+export { HostFetchError } from './host.ts';
 export { parseScript } from './script/parse.ts';
 
 export interface CoreOptions {
@@ -22,7 +24,7 @@ export interface CoreOptions {
   onError?: PipelineDeps['onError'];
   /** 每次真发出法规检索时调用；count 是这一场到目前为止的次数（积分按次扣）。 */
   onLawSearch?: (request: LawSearchRequest, count: number) => void;
-  /** 给工程师看的一行（文字记录写到了哪）。连接重试成功的那一行不经这里，仍打到 console.log。 */
+  /** 给工程师看的一行：文字记录写到了哪、连接没建起来重试成功了（iPad 上经外壳记进 App 日志）。 */
   log: (line: string) => void;
   /** 给工程师看的出错行（文字记录没写进去）；不给时用 log。 */
   logError?: (line: string) => void;
@@ -40,7 +42,7 @@ export interface Core {
 export async function startCore(host: Host, { emit, onError, onLawSearch, log, logError = log }: CoreOptions): Promise<Core> {
   // 宿主给的配置先校验：缺项或写错时不起来，报错以宿主的说法开头、指名字段
   const config = parseCoreConfig(await host.readConfig(), host.configSource);
-  const law = createLawSearch(config, host.fetch);
+  const law = createLawSearch(config, host.fetch, log);
   let lawCalls = 0;
   const countedLaw: typeof law = {
     search(request, signal) {
@@ -53,9 +55,9 @@ export async function startCore(host: Host, { emit, onError, onLawSearch, log, l
   /** 还没写完的文字记录，end() 要等它们。 */
   const writing = new Set<Promise<void>>();
   const pipeline = createPipeline({
-    llm: createLlmBackend(config, host.fetch),
+    llm: createLlmBackend(config, host.fetch, log),
     law: countedLaw,
-    gov: createGovSearch(config, host.fetch),
+    gov: createGovSearch(config, host.fetch, log),
     clock: { now: () => Date.now() },
     emit,
     onError,

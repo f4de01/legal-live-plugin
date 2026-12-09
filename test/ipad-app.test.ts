@@ -163,6 +163,54 @@ describe('iPad App：外壳经 WebKit 消息当宿主', () => {
   });
 });
 
+describe('iPad App：连接没建起来时自动重试一次（#92）', () => {
+  /** 头一个代发请求照 URLSession 连不上时的样子报错（带 domain、code），之后照常回话。 */
+  function failFirstFetch(domain: string, code: number, description: string) {
+    let failed = false;
+    return fakeShell((message, reply) => {
+      if (message.kind === 'fetch' && !failed) {
+        failed = true;
+        reply({ id: message.id, type: 'error', message: description, domain, code });
+      } else realisticBackends(message, reply);
+    });
+  }
+
+  async function replay() {
+    globalThis.legalLiveLaunch = { script: SCRIPT, speed: 1000 };
+    const transport = await loadTransport();
+    const events: ScreenEvent[] = [];
+    transport.connect({ onEvent: (event) => events.push(event), onKeys: () => {} });
+    return events;
+  }
+
+  it('第一次报清单里的连接错误、第二次正常：检索指示不变红，App 日志里有「已重试一次，重试成功」那一行', async () => {
+    const shell = failFirstFetch('NSURLErrorDomain', -1003, '未能找到使用指定主机名的服务器。');
+    const events = await replay();
+
+    await until(() => events.some((e) => e.type === 'conclusion' && e.done));
+    expect(events.filter((e) => e.type === 'status' && e.level === 'error')).toEqual([]);
+    const fetches = shell.messages.filter((m) => m.kind === 'fetch');
+    expect(fetches[1]?.url).toBe(fetches[0]?.url);
+    expect(fetches[1]?.body).toBe(fetches[0]?.body);
+    expect(shell.messages).toContainEqual({
+      kind: 'log',
+      level: 'info',
+      line: expect.stringMatching(/^大模型后端连不上（未能找到使用指定主机名的服务器。），已重试一次，重试成功$/),
+    });
+  });
+
+  it('报清单外的错误（超时 -1001）：不重试，检索指示照旧变红', async () => {
+    const shell = failFirstFetch('NSURLErrorDomain', -1001, '请求超时。');
+    const events = await replay();
+
+    await until(() => events.some((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error'));
+    const status = events.find((e) => e.type === 'status' && e.stage === 'search' && e.level === 'error');
+    expect(status?.type === 'status' && status.level !== 'ok' && status.reason).toBe('大模型后端出错：请求超时。');
+    const first = shell.messages.find((m) => m.kind === 'fetch');
+    expect(shell.messages.filter((m) => m.kind === 'fetch' && m.url === first?.url && m.body === first?.body)).toHaveLength(1);
+  });
+});
+
 describe('iPad App：关副屏、退到后台时外壳请核心收尾（#94）', () => {
   /**
    * 照 Swift 写文字记录的样子回，只是晚一点回「写完了」：收尾的回话必须等到它之后。

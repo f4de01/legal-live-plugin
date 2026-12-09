@@ -2,7 +2,7 @@
  * 连接没建起来时自动重试一次（#54）。大模型后端、法规检索、政府网站搜索发请求都经这里。
  * 哪些失败算「连接没建起来」按本机实测的 Node fetch 错误形状定，见 docs/接口/连接失败.md。
  */
-import type { Fetch } from './host.ts';
+import { HostFetchError, type Fetch } from './host.ts';
 import type { Dependency } from './pipeline/timeout.ts';
 
 /**
@@ -13,8 +13,21 @@ const NOT_CONNECTED_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', '
 /** ECONNRESET 只认这一种：TLS 握手没完成就断了，请求还没发出去。别的 ECONNRESET 可能发生在请求发出之后。 */
 const TLS_NOT_ESTABLISHED = 'before secure TLS connection was established';
 
+/**
+ * iPad 外壳（URLSession）报的 NSURLErrorDomain code，在 macOS 构建机上实测（docs/接口/连接失败.md「iPad（URLSession）」）。
+ * 只收确定请求还没发出去的。-1005（连接断了）请求发出前后都报，分不清，不收。
+ */
+const URL_SESSION_NOT_CONNECTED = new Set([
+  -1003, // NSURLErrorCannotFindHost：主机名解析不到
+  -1004, // NSURLErrorCannotConnectToHost：端口被拒
+  -1200, // NSURLErrorSecureConnectionFailed：加密连接没建起来（握手中途被关、被 RST），加密的请求一定还没发出
+]);
+
 /** 这次 fetch 失败是不是连接没建起来（请求没发到服务端）。认的范围故意窄：拿不准的不算。 */
 export function notConnected(error: unknown): boolean {
+  if (error instanceof HostFetchError) {
+    return error.domain === 'NSURLErrorDomain' && error.code !== undefined && URL_SESSION_NOT_CONNECTED.has(error.code);
+  }
   if (!(error instanceof TypeError) || error.message !== 'fetch failed') return false;
   const cause: unknown = error.cause;
   if (!(cause instanceof Error) || !('code' in cause)) return false;

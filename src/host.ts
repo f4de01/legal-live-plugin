@@ -5,10 +5,26 @@
  */
 /**
  * 发一次网络请求，形状同标准 fetch。流式返回从 response.body 逐段读出，宿主要边收边转，不能收齐了再给。
- * 连接没建起来时核心自动重试一次，只认 Node fetch 的错误形状（src/connect.ts 的 notConnected）；
- * 别的宿主报的连接错误不是这个形状时不重试，照常报错。
+ * 连接没建起来时核心自动重试一次（src/connect.ts 的 notConnected）。Node 宿主就是 Node 的 fetch，按它的错误形状认；
+ * 别的宿主在拿到回应之前失败时抛 HostFetchError，带上系统报的 domain 和 code，核心按这两个字段认。
  */
 export type Fetch = (url: string | URL, init: RequestInit) => Promise<Response>;
+
+/**
+ * 别的宿主（iPad 外壳，src/ipad/bridge.ts）代发请求、还没拿到回应就失败时抛的错。message 给人看；
+ * domain、code 是系统报的原样（iPad 上是 URLSession 的 NSError），给程序判断，不从 message 里解析。
+ */
+export class HostFetchError extends Error {
+  readonly domain: string | undefined;
+  readonly code: number | undefined;
+
+  constructor(message: string, domain: string | undefined, code: number | undefined) {
+    super(message);
+    this.name = 'HostFetchError';
+    this.domain = domain;
+    this.code = code;
+  }
+}
 
 export interface Host {
   fetch: Fetch;

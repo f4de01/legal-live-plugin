@@ -69,9 +69,11 @@ final class StreamingFetcher: NSObject, URLSessionDataDelegate {
             guard let id = ids.removeValue(forKey: task.taskIdentifier) else { return }
             tasks.removeValue(forKey: id)
             if let error {
+                // domain、code 原样交给网页，核心据此判断连接没建起来、要不要重试（#92）；外壳不自己判断
+                let ns = error as NSError
                 // 只记地址的主机名，不记请求内容和请求头（里面有密钥）
-                AppLog.error("代发请求没成：\(task.originalRequest?.url?.host ?? "?")：\(error.localizedDescription)")
-                reply(["id": id, "type": "error", "message": error.localizedDescription])
+                AppLog.error("代发请求没成：\(task.originalRequest?.url?.host ?? "?")：\(ns.localizedDescription)（\(ns.domain) \(ns.code)）")
+                reply(["id": id, "type": "error", "message": ns.localizedDescription, "domain": ns.domain, "code": ns.code])
             } else {
                 reply(["id": id, "type": "end"])
             }

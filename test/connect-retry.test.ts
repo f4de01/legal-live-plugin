@@ -6,6 +6,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { notConnected } from '../src/connect.ts';
 import { createDeepSeekGovSearch } from '../src/gov/deepseek.ts';
+import { HostFetchError } from '../src/host.ts';
 import type { GovSearch } from '../src/gov/search.ts';
 import { parseJsonObject } from '../src/json.ts';
 import { createFaRuiLawSearch } from '../src/law/farui.ts';
@@ -170,6 +171,36 @@ describe('连接没建起来的判断（按实测的错误形状）', () => {
   it('取消和超时的错误不算', () => {
     expect(notConnected(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))).toBe(false);
     expect(notConnected(new Error('切到下一位'))).toBe(false);
+  });
+});
+
+describe('连接没建起来的判断：iPad 外壳报的错（URLSession 的 domain、code，按构建机实测）', () => {
+  const shellError = (domain: string | undefined, code: number | undefined) => new HostFetchError('外壳给人看的原因', domain, code);
+
+  it.each([
+    [-1003, '主机名解析不到'],
+    [-1004, '端口被拒'],
+    [-1200, '加密连接没建起来：收到 ClientHello 后关连接'],
+  ])('NSURLErrorDomain %i（%s）算连接没建起来', (code) => {
+    expect(notConnected(shellError('NSURLErrorDomain', code))).toBe(true);
+  });
+
+  it.each<[string | undefined, number | undefined, string]>([
+    ['NSURLErrorDomain', -999, '取消'],
+    ['NSURLErrorDomain', -1001, '超时'],
+    ['NSURLErrorDomain', -1005, '连接断了：请求发出前后都报'],
+    ['NSURLErrorDomain', -1202, '证书不受信'],
+    ['NSURLErrorDomain', -1009, '没联网：构建机上造不出来，没实测'],
+    ['NSURLErrorDomain', -1, '清单外的 code'],
+    ['kCFErrorDomainCFNetwork', -1003, '别的 domain'],
+    ['NSURLErrorDomain', undefined, '没带 code'],
+    [undefined, -1003, '没带 domain'],
+  ])('%s %s（%s）不算', (domain, code) => {
+    expect(notConnected(shellError(domain, code))).toBe(false);
+  });
+
+  it('只带了外壳的消息、没有 domain 和 code 的普通错误不算', () => {
+    expect(notConnected(new Error('未能找到使用指定主机名的服务器。'))).toBe(false);
   });
 });
 
