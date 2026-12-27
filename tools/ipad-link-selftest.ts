@@ -103,6 +103,12 @@ capture.stderr.on('data', (text: string) => {
 
 const results: [string, boolean][] = [];
 try {
+  // 停不下来就是当没看见、开始采集了，由 timeout 结束它
+  const mistyped = windows
+    ? spawnSync(tool, ['--no-such-option'], { encoding: 'utf8', timeout: 5000 })
+    : spawnSync('mono', [tool, '--no-such-option'], { encoding: 'utf8', timeout: 5000 });
+  results.push(['参数写错时停下说明，不开始采集', mistyped.status === 2 && mistyped.stdout === '' && mistyped.stderr.includes('不认识的参数')]);
+
   await until('日志写明没找到 iPad', () => log.some((line) => line.includes('没找到 iPad')));
   ipad = 'app-closed';
   await until('日志写明 iPad 上的 App 没开', () => log.some((line) => line.includes('还没在等声音')));

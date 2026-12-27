@@ -69,10 +69,20 @@ namespace LiveCaptureW
         [MTAThread]
         static int Main(string[] args)
         {
+            string wrong = WrongArgument(args);
+            if (wrong != null || args.Contains("--help"))
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                if (wrong != null) Console.Error.WriteLine(wrong);
+                Console.Error.WriteLine(Usage);
+                return wrong != null ? 2 : 0;
+            }
             if (args.Contains("--list"))
             {
                 Console.OutputEncoding = new UTF8Encoding(false);
-                foreach (SoundingProgram program in SoundingPrograms.Find()) Console.WriteLine(program);
+                List<SoundingProgram> programs = SoundingPrograms.Find();
+                foreach (SoundingProgram program in programs) Console.WriteLine(program);
+                if (programs.Count == 0) Console.WriteLine("没有程序在用声音。先连上麦，或在开播软件里放点声音，再查一次。");
                 return 0;
             }
             string processName = Option(args, "--process", null);
@@ -97,6 +107,28 @@ namespace LiveCaptureW
             caller.Join();
             lawyer.Join();
             return 0;
+        }
+
+        const string Usage = "用法：live-capture.exe [--process <进程名>] [--ipad]\n"
+            + "  直接双击：选开播软件，把两路声音经数据线送给 iPad\n"
+            + "  --process <进程名>  指定连麦者的声音从哪个程序采\n"
+            + "  --ipad              标准输出接到文件或管道时，也送给 iPad\n"
+            + "  --list              只列出正在用声音的程序\n"
+            + "  --help              显示这段说明";
+
+        // 参数写错时停下说明，不当没看见：不然会直接开始采集，把麦克风的声音写到标准输出
+        static string WrongArgument(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] == "--process" || args[i] == "--usbmux")
+                {
+                    i++;
+                    if (i == args.Length) return args[i - 1] + " 后面要写一个值";
+                }
+                else if (args[i] != "--ipad" && args[i] != "--list" && args[i] != "--help") return "不认识的参数：" + args[i];
+            }
+            return null;
         }
 
         static string Option(string[] args, string name, string fallback)
