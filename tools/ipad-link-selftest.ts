@@ -121,6 +121,13 @@ try {
     await until('连麦者一路有真的声音', () => loudest(first.frames) > 0.03);
     results.push([`假开播软件念话时，连麦者一路收到了声音（峰值 ${loudest(first.frames).toFixed(2)}）`, true]);
   }
+  if (windows) {
+    // 没有声卡的构建机上列不出程序，只查它不出错
+    const list = spawnSync(tool, ['--list'], { encoding: 'utf8' });
+    if (list.stdout) console.log(`  正在用声音的程序：\n${list.stdout}`);
+    if (list.status !== 0) console.error(list.stderr);
+    results.push(['列得出正在用声音的程序（--list）', list.status === 0 && (!fake || list.stdout.includes(fake.processName))]);
+  }
   await sleep(4000);
   const elapsed = (Date.now() - first.at) / 1000;
   for (const speaker of ['连麦者', '律师'] as const) {
@@ -163,7 +170,7 @@ function build(): string {
     return `${captureDir}bin\\live-capture.exe`;
   }
   const out = join(dir, 'live-capture.exe');
-  const sources = ['LiveCapture.cs', 'UsbLink.cs', 'WindowsAudio.cs'].map((name) => join(captureDir, name));
+  const sources = ['LiveCapture.cs', 'SoundingPrograms.cs', 'UsbLink.cs', 'WindowsAudio.cs'].map((name) => join(captureDir, name));
   const result = spawnSync('mcs', ['-langversion:5', `-out:${out}`, '-r:System.Management.dll', ...sources], { stdio: 'inherit' });
   if (result.status !== 0) {
     console.error('编不出采集工具：不在 Windows 上时要装 mono（mcs）。');

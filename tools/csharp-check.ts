@@ -19,7 +19,7 @@ if (process.platform !== 'win32') {
 const root = fileURLToPath(new URL('../', import.meta.url));
 const shared = join(root, 'capture/windows/WindowsAudio.cs');
 const tools = [
-  { name: 'live-capture', sources: [join(root, 'capture/windows/LiveCapture.cs'), join(root, 'capture/windows/UsbLink.cs'), shared] },
+  { name: 'live-capture', sources: [...['LiveCapture.cs', 'SoundingPrograms.cs', 'UsbLink.cs'].map((name) => join(root, 'capture/windows', name)), shared] },
   { name: 'verify-capture', sources: [join(root, 'checkpoints/01W-采集验证/VerifyCapture.cs'), shared] },
 ];
 

@@ -1,6 +1,9 @@
 // Windows 实时两路采集：连麦者一路是直播伴侣主程序连同子进程树播放的声音，律师一路是默认麦克风（#26）。
 //
-//   live-capture.exe [--process 直播伴侣.exe] [--ipad]
+//   live-capture.exe [--process <进程名>] [--ipad]
+//   live-capture.exe --list      只列出正在用声音的程序（SoundingPrograms.cs）
+//
+// 连麦者一路采哪个程序：--process 指定；双击打开时没指定就列出来让人选，记住下次用；别的情况默认直播伴侣。
 //
 // 两种用法：
 // - 直播间开播（#88）：双击打开，或带 --ipad。两路经数据线送给 iPad 上的「法律直播」（UsbLink.cs），断开后自己重连。
@@ -66,10 +69,17 @@ namespace LiveCaptureW
         [MTAThread]
         static int Main(string[] args)
         {
-            string processName = Option(args, "--process", "直播伴侣.exe");
+            if (args.Contains("--list"))
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                foreach (SoundingProgram program in SoundingPrograms.Find()) Console.WriteLine(program);
+                return 0;
+            }
+            string processName = Option(args, "--process", null);
             toIpad = args.Contains("--ipad") || !Console.IsOutputRedirected;
             if (toIpad) ReadyConsole();
-            else output = Console.OpenStandardOutput();
+            if (processName == null) processName = toIpad && !Console.IsInputRedirected ? ChooseProgram() : DefaultProgram;
+            if (!toIpad) output = Console.OpenStandardOutput();
             log = TextWriter.Synchronized(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
             if (toIpad)
             {
@@ -93,6 +103,65 @@ namespace LiveCaptureW
         {
             int at = Array.IndexOf(args, name);
             return at >= 0 && at + 1 < args.Length && args[at + 1].Trim().Length > 0 ? args[at + 1].Trim() : fallback;
+        }
+
+        // ───────────────────────── 选开播软件 ─────────────────────────
+
+        const string DefaultProgram = "直播伴侣.exe";
+        const int KeepChoiceSeconds = 8;
+
+        // 双击打开、没用 --process 指定时：上次选过的直接用，几秒内按 C 可以换；没选过的列出来让人选。选了就记住。
+        static string ChooseProgram()
+        {
+            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LegalLive", "live-program.txt");
+            string saved = "";
+            try { saved = File.ReadAllText(file).Trim(); }
+            catch (IOException) { } // 还没选过
+            catch (UnauthorizedAccessException) { }
+            if (saved.Length > 0)
+            {
+                Console.WriteLine("连麦者的声音从上次选的「{0}」采。要换，{1} 秒内按 C 键。", saved, KeepChoiceSeconds);
+                if (!PressedC(KeepChoiceSeconds)) return saved;
+            }
+
+            while (true)
+            {
+                Console.WriteLine();
+                Console.WriteLine("连麦者的声音从哪个程序出来？先连上麦，或在开播软件里放点声音。正在查找 …");
+                var programs = new List<SoundingProgram>();
+                try { programs = SoundingPrograms.Find(); }
+                catch (Exception e) { Console.WriteLine("查不了：{0}", AudioStream.Describe(e)); }
+                for (int i = 0; i < programs.Count; i++) Console.WriteLine("  {0}. {1}", i + 1, programs[i]);
+                if (programs.Count == 0) Console.WriteLine("  没有程序在用声音。");
+                Console.WriteLine("输入序号按回车；直接按回车重新查找。OBS 不要选，除非连麦者的声音确实只从它出来。");
+                string answer = Console.ReadLine();
+                // 窗口关了、输入断了
+                if (answer == null) return DefaultProgram;
+                int number;
+                if (!int.TryParse(answer.Trim(), out number) || number < 1 || number > programs.Count) continue;
+                string chosen = programs[number - 1].Name;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(file));
+                    File.WriteAllText(file, chosen);
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine("没记住这次的选择，下次要再选：{0}", e.Message.Trim());
+                }
+                return chosen;
+            }
+        }
+
+        static bool PressedC(int seconds)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < seconds)
+            {
+                while (Console.KeyAvailable) if (Console.ReadKey(true).Key == ConsoleKey.C) return true;
+                Thread.Sleep(50);
+            }
+            return false;
         }
 
         // ───────────────────────── 送给 iPad ─────────────────────────
@@ -254,7 +323,7 @@ namespace LiveCaptureW
                     // 刚退出的，指示上留着「退出了，等它重新打开」，比「找不到」说得清楚
                     if (!afterExit) lastProblem = Report("caller", lastProblem, string.Format(
                         "找不到开播软件的进程 {0}：先打开开播软件（如直播伴侣）；开着还这样，在任务管理器「详细信息」里查它的进程名，{1}",
-                        processName, toIpad ? "打开采集工具时加上 --process <进程名>" : "改 config.local.json 的 capture.processName"));
+                        processName, toIpad ? "重新打开采集工具，按 C 重选" : "改 config.local.json 的 capture.processName"));
                     Idle(KindCaller, RetryMs);
                     continue;
                 }

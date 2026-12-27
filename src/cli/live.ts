@@ -108,7 +108,7 @@ void selfCheck(config, { fetch: session.host.fetch, warn: pipeline.beginSelfChec
 
 /** 采集工具没编译、或源码改过了：用 Windows 自带的 C# 编译器重新编一遍。 */
 function buildIfStale() {
-  const sources = ['LiveCapture.cs', 'UsbLink.cs', 'WindowsAudio.cs', 'build.cmd'].map((name) => `${captureDir}${name}`);
+  const sources = ['LiveCapture.cs', 'SoundingPrograms.cs', 'UsbLink.cs', 'WindowsAudio.cs', 'build.cmd'].map((name) => `${captureDir}${name}`);
   const builtAt = existsSync(tool) ? statSync(tool).mtimeMs : 0;
   if (sources.every((source) => statSync(source).mtimeMs <= builtAt)) return;
   console.log('采集工具要（重新）编译 …');
