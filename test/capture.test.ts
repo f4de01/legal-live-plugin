@@ -60,7 +60,7 @@ async function until(check: () => boolean, ms = 5000) {
   }
 }
 
-describe('采集：读采集工具的两路声音', () => {
+describe('采集：读采集工具的两路声音（回归保护）', () => {
   it('连麦者和律师两路的音频分开交出，16 位样本换成 [-1, 1]', async () => {
     const { audio } = run([[
       { audio: 'caller', samples: [16384, -32768] },
