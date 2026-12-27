@@ -13,7 +13,7 @@ export interface LawSearchRequest {
   region: Region | null;
 }
 
-/** 一条法规：名称、条号、条文原文、效力状态，都是检索接口返回的原样。 */
+/** 一条法规：名称、条号、条文原文、效力状态，都是检索接口返回的原样；过长的条文由核心管线截短并写明（src/pipeline/statutes.ts）。 */
 export interface Statute {
   /** 法规名称，不带外层书名号，可能带版本后缀，如「中华人民共和国劳动合同法（2012年修正）」。 */
   lawName: string;

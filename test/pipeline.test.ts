@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createPipeline, type PipelineDeps } from '../src/pipeline/pipeline.ts';
+import { MAX_STATUTE_CHARS } from '../src/pipeline/statutes.ts';
 import type { LlmBackend, LlmRequest } from '../src/llm/backend.ts';
 import type { LawSearch, LawSearchRequest, Statute } from '../src/law/search.ts';
 import type { GovPage, GovSearch, GovSearchRequest } from '../src/gov/search.ts';
@@ -647,6 +648,44 @@ describe('核心管线：法规原文', () => {
     expect(statutes()).toEqual([
       { type: 'statutes', at: 42_000, statutes: [劳动合同法第四十七条, 劳动合同法第八十七条] },
     ]);
+  });
+
+  it('条文带着大段附件时只留开头，停在句末并写明截断和原来的字数；写结论的请求也只拿到这一份，条号照样核对得上', async () => {
+    const 附件 = '附件里的一句话。'.repeat(20_000);
+    const 带附件: Statute = { ...劳动合同法第四十七条, text: `${劳动合同法第四十七条.text}\n${附件}尾巴` };
+    const llm = scriptedLlm(辞退回答).concluding('依据《中华人民共和国劳动合同法》第四十七条，可以主张经济补偿。');
+    const { pipeline, statutes, conclusions } = setup(llm, 1_000, scriptedLaw([带附件, 劳动合同法第八十七条]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const [cut, whole] = statutes().at(-1)?.statutes ?? [];
+    expect(whole).toEqual(劳动合同法第八十七条);
+    const [kept = '', note = ''] = cut?.text.split('\n（检索返回') ?? [];
+    expect(带附件.text.startsWith(kept)).toBe(true);
+    expect(kept.startsWith(劳动合同法第四十七条.text)).toBe(true);
+    expect(kept.endsWith('。')).toBe(true);
+    expect(kept.length).toBeLessThanOrEqual(MAX_STATUTE_CHARS);
+    expect(note).toContain(`共 ${带附件.text.length} 字`);
+    expect(note).toContain('省略');
+    const request = llm.requests.find((r) => !r.json)?.user ?? '';
+    expect(request).toContain(cut?.text);
+    expect(request.length).toBeLessThan(MAX_STATUTE_CHARS * 2);
+    expect(conclusions().at(-1)).toMatchObject({ done: true, citations: [{ check: 'verified' }] });
+  });
+
+  it('条文刚好到上限时一字不改；整篇没有句号也没有换行时在上限处截', async () => {
+    const 到上限: Statute = { ...劳动合同法第四十七条, text: '条'.repeat(MAX_STATUTE_CHARS) };
+    const 超一字: Statute = { ...劳动合同法第八十七条, text: '条'.repeat(MAX_STATUTE_CHARS + 1) };
+    const { pipeline, statutes } = setup(scriptedLlm(辞退回答), 1_000, scriptedLaw([到上限, 超一字]));
+
+    pipeline.ingest(said('连麦者', 0, '我被辞退了。'));
+    await pipeline.idle();
+
+    const [same, cut] = statutes().at(-1)?.statutes ?? [];
+    expect(same).toEqual(到上限);
+    expect(cut?.text.split('\n')[0]).toBe('条'.repeat(MAX_STATUTE_CHARS));
+    expect(cut?.text).toContain(`共 ${MAX_STATUTE_CHARS + 1} 字`);
   });
 
   it('检索没有结果时，副屏收到一段空的法规原文，用来显示未查到权威依据', async () => {
