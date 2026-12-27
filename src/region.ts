@@ -18,3 +18,16 @@ export function regionName(region: Region | null): string {
 export function regionPlaces(region: Region): string[] {
   return [...new Set([region.province, region.city].filter(Boolean))];
 }
+
+/** 行政区划名称的后缀，长的在前；去掉后用来在法规名称里找地名，如「江苏省」找「江苏」。 */
+const DIVISION_SUFFIXES = ['维吾尔自治区', '壮族自治区', '回族自治区', '特别行政区', '自治区', '自治州', '地区', '省', '市', '盟'];
+
+function placeCore(name: string): string {
+  const suffix = DIVISION_SUFFIXES.find((s) => name.endsWith(s) && name.length > s.length);
+  return suffix ? name.slice(0, -suffix.length) : name;
+}
+
+/** 法规名称里带不带所在省或所在市的地名：地方规定靠它认是不是当地的。 */
+export function namesRegion(lawName: string, region: Region): boolean {
+  return regionPlaces(region).some((place) => lawName.includes(placeCore(place)));
+}

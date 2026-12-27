@@ -26,3 +26,5 @@ ios/App/Info.plist
 ios/Broadcast/Info.plist
 ios/App/App.entitlements
 ios/Broadcast/Broadcast.entitlements
+# 离线法条库，几百 MB 以上，npm run build:law-db 生成
+data/

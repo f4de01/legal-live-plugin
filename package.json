@@ -35,7 +35,9 @@
     "eval:compare": "tsx tools/eval-compare.ts",
     "tests:on-base": "tsx tools/tests-on-base.ts",
     "probe:gov-search": "tsx tools/probe-gov-search.ts",
-    "probe:law-search": "tsx tools/probe-law-search.ts"
+    "probe:law-search": "tsx tools/probe-law-search.ts",
+    "build:law-db": "tsx tools/build-law-db.ts",
+    "probe:offline-law": "tsx tools/probe-offline-law.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

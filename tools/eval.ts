@@ -17,12 +17,15 @@
  * 每段按剧本里的时间喂转写片段；管线手上没有在途的处理时，直接跳到下一句（跳过的只是空等，量出来的耗时不变），
  * 所以一段剧本跑下来通常比它的时长短。--speed 是另外再按倍速压缩说话的间隔，会让一轮还没出完下一句就到，耗时偏长，只供试跑。
  *
+ * --law-db <离线法条库> 用离线库代替配置里的法律检索（试验，见 docs/接口/离线法条库.md）：不花法睿积分，开跑前打印的积分预估不适用，大模型和政府网站搜索照样花钱。
+ *
  * 结果写到 <目录>/<开始时间> <模型>/：结果.json（并排比较读它）和 报告.md（律师读、打分）。每跑完一段就重写一次，中途停下也留着已跑完的。
  * 两次比较：npm run eval:compare -- <前一次的结果.json> <后一次的结果.json>
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { createNodeHost } from '../src/cli/host.ts';
 import { countSearches, type ScenarioResult } from '../src/eval/measure.ts';
@@ -32,6 +35,7 @@ import { renderReport } from '../src/eval/report.ts';
 import { admitRun, buildRunFile, mergeScenarios, planResume, resumeMeta, secondsText as seconds, STAGE_INFO, STAGES } from '../src/eval/run.ts';
 import { createGovSearch } from '../src/gov/create.ts';
 import { createLawSearch } from '../src/law/create.ts';
+import { createOfflineLawSearch } from '../src/law/offline.ts';
 import { createLlmBackend } from '../src/llm/create.ts';
 
 const DIR = 'scenarios';
@@ -42,6 +46,7 @@ const { values, positionals } = parseArgs({
     speed: { type: 'string', default: '1' },
     out: { type: 'string', default: 'evals' },
     into: { type: 'string' },
+    'law-db': { type: 'string' },
     all: { type: 'boolean', default: false },
   },
 });
@@ -70,12 +75,13 @@ console.log(gate.message);
 const host = createNodeHost();
 const { config } = host;
 const llm = createLlmBackend(config, host.fetch);
-const law = createLawSearch(config, host.fetch);
+const lawDb = values['law-db'];
+const law = lawDb ? createOfflineLawSearch(new DatabaseSync(lawDb, { readOnly: true })) : createLawSearch(config, host.fetch);
 const gov = createGovSearch(config, host.fetch);
 /** 检索额度用完时记下原因：手上这一段不再喂转写片段，也不记结果。 */
 const quota = watchQuota(law);
 
-const label = `${config.llm.backend} ${config.llm.model} · 法规 ${config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
+const label = `${config.llm.backend} ${config.llm.model} · 法规 ${lawDb ? 'offline' : config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
 const { outDir, meta, previous } = values.into && plan ? { outDir: values.into, meta: resumeMeta(plan.last, label, commit()), previous: plan.previous } : fresh();
 mkdirSync(outDir, { recursive: true });
 

@@ -5,7 +5,7 @@
 
 import { isRecord } from '../json.ts';
 import type { Statute } from '../law/search.ts';
-import { regionPlaces, type Region } from '../region.ts';
+import { namesRegion, type Region } from '../region.ts';
 import { withoutAsked } from './trigger.ts';
 
 /** 没识别出地域时，排在追问第一条的问题。 */
@@ -20,14 +20,6 @@ export function readRegion(value: unknown): Region | null {
   return province || city ? { province, city } : null;
 }
 
-/** 行政区划名称的后缀，长的在前；去掉后用来在法规名称里找地名，如「江苏省」找「江苏」。 */
-const DIVISION_SUFFIXES = ['维吾尔自治区', '壮族自治区', '回族自治区', '特别行政区', '自治区', '自治州', '地区', '省', '市', '盟'];
-
-function placeCore(name: string): string {
-  const suffix = DIVISION_SUFFIXES.find((s) => name.endsWith(s) && name.length > s.length);
-  return suffix ? name.slice(0, -suffix.length) : name;
-}
-
 /** 效力级别以「地方」开头的（地方性法规、地方政府规章等）是地方规定，只在当地适用。 */
 function isLocal(statute: Statute): boolean {
   return statute.level.startsWith('地方');
@@ -40,7 +32,7 @@ function isLocal(statute: Statute): boolean {
 export function appliesIn(statute: Statute, region: Region | null): boolean {
   if (!isLocal(statute)) return true;
   if (!region) return false;
-  return regionPlaces(region).some((place) => statute.lawName.includes(placeCore(place)));
+  return namesRegion(statute.lawName, region);
 }
 
 /**
