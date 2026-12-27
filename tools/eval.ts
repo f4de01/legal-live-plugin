@@ -18,6 +18,7 @@
  * 所以一段剧本跑下来通常比它的时长短。--speed 是另外再按倍速压缩说话的间隔，会让一轮还没出完下一句就到，耗时偏长，只供试跑。
  *
  * --law-db <离线法条库> 用离线库代替配置里的法律检索（试验，见 docs/接口/离线法条库.md）：不花法睿积分，开跑前打印的积分预估不适用，大模型和政府网站搜索照样花钱。
+ * --model-articles 和 --law-db 一起用：每次检索前另让大模型点名可能适用的法规和条号，到离线库取原文（多一次大模型调用）；点了哪些、库里有没有，写到结果目录的 模型点名.json。
  *
  * 结果写到 <目录>/<开始时间> <模型>/：结果.json（并排比较读它）和 报告.md（律师读、打分）。每跑完一段就重写一次，中途停下也留着已跑完的。
  * 两次比较：npm run eval:compare -- <前一次的结果.json> <后一次的结果.json>
@@ -29,6 +30,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 import { createNodeHost } from '../src/cli/host.ts';
 import { countSearches, type ScenarioResult } from '../src/eval/measure.ts';
+import { withModelArticles, type ModelArticlesOptions } from '../src/eval/model-articles.ts';
 import { quotaStopReport, watchQuota } from '../src/eval/quota.ts';
 import { evaluateScenario } from '../src/eval/replay.ts';
 import { renderReport } from '../src/eval/report.ts';
@@ -36,6 +38,7 @@ import { admitRun, buildRunFile, mergeScenarios, planResume, resumeMeta, seconds
 import { createGovSearch } from '../src/gov/create.ts';
 import { createLawSearch } from '../src/law/create.ts';
 import { createOfflineLawSearch } from '../src/law/offline.ts';
+import type { LawSearch } from '../src/law/search.ts';
 import { createLlmBackend } from '../src/llm/create.ts';
 
 const DIR = 'scenarios';
@@ -47,6 +50,7 @@ const { values, positionals } = parseArgs({
     out: { type: 'string', default: 'evals' },
     into: { type: 'string' },
     'law-db': { type: 'string' },
+    'model-articles': { type: 'boolean', default: false },
     all: { type: 'boolean', default: false },
   },
 });
@@ -76,12 +80,15 @@ const host = createNodeHost();
 const { config } = host;
 const llm = createLlmBackend(config, host.fetch);
 const lawDb = values['law-db'];
-const law = lawDb ? createOfflineLawSearch(new DatabaseSync(lawDb, { readOnly: true })) : createLawSearch(config, host.fetch);
+if (values['model-articles'] && !lawDb) throw new Error('--model-articles 要和 --law-db 一起用');
+/** 模型每次检索点名的法条，--model-articles 时才有。 */
+const namedArticles: Parameters<ModelArticlesOptions['named']>[0][] = [];
+const law = lawDb ? offlineLaw(lawDb) : createLawSearch(config, host.fetch);
 const gov = createGovSearch(config, host.fetch);
 /** 检索额度用完时记下原因：手上这一段不再喂转写片段，也不记结果。 */
 const quota = watchQuota(law);
 
-const label = `${config.llm.backend} ${config.llm.model} · 法规 ${lawDb ? 'offline' : config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
+const label = `${config.llm.backend} ${config.llm.model} · 法规 ${lawDb ? `offline${values['model-articles'] ? '＋模型点名' : ''}` : config.lawSearch.backend} · 政府网站 ${config.govSearch.backend}${speed === 1 ? '' : ` · ${speed} 倍速`}`;
 const { outDir, meta, previous } = values.into && plan ? { outDir: values.into, meta: resumeMeta(plan.last, label, commit()), previous: plan.previous } : fresh();
 mkdirSync(outDir, { recursive: true });
 
@@ -111,6 +118,7 @@ for (const [index, name] of toRun.entries()) {
   const run = buildRunFile(meta, all);
   writeFileSync(join(outDir, '结果.json'), `${JSON.stringify(run, null, 2)}\n`);
   writeFileSync(join(outDir, '报告.md'), renderReport(run));
+  if (values['model-articles']) writeFileSync(join(outDir, '模型点名.json'), `${JSON.stringify(namedArticles, null, 2)}\n`);
 }
 
 const { summary } = buildRunFile(meta, all);
@@ -129,6 +137,12 @@ if (stop) {
   const { lines, exitCode } = quotaStopReport(stop, toRun.slice(results.length), outDir);
   for (const line of lines) console.error(line);
   process.exit(exitCode);
+}
+
+function offlineLaw(path: string): LawSearch {
+  const db = new DatabaseSync(path, { readOnly: true });
+  const search = createOfflineLawSearch(db);
+  return values['model-articles'] ? withModelArticles({ llm, db, search, named: (result) => namedArticles.push(result) }) : search;
 }
 
 /** 新跑一次：结果写到 <--out>/<开始时间> <模型>/。 */

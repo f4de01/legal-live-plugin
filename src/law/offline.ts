@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite';
 import { namesRegion, type Region } from '../region.ts';
 import type { LawSearch, Statute } from './search.ts';
 
@@ -27,6 +27,7 @@ export interface OfflineArticle {
 export function createSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE article (id INTEGER PRIMARY KEY, law_name TEXT, article TEXT, text TEXT, level TEXT, province TEXT, effective_date TEXT);
+    CREATE INDEX article_law ON article (law_name);
     CREATE VIRTUAL TABLE words USING fts5(law_name, text, content='', tokenize='unicode61');
   `);
 }
@@ -72,15 +73,29 @@ function select(db: DatabaseSync, match: string, where: string, params: SQLInput
        WHERE words MATCH ? AND ${where} ORDER BY bm25(words, 1, 1) LIMIT ?`,
     )
     .all(match, ...params, limit)
-    .map((row) => ({
-      lawName: String(row.law_name),
-      article: String(row.article),
-      text: String(row.text),
-      level: String(row.level),
-      // 来源约一半的地方政府规章没有施行日期，「现行」的标记不能全信，照实写给律师看
-      validity: row.effective_date ? '现行有效' : '现行有效（离线库缺施行日期，请核实）',
-      inForce: true,
-    }));
+    .map(toStatute);
+}
+
+function toStatute(row: Record<string, SQLOutputValue>): Statute {
+  return {
+    lawName: String(row.law_name),
+    article: String(row.article),
+    text: String(row.text),
+    level: String(row.level),
+    // 来源约一半的地方政府规章没有施行日期，「现行」的标记不能全信，照实写给律师看
+    validity: row.effective_date ? '现行有效' : '现行有效（离线库缺施行日期，请核实）',
+    inForce: true,
+  };
+}
+
+/** 库里全部法规名称，不重复。 */
+export function lawNames(db: DatabaseSync): string[] {
+  return db.prepare('SELECT DISTINCT law_name FROM article').all().map((row) => String(row.law_name));
+}
+
+/** 一部法规的全部法条，名称要和库里的一字不差。 */
+export function articlesOf(db: DatabaseSync, lawName: string): Statute[] {
+  return db.prepare('SELECT law_name, article, text, level, effective_date FROM article WHERE law_name = ?').all(lawName).map(toStatute);
 }
 
 /** 连续的汉字切成相邻两字的词，「经济补偿」→ 经济、济补、补偿；两字的检索词（押金、彩礼）也查得到。 */

@@ -1,15 +1,18 @@
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
+import { withModelArticles, type NamedArticle } from '../src/eval/model-articles.ts';
 import { createOfflineLawSearch, createSchema, insertArticles, type OfflineArticle } from '../src/law/offline.ts';
 
 const BASE: OfflineArticle = { lawName: '', article: '第一条', text: '', level: '法律', province: '', effectiveDate: '2020-01-01' };
 
-function library(...articles: Partial<OfflineArticle>[]) {
+function database(...articles: Partial<OfflineArticle>[]) {
   const db = new DatabaseSync(':memory:');
   createSchema(db);
   insertArticles(db, articles.map((a) => ({ ...BASE, ...a })));
-  return createOfflineLawSearch(db);
+  return db;
 }
+
+const library = (...articles: Partial<OfflineArticle>[]) => createOfflineLawSearch(database(...articles));
 
 const PREPAID = { text: '消费者有权要求退还押金。', level: '地方性法规' };
 
@@ -46,5 +49,32 @@ describe('离线法条库检索', () => {
 
   it('检索词里没有汉字时查不到，不报错', async () => {
     expect(await library({ lawName: '甲法', text: '押金' }).search({ query: 'OR "', region: null })).toEqual([]);
+  });
+});
+
+describe('模型点名法条，再到离线库取原文', () => {
+  const db = database({ lawName: '中华人民共和国甲法', article: '第四十七条', text: '库里的原文' }, { lawName: '乙法', text: '押金' });
+  const run = async (answer: string) => {
+    const named: NamedArticle[][] = [];
+    const errors: (string | undefined)[] = [];
+    const law = withModelArticles({
+      llm: { async *stream() { yield await Promise.resolve(answer); } },
+      db,
+      search: createOfflineLawSearch(db),
+      named: ({ articles, error }) => { named.push(articles); errors.push(error); },
+    });
+    return { statutes: await law.search({ query: '押金', region: null }), named, errors };
+  };
+
+  it('条文出自库里、排在前面；库里没有的条号丢掉并记下', async () => {
+    const { statutes, named } = await run('{"articles":[{"law":"《甲法》","article":"第47条"},{"law":"甲法","article":"第九百条"},null]}');
+    expect(statutes.map((s) => s.text)).toEqual(['库里的原文', '押金']);
+    expect(named).toEqual([[{ lawName: '甲法', article: '第47条', found: true }, { lawName: '甲法', article: '第九百条', found: false }]]);
+  });
+
+  it('模型答得不是 JSON 时照用检索词查到的，并记下原因', async () => {
+    const { statutes, errors } = await run('抱歉');
+    expect(statutes.map((s) => s.lawName)).toEqual(['乙法']);
+    expect(errors[0]).toBeTruthy();
   });
 });
