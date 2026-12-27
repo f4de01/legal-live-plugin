@@ -45,10 +45,12 @@ enum ScreenPurpose: Equatable {
     /// 录音识别（#85，检查点 3i）：只看识别，不调法睿、不调 DeepSeek，不管设置页怎么选都用假后端。
     /// 设置页留在真实后端时，循环跑的时候每句都会花钱。
     case listen
+    /// 直播（#88）：照设置页。
+    case live
 
     func usesFakeBackend(settingsSayFake: Bool) -> Bool {
         switch self {
-        case .replay: return settingsSayFake
+        case .replay, .live: return settingsSayFake
         case .listen: return true
         }
     }

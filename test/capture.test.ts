@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { startCapture, type Capture } from '../src/capture/capture.ts';
+import { createFrameReader, startCapture, type Capture } from '../src/capture/capture.ts';
+import { isRecord } from '../src/json.ts';
 import type { Indicator, Speaker } from '../src/pipeline/types.ts';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-capture.mjs', import.meta.url));
@@ -23,7 +24,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** 起一个照剧本跑的采集小工具替身，记下交出来的音频和采集指示。 */
+/** 起一个照剧本跑的采集工具替身，记下交出来的音频和采集指示。 */
 function run(runs: Action[][], { command = process.execPath, restartDelayMs = 50, lawyerQuietMs = undefined as number | undefined } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'capture-test-'));
   dirs.push(dir);
@@ -59,7 +60,7 @@ async function until(check: () => boolean, ms = 5000) {
   }
 }
 
-describe('采集：读采集小工具的两路声音', () => {
+describe('采集：读采集工具的两路声音（回归保护）', () => {
   it('连麦者和律师两路的音频分开交出，16 位样本换成 [-1, 1]', async () => {
     const { audio } = run([[
       { audio: 'caller', samples: [16384, -32768] },
@@ -83,6 +84,32 @@ describe('采集：读采集小工具的两路声音', () => {
     ]]);
     await until(() => audio.length === 1);
     expect(audio[0]?.samples).toEqual([0.5, 0.25]);
+  });
+});
+
+describe('采集：固定的样例帧（#88，iPad 的解析拿同一份对）', () => {
+  const sample: unknown = JSON.parse(readFileSync(new URL('./fixtures/capture-frames.json', import.meta.url), 'utf8'));
+  if (!isRecord(sample) || typeof sample.base64 !== 'string') throw new Error('样例帧读不了');
+  const bytes = Buffer.from(sample.base64, 'base64');
+
+  it.each([1, 7, bytes.length])('每次到 %i 字节，读出的声音和状态都对得上', (size) => {
+    const read = createFrameReader();
+    const frames: unknown[] = [];
+    for (let at = 0; at < bytes.length; at += size) {
+      read(bytes.subarray(at, at + size), (frame) => {
+        if (frame.kind === 'audio') frames.push({ speaker: frame.speaker, samples: [...frame.samples] });
+        else {
+          const { channel, indicator, device } = frame;
+          frames.push({
+            speaker: channel === 'caller' ? '连麦者' : '律师',
+            level: indicator.level,
+            reason: indicator.level === 'ok' ? '' : indicator.reason,
+            device,
+          });
+        }
+      });
+    }
+    expect(frames).toEqual(sample.expected);
   });
 });
 

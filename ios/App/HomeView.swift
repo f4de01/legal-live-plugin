@@ -1,7 +1,7 @@
 import ReplayKit
 import SwiftUI
 
-/// 首页：签名还剩几天、挑一段文字剧本回放、两路录音识别（检查点 3i）、开始采集（检查点 2i 量电平）、看电平报告和日志。
+/// 首页：签名还剩几天、直播副屏（#88）、挑一段文字剧本回放、两路录音识别（检查点 3i）、开始采集（检查点 2i 量电平）、看电平报告和日志。
 struct HomeView: View {
     private let scripts = Script.bundled()
     @State private var starter = BroadcastStarter()
@@ -14,6 +14,7 @@ struct HomeView: View {
                     Text(Signing.current.daysLeftText())
                     Text("版本 \(AppVersion.text)").foregroundStyle(.secondary)
                 }
+                LiveSection(backend: settings.summary)
                 Section {
                     NavigationLink("设置") { SettingsView() }
                     Text(settings.summary).foregroundStyle(.secondary)

@@ -10,6 +10,7 @@
 | 主 App | `ios/App/` | 首页、设置页（密钥存钥匙串）、副屏（WKWebView）、Swift 宿主（代发请求边收边转、写文字记录、读设置）、日志页 |
 | 采集工具 | `ios/Broadcast/` | iPhone 上的采集工具，用屏幕广播上传扩展（Broadcast Upload Extension）实现。现在是检查点 2i 的工具（#83）：两路声音分开量电平，写成「电平报告」，不存声音；做法见 `checkpoints/02i-屏幕广播电平/` |
 | 录音识别 | `ios/Listen/`、`ios/App/SherpaModels.swift`、`ios/App/ListenSession.swift` | 两路录音进 iOS 版 sherpa-onnx、转写交给核心、跑完出报告（#85，检查点 3i）。`Listen/` 是不碰设备的部分，有 Swift 单元测试；模型和录音怎么进安装包见 `docs/语音识别.md`「iPad」 |
+| 直播 | `ios/App/LiveSession.swift`、`ios/Listen/Capture*.swift` | 直播间开播（#88）：等电脑上的采集工具经数据线连来，两路声音进识别，报采集指示。怎么用、怎么验见 `docs/采集.md`；`Capture*.swift` 有 Swift 单元测试，收连接的那个在构建机上真的连一遍 |
 | 识别资源 | `dist/ipad-asr/`（`npm run build:ipad-asr` 生成） | 模型、分好的热词、断句规矩、合成语音的两路录音；`SherpaOnnxC.xcframework` 由流水线下载到 `ios/Frameworks/`。都不进仓库 |
 | 两边共用 | `ios/Shared/` | 日志、读签名到期时间、电平报告的存放和读写 |
 | 网页那一侧 | `src/ipad/` | 核心包里的副屏通道、和 Swift 外壳的消息约定（`bridge.ts`）、假后端、「安装」标签 |
@@ -19,7 +20,7 @@
 
 `npm run check` 不碰 `ios/`，在 Windows 上照样跑。Windows 上编不了 Swift，Swift 只在构建机上编译、测试（见下面「触发编译」）。
 
-**Swift 单元测试只测纯计算**：格式解析、采样换算、统计这类不碰 UIKit、ReplayKit、钥匙串、网络的代码。写这类代码时放进单独的文件，加到 `ios/Package.swift` 的 `sources` 里，在 `ios/Tests/` 下写测试，手工造输入（例如 `LevelMeterTests` 造各种格式的声音缓冲）。它守得住格式、大小端、换算这类算错的地方，守不住系统接口用错：#83 里取声音缓冲的两次调用参数不一致，是审查看出来的；把它放回去，手工造的缓冲照样读得出，测试不红（造的缓冲是一整块对齐的内存，真机送来的不一定）。接口怎么调，照苹果文档写、靠审查和真机。屏幕广播、识别、网络收发、钥匙串仍只在真机上验，靠报告和日志排查。
+**Swift 单元测试只测纯计算**：格式解析、采样换算、统计这类不碰 UIKit、ReplayKit、钥匙串、网络的代码。写这类代码时放进单独的文件，加到 `ios/Package.swift` 的 `sources` 里，在 `ios/Tests/` 下写测试，手工造输入（例如 `LevelMeterTests` 造各种格式的声音缓冲）。它守得住格式、大小端、换算这类算错的地方，守不住系统接口用错：#83 里取声音缓冲的两次调用参数不一致，是审查看出来的；把它放回去，手工造的缓冲照样读得出，测试不红（造的缓冲是一整块对齐的内存，真机送来的不一定）。接口怎么调，照苹果文档写、靠审查和真机。屏幕广播、识别、代发网络请求、钥匙串仍只在真机上验，靠报告和日志排查。
 
 **核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。`test/ipad-app.test.ts` 的 `NEWER_THAN_SAFARI_16` 列着 Safari 16.0 以后才有的接口，测试拿掉它们再跑整段剧本；核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有，16.0 以后的加进这张表。不光是新函数，新的用法也算：#97 里 `for await (const bytes of response.body)` 在 iPad 上报 `undefined is not a function`（`ReadableStream` 的异步遍历 Safari 27 才有），流式返回改用 `getReader()` 逐块读。现成的兼容检查（eslint-plugin-compat 7.0.2）试过，这些接口它一个都不报，所以没用。
 

@@ -1,5 +1,5 @@
 /**
- * 实时两路进识别：一条命令起采集小工具、本机语音识别、核心管线和副屏。连麦者一路是开播软件（配置 capture.processName，
+ * 实时两路进识别：一条命令起采集工具、本机语音识别、核心管线和副屏。连麦者一路是开播软件（配置 capture.processName，
  * 默认直播伴侣）连同子进程树播放的声音，律师一路是默认麦克风；转写片段送进核心管线，副屏上看结果，「采集」指示反映小工具的状态。
  *
  *   npm run live [-- --no-open] [--port 0] [--out 识别结果.txt]
@@ -8,7 +8,7 @@
  * 退出时还打印三段耗时和两路语音识别的定稿延迟（#49）；带 --out 时另写进它旁边的「<名字>.耗时.md」。
  *
  * 只供工程师在 Windows 上开发测试（#26），律师的 Mac 上换成 Swift 写的同形态小工具（#60）。
- * 采集小工具（capture/windows/）还没编译、或源码比编出来的程序新时，先自动编译。按 Ctrl+C 退出并写下文字记录。
+ * 采集工具（capture/windows/）还没编译、或源码比编出来的程序新时，先自动编译。按 Ctrl+C 退出并写下文字记录。
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, statSync, writeFileSync } from 'node:fs';
@@ -60,7 +60,7 @@ reportRecognition(null);
 const finals: TranscriptSegment[] = [];
 const liveStartedAt = Date.now();
 // 每一路已交给识别的音频有多长（毫秒），和片段的 atMs 同一个时钟：都从这一路第一次收到音频算起。
-// 采集小工具重启不换识别的那一路，两者照旧对得上。定稿送出时减去最后一个字的时刻，就是这一句的定稿延迟
+// 采集工具重启不换识别的那一路，两者照旧对得上。定稿送出时减去最后一个字的时刻，就是这一句的定稿延迟
 const heardMs: Record<Speaker, number> = { 连麦者: 0, 律师: 0 };
 const onSegment = (segment: TranscriptSegment) => {
   if (segment.final) {
@@ -92,7 +92,7 @@ process.on('exit', () => {
 const capture = startCapture({
   command: tool,
   args: ['--process', config.capture.processName],
-  buildHint: '先跑 npm run capture:build 编译采集小工具',
+  buildHint: '先跑 npm run capture:build 编译采集工具',
   onAudio: (speaker, samples, sampleRate) => {
     heardMs[speaker] += (samples.length / sampleRate) * 1000;
     channels[speaker].accept(samples, sampleRate);
@@ -100,21 +100,21 @@ const capture = startCapture({
   onStatus: statusIndicator(session, 'capture', '采集'),
   onLog: (line) => console.log(`[${elapsed()}s] ${line}`),
 });
-// 退出（Ctrl+C）时带走采集小工具
+// 退出（Ctrl+C）时带走采集工具
 process.on('exit', () => void capture.stop());
 console.log(`实时采集中：连麦者一路采 ${config.capture.processName} 连子进程树，律师一路采默认麦克风。按 Ctrl+C（或输入 q 回车）退出并写下文字记录。`);
 // 开播前自检（#52）：采集、识别已经起来了，不等它；失败或太慢只在检索指示上报提醒
 void selfCheck(config, { fetch: session.host.fetch, warn: pipeline.beginSelfCheck(), log: (line) => console.log(`[${elapsed()}s] ${line}`) });
 
-/** 采集小工具没编译、或源码改过了：用 Windows 自带的 C# 编译器重新编一遍。 */
+/** 采集工具没编译、或源码改过了：用 Windows 自带的 C# 编译器重新编一遍。 */
 function buildIfStale() {
-  const sources = ['LiveCapture.cs', 'WindowsAudio.cs', 'build.cmd'].map((name) => `${captureDir}${name}`);
+  const sources = ['LiveCapture.cs', 'SoundingPrograms.cs', 'UsbLink.cs', 'WindowsAudio.cs', 'build.cmd'].map((name) => `${captureDir}${name}`);
   const builtAt = existsSync(tool) ? statSync(tool).mtimeMs : 0;
   if (sources.every((source) => statSync(source).mtimeMs <= builtAt)) return;
-  console.log('采集小工具要（重新）编译 …');
+  console.log('采集工具要（重新）编译 …');
   const result = spawnSync('cmd', ['/c', `${captureDir}build.cmd`], { stdio: 'inherit' });
   if (result.status !== 0) {
-    console.error('采集小工具编译失败，看上面的错误；也可以单独跑 npm run capture:build。');
+    console.error('采集工具编译失败，看上面的错误；也可以单独跑 npm run capture:build。');
     process.exit(1);
   }
 }

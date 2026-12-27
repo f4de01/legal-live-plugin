@@ -44,6 +44,11 @@ final class CoreSettingsTests: XCTestCase {
         XCTAssertTrue(ScreenPurpose.listen.usesFakeBackend(settingsSayFake: true))
     }
 
+    func testLiveFollowsSettings() {
+        XCTAssertFalse(ScreenPurpose.live.usesFakeBackend(settingsSayFake: false))
+        XCTAssertTrue(ScreenPurpose.live.usesFakeBackend(settingsSayFake: true))
+    }
+
     func testReplayFollowsSettings() {
         XCTAssertFalse(ScreenPurpose.replay.usesFakeBackend(settingsSayFake: false))
         XCTAssertTrue(ScreenPurpose.replay.usesFakeBackend(settingsSayFake: true))

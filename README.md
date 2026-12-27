@@ -21,10 +21,11 @@ copy config.example.json config.local.json
 | --- | --- |
 | `npm run replay -- scenarios/劳动-口头辞退.txt` | 回放一段剧本，自动打开副屏网页 |
 | `npm run listen -- --caller 连麦者.wav --lawyer 律师.wav [--out 识别结果.txt]` | 两路录音按真实速度进本机语音识别，转写送进核心管线，副屏和回放一样；结束时打印识别延迟和处理器占用。要先 `npm run asr:models` 并在配置里加 `asr`，见 `docs/语音识别.md` |
-| `npm run live [-- --no-open] [--port 0]` | 只在 Windows 上：一条命令起采集小工具、本机语音识别、核心管线和副屏，连麦者一路采直播伴侣（配置 `capture.processName`）连子进程树播放的声音，律师一路采默认麦克风。小工具没编译或源码改过时自动编译；启动时顺带做开播前自检，外部依赖连不上或太慢时检索指示报提醒。供工程师开发测试，见 `docs/采集.md` |
+| `npm run live [-- --no-open] [--port 0]` | 只在 Windows 上：一条命令起采集工具、本机语音识别、核心管线和副屏，连麦者一路采直播伴侣（配置 `capture.processName`）连子进程树播放的声音，律师一路采默认麦克风。小工具没编译或源码改过时自动编译；启动时顺带做开播前自检，外部依赖连不上或太慢时检索指示报提醒。供工程师开发测试，见 `docs/采集.md` |
 | `npm run self-check [-- --times 5] [--save 代理开]` | 单独跑开播前自检（`live` 启动时也自动跑一遍）：DeepSeek 取模型列表、法睿发不带 Key 的空请求，每个依赖 3 次，打印每次耗时和汇总；`--save` 把输出另存到本机 `records/自检/`，文件名带上标签。不花钱、不扣法睿积分，结果记在 `docs/接口/连接失败.md`「开播前自检」 |
 | `npm run live:selftest` | 只在 Windows 上：假开播软件念两句话，跑一遍真的 `npm run live`，查采集指示和连麦者的转写。不联网、不花钱，会放出约 15 秒合成语音。改了采集就跑 |
-| `npm run capture:build` | 用 Windows 自带的 C# 编译器编出采集小工具 `capture/windows/bin/live-capture.exe`（不进仓库），不用装 SDK、不用 Docker |
+| `npm run ipad-link:selftest [-- --speak]` | 采集工具经数据线送给 iPad 这一段的自测：假的苹果设备服务和假 iPad，查接上、断开重连、被顶替。不联网、不花钱；`--speak` 另放两句合成语音。改了 `capture/windows/` 就跑，见 `docs/采集.md` |
+| `npm run capture:build` | 用 Windows 自带的 C# 编译器编出采集工具 `capture/windows/bin/live-capture.exe`（不进仓库），不用装 SDK、不用 Docker |
 | `npm run asr:models` | 下载语音识别的两个模型到 `models/`（不进仓库），已有的跳过 |
 | `npm run asr:score -- <剧本> <识别结果>` | 对照剧本给识别结果打分：分说话人的错字率，热词表里法律术语认对几次 |
 | `npm run asr:tts -- <剧本> <目录>` | 只在 Windows 上：用自带的中文语音把剧本合成两路录音（`caller.wav`、`lawyer.wav`），给 iPad 的录音识别带上，见 `docs/语音识别.md`「iPad」 |
@@ -55,8 +56,8 @@ copy config.example.json config.local.json
 - `src/script/`：剧本解析。
 - `src/record/`：文字记录，把每一次连麦写成本机的一份 Markdown，一场直播一个文件夹。
 - `src/asr/`：本机语音识别（sherpa-onnx）。`recognizer.ts` 每路一个识别流，流式出临时片段、一句说完用非流式模型定稿；`hotwords.ts` 读热词表 `asr/热词-法律术语.txt` 并按模型词表分词；`score.ts` 打分。识别输出不确定，不进核心管线的测试，质量用录音打分，见 `docs/语音识别.md`、`docs/接口/sherpa-onnx.md`。
-- `src/capture/`：实时采集。把采集小工具当子进程跑，读它标准输出里的两路音频和状态（帧格式写在 `capture.ts` 开头），小工具退出、起不来或输出乱了时采集指示写明原因、两路补一段静音让说到一半的话定稿、过一会儿重启。测试用一个照帧格式写的 Node 替身（`test/capture.test.ts`、`test/fixtures/fake-capture.mjs`）。
-- `capture/windows/`：Windows 采集小工具（C#，只用 .NET Framework 4.x 自带的编译器）。`WindowsAudio.cs` 是按进程采集和麦克风，检查点 1W 的验证工具也编它；`LiveCapture.cs` 是小工具本身。
+- `src/capture/`：实时采集。把采集工具当子进程跑，读它标准输出里的两路音频和状态（帧格式写在 `capture.ts` 开头），小工具退出、起不来或输出乱了时采集指示写明原因、两路补一段静音让说到一半的话定稿、过一会儿重启。测试用一个照帧格式写的 Node 替身（`test/capture.test.ts`、`test/fixtures/fake-capture.mjs`）。
+- `capture/windows/`：Windows 采集工具（C#，只用 .NET Framework 4.x 自带的编译器）。`WindowsAudio.cs` 是按进程采集和麦克风，检查点 1W 的验证工具也编它；`LiveCapture.cs` 是工具本身：双击打开时两路送给 iPad（#88），被 `npm run live` 带起来时写标准输出；`UsbLink.cs` 经数据线连 iPad。
 - `src/cli/session.ts`：回放、录音识别和实时采集共用的接线（Node 宿主上起核心、副屏、打印、采集和识别的状态指示）。`src/cli/listen.ts`：录音进识别的命令。`src/cli/live.ts`：实时采集的命令。
 - `src/cli/replay.ts`：回放命令。副屏上的「切到下一位」「重新查」在回放时照样生效，文字记录写进配置的 `records.dir`（默认仓库根目录的 `records/`，不进仓库）。
 - `tools/smoke.ts`：冒烟检查，假法睿和假 DeepSeek 搜索回放 `tools/fixtures/` 里录的真实返回。`tools/preview-screen.ts`：副屏预览。`tools/trigger-report.ts`：触发规则报告。`tools/tests-on-base.ts`：新测试在旧代码上跑。`tools/probe-gov-search.ts`：政府网站搜索的真实接口探测。`tools/config-check.ts`：本机配置检查。

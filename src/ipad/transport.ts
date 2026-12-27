@@ -6,13 +6,13 @@
  * - 宿主：页面里有 WebKit 消息通道 legalLive 时，经它请 Swift 外壳代办（src/ipad/bridge.ts）；
  *   没有时用加载副屏网页之前放在 globalThis.legalLiveHost 的宿主（测试、浏览器里预览）。
  * - 启动参数：外壳在页面脚本之前放 globalThis.legalLiveLaunch，写明要回放的剧本和签名到期时间。
- * - 核心起来以后放在 globalThis.legalLive，并发 { kind: 'ready' } 告诉外壳。录音识别（#85）时外壳经它
- *   把转写片段喂进核心（legalLive.ingest），识别出错、恢复时报识别指示（legalLive.recognition）。
+ * - 核心起来以后放在 globalThis.legalLive，并发 { kind: 'ready' } 告诉外壳。录音识别（#85）和开播（#88）时外壳经它
+ *   把转写片段喂进核心（legalLive.ingest），识别出错、恢复时报识别指示（legalLive.recognition），开播时另报采集指示（legalLive.capture）。
  * 快捷键绑定不发：iPad 上点副屏的大按钮，按钮上的键名照网页里写的默认值。
  */
 import { errorOrOk, parseScript, startCore, type Core, type Host } from '../core.ts';
 import { isRecord } from '../json.ts';
-import type { ScreenEvent, TranscriptSegment } from '../pipeline/types.ts';
+import type { Indicator, ScreenEvent, TranscriptSegment } from '../pipeline/types.ts';
 import type * as Desktop from '../screen/transport.js';
 import { createBridge, type Bridge, type ShellMessage } from './bridge.ts';
 import { FAKE_BACKEND_CONFIG } from './fake-backend.ts';
@@ -43,6 +43,8 @@ export interface Live {
   parseScript: typeof parseScript;
   /** 识别指示：null 是正常，否则是出错原因（模型缺失、加载失败、定稿模型出错）。只在变了时发给副屏。 */
   recognition(problem: string | null): void;
+  /** 采集指示（#88）：开播时外壳把两路的状态、采集工具接没接上合成一个报来（ios/Listen/CaptureMonitor.swift）。只在变了时发给副屏。 */
+  capture(indicator: Indicator): void;
   /**
    * 喂一个转写片段，交给当时的核心（外壳喂识别结果用它）。退到后台收尾时，旧的一场一开始收尾就不再收片段，
    * 片段等新的一场起来后按先后进去，不丢（#94）。
@@ -62,7 +64,9 @@ export const connect: typeof Desktop.connect = ({ onEvent }) => {
 
   const emit = (event: ScreenEvent) => onEvent(event);
   showInstall(launch.installExpiresAt, emit);
-  const recognition = recognitionIndicator(emit);
+  const showRecognition = shellIndicator(emit, 'recognition');
+  const recognition = (problem: string | null) => showRecognition(errorOrOk(problem));
+  const capture = shellIndicator(emit, 'capture');
   /** 交给当时的核心：started 在收尾一开始就换成新的一场，之后的片段等它起来。 */
   const ingest = (segment: TranscriptSegment) => void started?.then((core) => core.pipeline.ingest(segment), () => {});
   /** 起一个核心（新的一场）：起来后放上 globalThis.legalLive，告诉外壳 ready。 */
@@ -75,7 +79,7 @@ export const connect: typeof Desktop.connect = ({ onEvent }) => {
     });
     void core.then(
       (ready) => {
-        globalThis.legalLive = { core: ready, parseScript, recognition, ingest };
+        globalThis.legalLive = { core: ready, parseScript, recognition, capture, ingest };
         bridge?.ready();
       },
       (error: unknown) => logError(`核心没起来：${error instanceof Error ? error.message : String(error)}`),
@@ -170,15 +174,14 @@ async function replay(
   log('剧本回放完毕');
 }
 
-/** 识别指示：和电脑上 listen 一样，只在变了时发。 */
-function recognitionIndicator(emit: (event: ScreenEvent) => void): Live['recognition'] {
+/** 外壳报的指示（识别、采集）：和电脑上 listen、live 一样，只在变了时发。 */
+function shellIndicator(emit: (event: ScreenEvent) => void, stage: 'recognition' | 'capture'): (indicator: Indicator) => void {
   let shown: string | undefined;
-  return (problem) => {
-    const indicator = errorOrOk(problem);
+  return (indicator) => {
     const key = JSON.stringify(indicator);
     if (key === shown) return;
     shown = key;
-    emit({ type: 'status', at: Date.now(), stage: 'recognition', ...indicator });
+    emit({ type: 'status', at: Date.now(), stage, ...indicator });
   };
 }
 

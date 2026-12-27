@@ -21,6 +21,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Windows 采集工具（#88）：跟安装包一起出，两边的帧格式、端口对得上。用 Windows 自带的编译器编，跑一遍连接自测（不用 iPad）
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: C# 编译检查
+        run: npm run csharp:check
+      - name: 编译采集工具、跑连接自测
+        run: npm run ipad-link:selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-capture-${{ github.run_number }}
+          path: capture/windows/bin/live-capture.exe
+          if-no-files-found: error
+
+  release-capture:
+    if: ${{ inputs.release }}
+    needs: [build, capture]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: live-capture-${{ github.run_number }}
+      - name: 采集工具放到同一个 Release 上
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload ios-latest live-capture.exe --clobber
+
   build:
     runs-on: macos-15
     timeout-minutes: 40

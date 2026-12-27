@@ -7,7 +7,7 @@ import WebKit
 /// - writeRecord：写进 App 的「文稿」目录下的 records/<场次>/<连麦者>，「文件」App 里看得到。
 /// - readConfig：设置页里的配置，密钥从钥匙串读（SettingsView.swift）。选了假后端时网页不来要。
 /// - log：网页里的日志记进 App 的日志。
-/// - ready：核心起来了；录音识别（ListenSession）这之后经 ingest、recognition 喂转写片段、报识别指示。
+/// - ready：核心起来了；录音识别（ListenSession）、直播（LiveSession）这之后经 ingest、recognition、capture 喂转写片段、报识别和采集指示。
 /// - ended：外壳请的收尾（endCore）办完了，当前这一位的文字记录已经写完（#94）。
 @MainActor
 final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
@@ -85,6 +85,12 @@ final class ShellBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
         let json = problem.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
             .flatMap { String(data: $0, encoding: .utf8) } ?? "null"
         webView?.evaluateJavaScript("globalThis.legalLive?.recognition(\(json)); true")
+    }
+
+    /// 采集指示（src/ipad/transport.ts 的 legalLive.capture）。
+    func capture(_ indicator: CaptureIndicator) {
+        guard let data = try? JSONSerialization.data(withJSONObject: indicator.json), let json = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript("globalThis.legalLive?.capture(\(json)); true")
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {

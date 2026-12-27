@@ -341,6 +341,16 @@ describe('iPad App：两路录音在 Swift 里识别，转写片段交给核心�
       'ok',
     ]);
   });
+
+  it('开播时外壳报采集指示：提醒、出错带原因上副屏，没变的不重发（#88）', async () => {
+    const { live, events } = await listening();
+    live.capture({ level: 'error', reason: '没找到采集工具' });
+    live.capture({ level: 'error', reason: '没找到采集工具' });
+    live.capture({ level: 'warning', reason: '连麦者一路：连续 60 秒没声音' });
+    live.capture({ level: 'ok' });
+    const statuses = events.flatMap((e) => (e.type === 'status' && e.stage === 'capture' ? [e.level === 'ok' ? 'ok' : `${e.level}：${e.reason}`] : []));
+    expect(statuses).toEqual(['error：没找到采集工具', 'warning：连麦者一路：连续 60 秒没声音', 'ok']);
+  });
 });
 
 describe('iPad App：配置从设置页来（#81）', () => {

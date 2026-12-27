@@ -10,7 +10,7 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist "%~dp0bin" mkdir "%~dp0bin"
-"%CSC%" /nologo /codepage:65001 /optimize+ /out:"%~dp0bin\live-capture.exe" /r:System.Management.dll "%~dp0LiveCapture.cs" "%~dp0WindowsAudio.cs"
+"%CSC%" /nologo /codepage:65001 /optimize+ /out:"%~dp0bin\live-capture.exe" /r:System.Management.dll "%~dp0LiveCapture.cs" "%~dp0SoundingPrograms.cs" "%~dp0UsbLink.cs" "%~dp0WindowsAudio.cs"
 if errorlevel 1 (
   echo Compile failed, see the errors above.
   exit /b 1
