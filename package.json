@@ -26,6 +26,7 @@
     "test": "vitest run",
     "smoke": "tsx tools/smoke.ts",
     "preview:screen": "tsx tools/preview-screen.ts",
+    "demo:screen": "tsx tools/demo-screen.ts",
     "check": "npm run typecheck && npm run lint && npm test && npm run smoke && npm run scenarios:review -- --check && npm run csharp:check && npm run config:check",
     "csharp:check": "tsx tools/csharp-check.ts",
     "scenarios:review": "tsx tools/scenarios-review.ts",

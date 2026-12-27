@@ -12,6 +12,10 @@ on:
         description: 发布到 Release（覆盖 ios-latest）
         type: boolean
         default: false
+      screenshots:
+        description: 在 iPad 模拟器上截图（首页、设置、副屏，浅色深色各一套），不影响安装包
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -177,6 +181,41 @@ jobs:
         with:
           name: LegalLive-${{ github.run_number }}
           path: out/LegalLive-${{ github.run_number }}.ipa
+          if-no-files-found: error
+
+      # 改了 ios/App 的界面时用：没有 Mac 也能看到 SwiftUI 画成什么样。放在安装包后面，截图失败不耽误安装包
+      - name: 模拟器截图
+        if: ${{ inputs.screenshots }}
+        working-directory: ios
+        run: |
+          xcodebuild -project LegalLive.xcodeproj -scheme LegalLive -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 -quiet build
+          APP=build-sim/Build/Products/Debug-iphonesimulator/LegalLive.app
+          # 副屏多半横着放：只留横屏方向，模拟器就横着开
+          plutil -replace 'UISupportedInterfaceOrientations~ipad' -json '["UIInterfaceOrientationLandscapeRight"]' "$APP/Info.plist"
+          plutil -replace UIRequiresFullScreen -bool true "$APP/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if "iPad Air 11" in d["name"]))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$APP"
+          mkdir -p shots
+          for look in light dark; do
+            xcrun simctl ui "$device" appearance "$look"
+            for page in home settings tools live practice; do
+              xcrun simctl launch --terminate-running-process "$device" app.legallive.ipad -page "$page" -AppleLanguages '(zh-Hans)'
+              sleep 12
+              xcrun simctl io "$device" screenshot "shots/$page-$look.png"
+            done
+          done
+
+      - name: 放进构建产物（截图）
+        if: ${{ inputs.screenshots }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: ios/shots
           if-no-files-found: error
 
       - name: 发布到 Release（覆盖 ios-latest）

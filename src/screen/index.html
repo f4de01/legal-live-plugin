@@ -2,86 +2,227 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>副屏</title>
 <style>
-  :root { color-scheme: dark; font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
-  body { margin: 0; background: #111; color: #eee; display: grid; grid-template-columns: 2fr 1fr; height: 100vh; }
-  main { padding: 28px 36px; overflow: auto; }
-  aside { border-left: 1px solid #333; padding: 20px; overflow: auto; font-size: 15px; color: #bbb; }
-  h2 { font-size: 14px; color: #888; font-weight: normal; margin: 28px 0 8px; letter-spacing: .1em; }
-  .case-type { display: inline-block; background: #2a4d7a; color: #fff; border-radius: 4px; padding: 2px 10px; font-size: 15px; }
-  .gist { font-size: 30px; line-height: 1.4; margin: 12px 0 0; }
-  ul.facts { margin: 0; padding-left: 1.2em; font-size: 19px; line-height: 1.7; }
-  ol.follow-ups { margin: 0; padding-left: 1.4em; font-size: 24px; line-height: 1.6; color: #ffd76a; }
-  .empty { color: #666; font-size: 20px; }
-  .statute { margin: 0 0 18px; padding: 10px 14px; border-left: 3px solid #3d6b45; background: #181b18; }
-  .statute.not-in-force { border-left-color: #d9534f; background: #221515; }
-  /* 法规原文默认收起，只露一行；点这一行展开全文、再点收起 */
-  .statute summary { font-size: 17px; color: #9fd3a8; cursor: pointer; user-select: none; }
-  .statute[open] summary { margin-bottom: 6px; }
-  .statute.not-in-force summary { color: #ff8a80; }
-  .statute .hint { margin-left: 10px; font-size: 13px; color: #666; }
-  .statute[open] .hint { display: none; }
-  .statute .validity { margin-left: 10px; font-size: 14px; padding: 1px 8px; border-radius: 4px; background: #24432a; color: #cfe; }
-  .statute.not-in-force .validity { background: #d9534f; color: #fff; font-weight: bold; }
-  .statute .level { margin-left: 8px; font-size: 13px; color: #888; }
-  .statute p { margin: 0; font-size: 19px; line-height: 1.7; white-space: pre-wrap; }
-  .no-basis { color: #ffb46a; font-size: 20px; }
-  .conclusion-text { font-size: 24px; line-height: 1.7; margin: 0; white-space: pre-wrap; }
-  .conclusion-text.writing::after { content: '▍'; color: #666; }
-  .interrupted { margin: 10px 0 0; font-size: 16px; color: #ffb46a; }
-  .cite { border-radius: 3px; padding: 0 2px; }
-  .cite.verified { color: #9fd3a8; border-bottom: 2px solid #3d6b45; }
-  .cite.not-in-force, .cite.unverified { background: #d9534f; color: #fff; }
-  .cite .mark { font-size: 14px; font-weight: bold; margin-left: 4px; padding: 0 6px; border-radius: 3px; background: #fff; color: #d9534f; vertical-align: 2px; }
-  .citation-check { margin: 14px 0 0; padding: 0; list-style: none; font-size: 16px; color: #bbb; }
-  .citation-check li { margin: 0 0 10px; padding-left: 10px; border-left: 3px solid #3d6b45; }
-  .citation-check li.not-in-force, .citation-check li.unverified { border-left-color: #d9534f; }
-  .citation-check .status { font-weight: bold; margin-right: 8px; }
-  .citation-check li.verified .status { color: #9fd3a8; }
-  .citation-check li.not-in-force .status, .citation-check li.unverified .status { color: #ff8a80; }
-  .citation-check q { display: block; margin-top: 4px; color: #999; white-space: pre-wrap; quotes: none; }
-  .region-bar { margin: 0 0 14px; font-size: 15px; color: #888; }
-  /* 地域标签只读：不可点、不可选中编辑 */
-  .region { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 4px; background: #3a3a3a; color: #fff; font-size: 15px; pointer-events: none; user-select: none; }
-  .gov-page { margin: 0 0 14px; padding: 8px 14px; border-left: 3px solid #555; }
-  .gov-page .title { font-size: 18px; color: #ddd; }
-  .gov-page .source { display: block; font-size: 13px; color: #777; margin-top: 2px; word-break: break-all; }
-  .gov-page p { margin: 4px 0 0; font-size: 16px; line-height: 1.6; color: #bbb; }
-  .line { margin: 0 0 10px; line-height: 1.5; }
-  .line b { font-weight: normal; color: #888; margin-right: 6px; }
-  .line.律师 b { color: #6aa0ff; }
-  .line.连麦者 b { color: #ffb46a; }
-  /* 临时片段：还在说，一句说完后换成定稿的字 */
-  .line.temp { color: #999; font-style: italic; }
-  /* 律师的两个动作：副屏上仅有的可操作项 */
-  .top-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; }
-  .top-bar .region-bar { margin: 0; }
-  .action { font: inherit; font-size: 15px; color: #eee; background: #2b2b2b; border: 1px solid #555; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
-  .action:hover { background: #3a3a3a; }
-  .action kbd { font: inherit; color: #888; margin-left: 4px; }
-  .action.sent { border-color: #3d6b45; color: #9fd3a8; }
-  /* 重新查放在法规原文上方，和下面的标题靠近些 */
-  .analysis-bar { margin: 28px 0 -16px; text-align: right; }
-  /* 状态指示：常驻顶部的一行，往下读时也看得到；出错只变色、写原因，不另弹东西挡内容 */
-  .status-bar { position: sticky; top: -48px; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin: -28px -36px 12px; padding: 28px 36px 8px; background: #111; font-size: 14px; }
-  .indicator { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-radius: 4px; background: #222; color: #777; user-select: none; }
-  .indicator b { font-weight: normal; }
+  /*
+   * 版面的依据：iPad 放在开播设备旁边，离律师约 70 厘米，律师每次只瞥一两秒，手多半不在屏幕上。
+   * - 每样东西有固定的位置，整页不滚：结论再长也只在自己那块里滚，不把追问和依据挤出去。
+   * - 一眼要看到的（问题、结果、第一条追问）26 号字以上；凑近才看的 17 号左右。
+   * - 颜色只留给要紧的事：红是不能照念或出错，橙是提醒，绿是核对通过，蓝是能点的和追问的序号。
+   * 颜色照 iOS 的系统色，跟着系统的浅色、深色走。核心要在 iPadOS 16 的 WebView 里跑，不用更新的 CSS（light-dark()、:has 以外的新选择器）。
+   */
+  :root {
+    color-scheme: light dark;
+    --bg: #f2f2f7; --card: #fff; --raised: #f2f2f7; --bar: #fff;
+    --ink: #000; --ink-2: rgba(60, 60, 67, .78); --ink-3: rgba(60, 60, 67, .62); --line: rgba(60, 60, 67, .18);
+    --blue: #007aff; --blue-ink: #0062cc; --blue-soft: rgba(0, 122, 255, .12);
+    --green: #34c759; --green-ink: #1d7a35; --green-soft: rgba(52, 199, 89, .16);
+    --orange: #ff9500; --orange-ink: #a35200; --orange-soft: rgba(255, 149, 0, .16);
+    --red: #ff3b30; --red-ink: #c4151c; --red-soft: rgba(255, 59, 48, .12);
+    --gap: 12px;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000; --card: #1c1c1e; --raised: #2c2c2e; --bar: #1c1c1e;
+      --ink: #fff; --ink-2: rgba(235, 235, 245, .74); --ink-3: rgba(235, 235, 245, .58); --line: rgba(84, 84, 88, .6);
+      --blue: #0a84ff; --blue-ink: #5eb0ff; --blue-soft: rgba(10, 132, 255, .22);
+      --green: #30d158; --green-ink: #4ade74; --green-soft: rgba(48, 209, 88, .18);
+      --orange: #ff9f0a; --orange-ink: #ffb340; --orange-soft: rgba(255, 159, 10, .18);
+      --red: #ff453a; --red-ink: #ff7b73; --red-soft: rgba(255, 69, 58, .2);
+    }
+  }
+  * { box-sizing: border-box; min-width: 0; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); font-size: 17px; line-height: 1.5; overflow: hidden;
+    display: grid; gap: var(--gap); grid-template: "top" auto "ask" auto "main" minmax(0, 1fr) "bar" auto / minmax(0, 1fr);
+    padding: 10px max(20px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  }
+  h1, h2, p, ul, ol { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, summary:focus-visible, .scroll:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  .empty { color: var(--ink-3); }
+
+  /* 顶上一行：左边是案由和地域（只读），右边是状态指示 */
+  .top-bar { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; min-height: 28px; }
+  .case { display: flex; align-items: center; gap: 8px; font-size: 17px; color: var(--ink-2); }
+  .case-type { font-weight: 600; color: var(--ink); }
+  .case-type:not(:empty) + .region::before { content: '·'; margin-right: 8px; color: var(--ink-3); }
+  .region { pointer-events: none; user-select: none; -webkit-user-select: none; }
+
+  /* 状态指示：正常时只是一个绿点加两个字；有事时变色，原因整句写出来、不截断，律师要念给工程师听 */
+  .status-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; margin-left: auto; font-size: 15px; }
+  .indicator { display: inline-flex; align-items: baseline; gap: 6px; color: var(--ink-3); user-select: none; -webkit-user-select: none; }
   /* 「安装」标签正常时带 hidden 收起；上面的 display 会盖掉浏览器对 hidden 的默认样式，这里补回来 */
   .indicator[hidden] { display: none; }
-  .indicator::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #555; align-self: center; }
-  .indicator.ok { color: #9fd3a8; }
-  .indicator.ok::before { background: #3d9b4f; }
-  /* 提醒：不算故障，只换字色、点成暗黄，底色不变，明显弱于出错 */
-  .indicator.warning { color: #c8b47a; }
-  .indicator.warning::before { background: #a88a2e; }
-  .indicator.error { background: #3a1616; color: #ff8a80; }
-  .indicator.error::before { background: #d9534f; }
+  .indicator b { font-weight: 500; }
+  .indicator::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); align-self: center; }
+  .indicator.ok::before { background: var(--green); }
+  .indicator.ok .state { display: none; }
+  .indicator.warning, .indicator.error { padding: 4px 12px; border-radius: 12px; }
+  .indicator.warning { background: var(--orange-soft); color: var(--orange-ink); }
+  .indicator.warning::before { background: var(--orange); }
+  .indicator.error { background: var(--red-soft); color: var(--red-ink); font-weight: 500; }
+  .indicator.error::before { background: var(--red); }
+
+  /* 连麦者在问什么：固定占两行的高度，换一版说法时下面不跟着跳 */
+  #summary { grid-area: ask; display: flex; align-items: center; min-height: 2.6em; font-size: 29px; line-height: 1.3; }
+  .gist { font-size: inherit; font-weight: 700; letter-spacing: -.01em; }
+
+  main { grid-area: main; display: grid; gap: var(--gap); grid-template: "conclusion follow-ups" fit-content(60%) "conclusion detail" minmax(0, 1fr) / minmax(0, 1.75fr) minmax(0, 1fr); }
+  .card { background: var(--card); border-radius: 20px; padding: 16px 20px; display: flex; flex-direction: column; overflow: hidden; }
+  .card > header { display: flex; align-items: center; gap: 10px; min-height: 34px; margin-bottom: 8px; }
+  h2 { font-size: 17px; font-weight: 600; color: var(--ink-2); }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; margin: 0 -20px -16px; padding: 0 20px 20px; }
+
+  /* 结论：第一段是能照着说的结果，大字；理由小一号 */
+  #conclusion { grid-area: conclusion; }
+  .version { font-size: 15px; font-weight: 500; padding: 3px 12px; border-radius: 999px; background: var(--raised); color: var(--ink-2); }
+  .version.updating::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--blue); animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity: .25; } to { opacity: 1; } }
+  .conclusion-text p { white-space: pre-wrap; }
+  .conclusion-text .lead { font-size: 27px; line-height: 1.46; font-weight: 600; }
+  /* 结果写得长时小一号，理由还能露出来 */
+  .conclusion-text .lead.long { font-size: 23px; }
+  .conclusion-text .body { font-size: 22px; line-height: 1.62; color: var(--ink-2); margin-top: 14px; }
+  .conclusion-text.writing p:last-child::after { content: ''; display: inline-block; width: 3px; height: 1em; margin-left: 4px; border-radius: 2px; background: var(--blue); vertical-align: -.12em; }
+  .conclusion-text.fresh { animation: appear .35s ease-out; }
+  @keyframes appear { from { opacity: 0; } }
+  #conclusion .empty { font-size: 21px; }
+  .interrupted { margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--orange-soft); color: var(--orange-ink); font-size: 17px; }
+  .cite { font-weight: 600; }
+  .cite.verified { color: var(--green-ink); }
+  .cite.not-in-force, .cite.unverified { color: var(--red-ink); background: var(--red-soft); border-radius: 6px; padding: 1px 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .cite .mark { display: inline-block; margin-left: 6px; padding: 0 10px; border-radius: 999px; background: var(--red-ink); color: var(--card); font-size: 15px; line-height: 1.6; font-weight: 600; vertical-align: 3px; }
+
+  /* 追问：第一条最要紧，大字；最多三条，写得特别长时在自己那块里滚，不把下面的依据挤没 */
+  #follow-ups { grid-area: follow-ups; min-height: 244px; }
+  #follow-ups li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; font-size: 19px; line-height: 1.42; }
+  #follow-ups li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  #follow-ups li::before { content: attr(data-n); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; font-weight: 600; background: var(--blue-soft); color: var(--blue-ink); }
+  #follow-ups li:first-child { font-size: 24px; line-height: 1.38; font-weight: 600; }
+  #follow-ups li:first-child::before { margin-top: 2px; background: var(--blue); color: #fff; }
+
+  /* 依据、事实、对话三选一，同一块地方 */
+  #detail { grid-area: detail; }
+  .tabs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px; border-radius: 11px; background: var(--raised); margin-bottom: 12px; }
+  .tabs button { min-height: 40px; border-radius: 9px; font-size: 16px; font-weight: 500; color: var(--ink-2); }
+  .tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .14); }
+  @media (prefers-color-scheme: dark) { .tabs button[aria-selected="true"] { background: #636366; } }
+  .group { margin: 18px 0 2px; font-size: 15px; font-weight: 500; color: var(--ink-3); }
+  .group:first-child { margin-top: 0; }
+  .statute { border-bottom: 1px solid var(--line); }
+  .statute:last-child { border-bottom: 0; }
+  /* 法规原文默认收起；点这一行展开全文、再点收起 */
+  .statute summary { display: block; list-style: none; padding: 11px 26px 11px 0; min-height: 44px; position: relative; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .statute summary::-webkit-details-marker { display: none; }
+  .statute summary::after { content: ''; position: absolute; right: 4px; top: 20px; width: 8px; height: 8px; border: solid var(--ink-3); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .statute[open] summary::after { transform: translateY(4px) rotate(225deg); }
+  .statute .name { font-size: 18px; font-weight: 600; margin-right: 8px; }
+  .statute .validity, .statute .level { font-size: 14px; color: var(--ink-3); margin-right: 6px; white-space: nowrap; }
+  .statute.cited .validity { color: var(--green-ink); font-weight: 500; }
+  .statute.not-in-force .name { color: var(--red-ink); }
+  .statute.not-in-force .validity { padding: 2px 9px; border-radius: 999px; background: var(--red-ink); color: var(--card); font-weight: 600; }
+  .statute .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 4px; font-size: 17px; line-height: 1.55; color: var(--ink-2); }
+  .statute[open] .preview { display: none; }
+  .statute p { font-size: 18px; line-height: 1.65; white-space: pre-wrap; padding-bottom: 14px; }
+  .statute .full-name { color: var(--ink-3); font-size: 15px; padding-bottom: 6px; }
+  .unverified-list li { margin-bottom: 8px; padding: 11px 14px; border-radius: 12px; background: var(--red-soft); color: var(--red-ink); font-size: 17px; }
+  .unverified-list b { display: block; font-weight: 600; }
+  .no-basis { padding: 12px 14px; border-radius: 12px; background: var(--orange-soft); color: var(--orange-ink); font-size: 18px; font-weight: 500; }
+  .gov-page { padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .gov-page:last-child { border-bottom: 0; }
+  .gov-page .title { font-size: 17px; font-weight: 600; }
+  .gov-page p { font-size: 16px; color: var(--ink-2); margin-top: 3px; }
+  .gov-page .source { display: block; font-size: 14px; color: var(--ink-3); word-break: break-all; margin-top: 3px; }
+  .facts li { font-size: 18px; line-height: 1.5; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .facts li:last-child { border-bottom: 0; }
+  .line { font-size: 17px; line-height: 1.5; margin-bottom: 10px; }
+  .line b { display: block; font-size: 14px; font-weight: 600; color: var(--ink-3); }
+  .line.律师 b { color: var(--blue-ink); }
+  .line.连麦者 b { color: var(--orange-ink); }
+  /* 临时片段：还在说，一句说完后换成定稿的字 */
+  .line.temp { color: var(--ink-3); }
+
+  /* 底下一条：正在说的话，和切到下一位 */
+  .bottom-bar { grid-area: bar; display: flex; align-items: center; gap: 16px; background: var(--bar); border-radius: 20px; padding: 10px 10px 10px 20px; min-height: 72px; }
+  #caption { flex: 1; font-size: 19px; line-height: 1.4; display: flex; gap: 12px; align-items: baseline; }
+  #caption b { flex: none; font-size: 15px; font-weight: 600; color: var(--ink-3); }
+  #caption.律师 b { color: var(--blue-ink); }
+  #caption.连麦者 b { color: var(--orange-ink); }
+  /* 只露最后两行：正在说的话总在句尾 */
+  #caption .words { max-height: 2.8em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
+  #caption.temp .words { color: var(--ink-2); }
+
+  /* 律师的两个动作。隔开放：重新查在结论那块的右上角，切到下一位在右下角，不会点错 */
+  .action { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; font-weight: 600; transition: opacity .15s; user-select: none; -webkit-user-select: none; }
+  .action:active { opacity: .55; }
+  #recheck { min-height: 44px; margin: -5px -6px -5px auto; padding: 0 18px; font-size: 16px; background: var(--blue-soft); color: var(--blue-ink); }
+  #next-caller { min-height: 52px; padding: 0 28px; font-size: 19px; background: #0071e3; color: #fff; }
+  /* 键名只在有键盘鼠标的电脑上写；iPad 上点按钮 */
+  .action kbd { display: none; font: inherit; font-size: 13px; font-weight: 500; opacity: .75; }
+  @media (hover: hover) and (pointer: fine) { .action kbd { display: inline; } }
+
+  /* 还没有法律问题可分析时：中间只有一块，等人时是一句话，有人说话就是大字的对话 */
+  #waiting { grid-area: main; display: none; }
+  body:not([data-phase="working"]) main, body:not([data-phase="working"]) .case { display: none; }
+  body:not([data-phase="working"]) #waiting { display: flex; }
+  body[data-phase="waiting"] #summary { display: none; }
+  body:not([data-phase="working"]) #caption { visibility: hidden; }
+  body[data-phase="waiting"] #next-caller { background: var(--raised); color: var(--ink-2); }
+  #waiting .hello { margin: auto; text-align: center; padding: 20px; }
+  #waiting .hello svg { width: 72px; height: 72px; color: var(--blue); }
+  #waiting .hello strong { display: block; margin-top: 18px; font-size: 32px; line-height: 1.3; font-weight: 700; }
+  #waiting .hello span { display: block; margin-top: 8px; font-size: 20px; color: var(--ink-2); }
+  #live-lines { display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 12px; }
+  #live-lines .line { font-size: 26px; line-height: 1.45; margin-bottom: 18px; }
+  #live-lines .line b { font-size: 16px; margin-bottom: 2px; }
+  #live-lines .line:not(:nth-last-child(-n+2)) { color: var(--ink-3); }
+
+  /* iPad 竖着放：结论在上，追问和依据并排在下 */
+  @media (max-aspect-ratio: 1/1) {
+    main { grid-template: "conclusion conclusion" minmax(0, 1.15fr) "follow-ups detail" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.15fr); }
+    #follow-ups { min-height: 0; }
+  }
+  /* 分屏的窄条、手机：放不下固定版面，改成一列往下滚，底下一条钉住 */
+  @media (max-width: 699px) {
+    body { padding-left: 12px; padding-right: 12px; }
+    #summary { font-size: 23px; min-height: 0; }
+    main { display: flex; flex-direction: column; overflow-y: auto; border-radius: 20px; }
+    .card { flex: none; }
+    #follow-ups { min-height: 0; }
+    #waiting { flex: 1; }
+    main .scroll { overflow: visible; }
+    .conclusion-text .lead { font-size: 23px; }
+    .conclusion-text .body { font-size: 18px; }
+    .conclusion-text .lead.long { font-size: 20px; }
+    #follow-ups li:first-child { font-size: 21px; }
+    .bottom-bar { padding-left: 14px; gap: 10px; }
+    #caption { font-size: 16px; }
+    #caption b { display: none; }
+    #next-caller { padding: 0 18px; font-size: 17px; }
+    #live-lines .line { font-size: 21px; }
+  }
+  /* 高度不够时（横屏分屏、小窗口）收一收字号 */
+  @media (max-height: 640px) and (min-width: 700px) {
+    #summary { font-size: 23px; }
+    .conclusion-text .lead { font-size: 23px; }
+    .conclusion-text .body { font-size: 18px; }
+    #follow-ups li:first-child { font-size: 20px; }
+    #follow-ups li { font-size: 17px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body>
-<main>
+<body data-phase="waiting">
+<div class="top-bar">
+  <div class="case"><span class="case-type" id="case-type"></span><span id="region" class="region">全国</span></div>
   <div class="status-bar">
     <span class="indicator" id="status-capture"><b>采集</b><span class="state">未接入</span></span>
     <span class="indicator" id="status-recognition"><b>识别</b><span class="state">未接入</span></span>
@@ -89,24 +230,45 @@
     <!-- iPad 上 App 的签名快到期时才出现，只报提醒 -->
     <span class="indicator ok" id="status-install" hidden><b>安装</b><span class="state">正常</span></span>
   </div>
-  <div class="top-bar">
-    <div class="region-bar">地域<span id="region" class="region">全国</span></div>
-    <button type="button" class="action" id="next-caller" data-action="next-caller" data-binding="nextCaller" data-key="n" data-sent="已切到下一位"><span class="name">切到下一位</span><kbd>N</kbd></button>
-  </div>
-  <!-- 第一屏从上到下：问题总结、结论和引用核对、追问；法规原文收起放在后面，要看时点开 -->
-  <div id="summary"><p class="empty">等待连麦者说话…</p></div>
-  <section id="conclusion"></section>
-  <section id="follow-ups"></section>
-  <div class="analysis-bar">
-    <button type="button" class="action" id="recheck" data-action="recheck" data-binding="recheck" data-key="r" data-sent="正在重新查法规和结论"><span class="name">重新查</span><kbd>R</kbd></button>
-  </div>
-  <section id="statutes"></section>
-  <section id="gov"></section>
+</div>
+<!-- 一眼从上到下、从左到右：问的是什么、怎么回答、还要问什么、依据是什么 -->
+<div id="summary"></div>
+<main>
+  <section class="card" id="conclusion">
+    <header>
+      <h2>结论</h2>
+      <span class="version" id="version" hidden></span>
+      <button type="button" class="action" id="recheck" data-action="recheck" data-binding="recheck" data-key="r" data-sent="正在重新查"><span class="name">重新查</span><kbd>R</kbd></button>
+    </header>
+    <div class="scroll" id="conclusion-body"></div>
+  </section>
+  <section class="card" id="follow-ups">
+    <header><h2>追问</h2></header>
+    <div class="scroll" id="follow-ups-body"></div>
+  </section>
+  <section class="card" id="detail">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" id="tab-basis" aria-controls="basis" aria-selected="true">依据</button>
+      <button type="button" role="tab" id="tab-facts" aria-controls="facts" aria-selected="false">事实</button>
+      <button type="button" role="tab" id="tab-transcript" aria-controls="transcript" aria-selected="false">对话</button>
+    </div>
+    <div class="scroll" role="tabpanel" id="basis" aria-labelledby="tab-basis"><div id="statutes"></div><div id="gov"></div></div>
+    <div class="scroll" role="tabpanel" id="facts" aria-labelledby="tab-facts" hidden></div>
+    <div class="scroll" role="tabpanel" id="transcript" aria-labelledby="tab-transcript" hidden></div>
+  </section>
 </main>
-<aside>
-  <h2 style="margin-top:0">转写</h2>
-  <div id="transcript"></div>
-</aside>
+<section class="card" id="waiting">
+  <div class="hello" id="hello">
+    <svg viewBox="0 0 72 72" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" aria-hidden="true"><path d="M10 31v10M23 22v28M36 12v48M49 22v28M62 31v10"/></svg>
+    <strong>等待连麦者说话</strong>
+    <span>接通后，对话会先显示在这里</span>
+  </div>
+  <div class="scroll" id="live-lines" hidden></div>
+</section>
+<div class="bottom-bar">
+  <div id="caption"><b></b><div class="words"><span></span></div></div>
+  <button type="button" class="action" id="next-caller" data-action="next-caller" data-binding="nextCaller" data-key="n" data-sent="已切到下一位"><span class="name">切到下一位</span><kbd>N</kbd></button>
+</div>
 <script type="module" src="./screen.js"></script>
 </body>
 </html>

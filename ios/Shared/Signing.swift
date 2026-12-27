@@ -27,6 +27,12 @@ struct Signing {
         return "签名到期：\(Signing.format(expiresAt))"
     }
 
+    /// 剩 2 天以内（或已过期）：该续签了。读不到到期时间的不算。
+    func needsRenewal(now: Date = Date()) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt.timeIntervalSince(now) <= 2 * 86_400
+    }
+
     /// 首页上的一句：还剩几天。剩 2 天以内要续签，和副屏「安装」标签的提醒同一个门槛（src/ipad/install.ts）。
     func daysLeftText(now: Date = Date()) -> String {
         guard let expiresAt else { return "读不到签名到期时间（不是用 AltStore 装的？）" }
@@ -36,7 +42,7 @@ struct Signing {
         if left <= 0 { return "签名已过期（\(when)），\(renew)" }
         let days = Int(left / 86_400)
         let head = days >= 1 ? "签名还剩 \(days) 天" : "签名不到 1 天就到期"
-        return left <= 2 * 86_400 ? "\(head)（\(when) 到期），\(renew)" : "\(head)（\(when) 到期）"
+        return needsRenewal(now: now) ? "\(head)（\(when) 到期），\(renew)" : "\(head)（\(when) 到期）"
     }
 
     static func format(_ date: Date) -> String { fixedFormat("yyyy-MM-dd HH:mm", date) }

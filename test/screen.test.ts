@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ScreenEvent, TranscriptSegment } from '../src/pipeline/types.ts';
 import { startScreenServer } from '../src/screen/server.ts';
+import { EMPTY_ANALYSIS, KEEP_OLD_MS, analysisAfter, conclusionParts } from '../src/screen/analysis.js';
 import { transcriptAfter } from '../src/screen/transcript.js';
 
 const source = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
@@ -42,12 +43,14 @@ describe('副屏网页', () => {
     expect(html).toMatch(/\.indicator\[hidden\]\s*\{\s*display:\s*none;?\s*\}/);
   });
 
-  it('副屏上能操作的只有「切到下一位」和「重新查」两个按钮', () => {
+  it('发给核心的动作只有「重新查」和「切到下一位」；另外能点的只有本地换着看的「依据」「事实」「对话」', () => {
     const markup = html.replace(/<style>[\s\S]*?<\/style>/g, '');
     // 每个可操作元素取到下一个结束标签为止的文字（按钮里套着 span 和 kbd）
-    const controls = [...markup.matchAll(/<(a|button|input|select|textarea)\b[^>]*>([\s\S]*?)<\/(?:a|button|select|textarea)>|<input\b[^>]*>/g)]
+    const controlsOf = (part: string) => [...part.matchAll(/<(a|button|input|select|textarea)\b[^>]*>([\s\S]*?)<\/(?:a|button|select|textarea)>|<input\b[^>]*>/g)]
       .map((m) => (m[2] ?? '').replace(/<[^>]+>/g, '').trim());
-    expect(controls).toEqual([expect.stringContaining('切到下一位'), expect.stringContaining('重新查')]);
+    expect(controlsOf(markup)).toEqual([expect.stringContaining('重新查'), '依据', '事实', '对话', expect.stringContaining('切到下一位')]);
+    const actions = [...markup.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]);
+    expect(actions).toEqual(['recheck', 'next-caller']);
     // 脚本画出来的内容里也不加可点的东西：政府网站的来源只写地址，不做成链接。
     // 法规原文的展开收起是 details，只在副屏本地开合，不发给本机服务，不算律师的动作
     const script = source('screen.js');
@@ -56,9 +59,9 @@ describe('副屏网页', () => {
     expect(markup).not.toMatch(/contenteditable/i);
   });
 
-  it('左栏从上到下：问题总结、结论和引用核对、追问、重新查、法规原文、政府网站', () => {
+  it('先后顺序：问题总结、结论（带重新查）、追问、法规原文、政府网站', () => {
     const ids = [...html.matchAll(/<(?:div|section|button)\b[^>]*\bid="(summary|conclusion|follow-ups|recheck|statutes|gov)"/g)].map((m) => m[1]);
-    expect(ids).toEqual(['summary', 'conclusion', 'follow-ups', 'recheck', 'statutes', 'gov']);
+    expect(ids).toEqual(['summary', 'conclusion', 'recheck', 'follow-ups', 'statutes', 'gov']);
   });
 
   it('追问单独一块：问题总结那一块里不画追问', () => {
@@ -66,8 +69,8 @@ describe('副屏网页', () => {
     const renderSummary = script.slice(script.indexOf('function renderSummary'), script.indexOf('function renderStatutes'));
     expect(renderSummary).toContain('followUpsEl.replaceChildren(');
     const start = renderSummary.indexOf('summaryEl.replaceChildren(');
-    const summaryBlock = renderSummary.slice(start, renderSummary.indexOf('\n  );', start));
-    expect(summaryBlock).toContain('已知事实');
+    const summaryBlock = renderSummary.slice(start, renderSummary.indexOf(');\n', start));
+    expect(summaryBlock).toContain('gist');
     expect(summaryBlock).not.toMatch(/追问|followUps/);
   });
 
@@ -77,7 +80,7 @@ describe('副屏网页', () => {
     // details 由浏览器自己开合，各条互不影响；每次上屏都新建，回到收起
     expect(renderStatutes).toMatch(/el\('details'/);
     expect(renderStatutes).not.toMatch(/open:\s*true/);
-    expect(renderStatutes).toMatch(/el\('summary'[\s\S]*s\.lawName[\s\S]*validity[\s\S]*level[\s\S]*点开看全文/);
+    expect(renderStatutes).toMatch(/el\('summary'[\s\S]*shortName[\s\S]*validity[\s\S]*level/);
   });
 });
 
@@ -117,6 +120,59 @@ describe('副屏转写区：按片段编号放转写片段', () => {
   it('切到下一位清空转写，新连麦者的转写照常显示', () => {
     const lines = play(['next-caller', temp('c1', '连麦者', '我'), final('c1', '连麦者', '我欠了钱。')], play([final('c1', '连麦者', '我被辞退了。')]));
     expect(shown(lines)).toEqual(['连麦者：我欠了钱。']);
+  });
+});
+
+describe('副屏结论和依据：新的一版写完才换', () => {
+  const statute = (article: string) => ({ lawName: '劳动合同法', article, text: '原文', validity: '现行有效', inForce: true, level: '法律' });
+  const statutes = (at: number, article: string): ScreenEvent => ({ type: 'statutes', at, statutes: [statute(article)] });
+  const writing = (at: number, text: string): ScreenEvent => ({ type: 'conclusion', at, text, done: false });
+  const done = (at: number, text: string): ScreenEvent => ({ type: 'conclusion', at, text, done: true, citations: [] });
+  const summary: ScreenEvent = { type: 'summary', at: 0, summary: { gist: '', facts: [], caseType: '', region: null }, regionLabel: '全国', followUps: [] };
+  const play = (...events: ScreenEvent[]) => events.reduce(analysisAfter, EMPTY_ANALYSIS);
+  const first = [summary, statutes(1_000, '第一条'), writing(1_100, '能'), done(2_000, '能要。')];
+
+  it('第一版边写边出', () => {
+    const { shown, next } = play(summary, statutes(1_000, '第一条'), writing(1_100, '能'));
+    expect([shown.text, shown.done, next]).toEqual(['能', false, null]);
+  });
+
+  it('新一轮的法规到了、结论还在写时，屏上仍是上一版结论和它依据的法规，并标明正在更新', () => {
+    const { shown, next } = play(...first, statutes(10_000, '第二条'), writing(10_100, '不'));
+    expect([shown.text, shown.statutes?.[0]?.article]).toEqual(['能要。', '第一条']);
+    expect(next).not.toBeNull();
+  });
+
+  it('新的一版写完，结论和法规一起换上', () => {
+    const { shown, next } = play(...first, statutes(10_000, '第二条'), writing(10_100, '不'), done(12_000, '不能要。'));
+    expect([shown.text, shown.statutes?.[0]?.article, next]).toEqual(['不能要。', '第二条', null]);
+  });
+
+  it('新的一版接连被更新的一轮取代、总写不完时，上一版最多留 KEEP_OLD_MS，之后边写边出', () => {
+    const start = 10_000;
+    const { shown, next } = play(...first, statutes(start, '第二条'), writing(start + 100, '不'), statutes(start + 9_000, '第三条'), writing(start + KEEP_OLD_MS, '要看'));
+    expect([shown.text, shown.statutes?.[0]?.article, next]).toEqual(['要看', '第三条', null]);
+  });
+
+  it('切到下一位全部清空', () => {
+    expect(play(...first, { type: 'next-caller', at: 20_000 })).toEqual(EMPTY_ANALYSIS);
+  });
+});
+
+describe('副屏结论分段：先给结果，再说理由', () => {
+  const parts = (text: string, isDone = true) => conclusionParts(text, isDone).map(({ kind, start, end }) => [kind, text.slice(start, end)]);
+
+  it('「结论：」「分析：」两个开头标签不画，位置仍按原文算', () => {
+    expect(parts('结论：能要，约四万八。\n分析：违法解除。\n\n注意时效。')).toEqual([['lead', '能要，约四万八。'], ['body', '违法解除。'], ['body', '注意时效。']]);
+  });
+
+  it('只有一段时第一句当结果', () => {
+    expect(parts('能要。依照第八十七条，两倍。')).toEqual([['lead', '能要。'], ['body', '依照第八十七条，两倍。']]);
+    expect(parts('能要。')).toEqual([['lead', '能要。']]);
+  });
+
+  it('还在写、「分析：」那段还没来时，整段先当结果', () => {
+    expect(parts('结论：能要。先别辞职', false)).toEqual([['lead', '能要。先别辞职']]);
   });
 });
 

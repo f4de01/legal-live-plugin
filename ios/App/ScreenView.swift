@@ -9,7 +9,7 @@ struct ScreenView: View {
     var body: some View {
         ScreenWebView(launch: launch, purpose: .replay, bridge: bridge, what: "回放剧本：\(script.name)")
             .ignoresSafeArea(edges: .bottom)
-            .navigationTitle(script.name)
+            .navigationTitle("练习：\(script.title)")
             .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -47,6 +47,10 @@ struct ScreenWebView: UIViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         if #available(iOS 16.4, *) { webView.isInspectable = true }
         webView.navigationDelegate = bridge
+        // 网页画出来之前露的是底色：跟网页的底色一样，深色时打开副屏不闪一下白
+        webView.isOpaque = false
+        webView.backgroundColor = .systemGroupedBackground
+        webView.scrollView.backgroundColor = .systemGroupedBackground
         bridge.webView = webView
         bridge.watchBackground()
         AppLog.info("打开副屏，\(what)；\(fakeBackend ? StoredSettings.fakeSummary : SettingsStore.load().summary)")

@@ -11,6 +11,8 @@ final class LiveSession: ObservableObject, @unchecked Sendable {
     let bridge: ShellBridge
     /// 页面顶上的一行。只在主线程上改。
     @Published private(set) var status = "加载语音识别模型…"
+    /// 识别模型还在加载，采集指示还没报出来。只在主线程上改。
+    @Published private(set) var loading = true
 
     private let queue = DispatchQueue(label: "app.legallive.live", qos: .userInitiated)
     private lazy var receiver = CaptureReceiver(queue: queue) { [unowned self] event in self.handle(event) }
@@ -203,6 +205,7 @@ final class LiveSession: ObservableObject, @unchecked Sendable {
         let ready = webReady
         toMain { bridge, session in
             session.status = line
+            session.loading = false
             if ready { bridge.capture(indicator) }
         }
     }

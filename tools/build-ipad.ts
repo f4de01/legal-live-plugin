@@ -16,7 +16,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** iPadOS 16 是最低系统（#77），WebView 跟着系统的 Safari。 */
 const TARGET = 'safari16';
 /** 原样放进去的副屏网页：只要副屏本身，快捷键配置页是电脑上的事；transport.js 另打。 */
-const SCREEN_FILES = ['index.html', 'screen.js', 'key-rules.js', 'transcript.js'];
+const SCREEN_FILES = ['index.html', 'screen.js', 'analysis.js', 'key-rules.js', 'transcript.js'];
 
 /** 副屏通道引的核心不再打一遍，从 ../core.js 取，WebView 里只有一份核心。 */
 const coreFromBundle: Plugin = {

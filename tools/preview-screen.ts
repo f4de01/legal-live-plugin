@@ -5,10 +5,10 @@
  *
  *   npm run preview:screen -- <输出的 html 路径> [--scroll 像素] [--install 小时]
  *
- * --scroll 让主区域画完后往下滚这么多，看往下读时顶部的状态指示还在不在、挡没挡内容。
+ * --scroll 让结论那块画完后往下滚这么多，看长结论往下读时别的几块动没动。
  * --install 是 iPad 上签名还剩几小时，看「安装」标签的提醒（剩 48 小时以内才报）；不给时不发，「安装」标签应当看不见。
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { GovPage } from '../src/gov/search.ts';
@@ -17,6 +17,7 @@ import type { Statute } from '../src/law/search.ts';
 import { createPipeline } from '../src/pipeline/pipeline.ts';
 import type { ScreenEvent } from '../src/pipeline/types.ts';
 import { DEFAULT_KEYS, describeKeyBindings } from '../src/screen/keys.ts';
+import { inlineScreen } from './inline-screen.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -111,19 +112,6 @@ if (installHours !== undefined) {
   events.push({ type: 'status', at: 0, stage: 'install', ...installIndicator(installHours * 60 * 60 * 1000, 0) });
 }
 
-const screenFile = (name: string) => readFileSync(new URL(`../src/screen/${name}`, import.meta.url), 'utf8');
-const page = screenFile('index.html');
-const tag = '<script type="module" src="./screen.js"></script>';
-if (!page.includes(tag)) throw new Error('副屏网页里找不到 screen.js 的 script 标签，预览脚本要跟着改');
-
-// file:// 下的网页不能 import 别的模块：把 screen.js 和它 import 的本地模块拼成一段内嵌脚本
-const imports = /^import \{[^}]*\} from '\.\/([^']+)';\n/gm;
-const screenScript = screenFile('screen.js');
-const inlined = [
-  ...[...screenScript.matchAll(imports)].map((m) => screenFile(m[1] ?? '').replace(/^export /gm, '')),
-  screenScript.replace(imports, ''),
-].join('\n');
-
 // 替身 EventSource：不连本机服务，先发默认的快捷键绑定，再按顺序发上面录下的副屏事件
 const standIn = `window.EventSource = class extends EventTarget {
   constructor() {
@@ -131,9 +119,9 @@ const standIn = `window.EventSource = class extends EventTarget {
     setTimeout(() => {
       this.dispatchEvent(new MessageEvent('keys', { data: ${JSON.stringify(JSON.stringify(describeKeyBindings(DEFAULT_KEYS)))} }));
       for (const event of ${JSON.stringify(events)}) this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }));
-      document.querySelector('main').scrollTop = ${scroll};
+      document.querySelector('#conclusion-body').scrollTop = ${scroll};
     });
   }
 };`;
-writeFileSync(output, page.replace(tag, `<script>\n${standIn}\n</script>\n<script type="module">\n${inlined}\n</script>`));
+writeFileSync(output, inlineScreen(standIn));
 console.log(`副屏预览：${resolve(output)}`);

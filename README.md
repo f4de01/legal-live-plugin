@@ -34,8 +34,8 @@ copy config.example.json config.local.json
 | `npm run check` | 类型检查、lint、测试、冒烟检查、C# 工具编译检查（只在 Windows 上），最后检查本机配置（只警告）。`npm install` 会装上提交前的 hook，每次提交自动跑 |
 | `npm test` | 核心管线的测试，用替身后端和替身检索，不联网 |
 | `npm run smoke` | 冒烟检查：对着本机假冒的 DeepSeek 和通义法睿跑一遍回放命令，不联网；假法睿第一次故意出错，查回放不退出、检索指示报错后恢复 |
-| `npm run preview:screen -- <输出.html> [--scroll 像素]` | 生成一份不连事件流的副屏静态网页，三段式输出、三种引用核对结果和出错的检索指示都在里面；`--scroll` 让主区域往下滚，看吸顶的状态指示。改副屏样式后用它看效果；截图用无头浏览器，如 `msedge --headless=new --screenshot=<png> --window-size=1600,1400 file:///<输出.html>` |
-
+| `npm run preview:screen -- <输出.html> [--scroll 像素]` | 生成一份不连事件流的副屏静态网页，三段式输出、三种引用核对结果和出错的检索指示都在里面；`--scroll` 让结论那块往下滚。改副屏样式后用它看效果；截图用无头浏览器，如 `msedge --headless=new --screenshot=<png> --window-size=1600,1400 file:///<输出.html>` |
+| `npm run demo:screen` | 照「劳动-口头辞退」的真实节奏演一遍副屏，写进 `dist/demo-screen/`（浅色、深色各一份），不联网、不花钱 |
 | `npm run trigger:report -- scenarios/*.txt` | 逐句列出剧本里连麦者的每句话会不会触发重新总结和检索，只跑本机的触发规则，不调大模型 |
 | `npm run config:check` | 读一遍本机配置，跟不上当前代码时打印警告、不报错 |
 | `npm run probe:law-search [-- "检索问题"] [--raw] [--save]` | 用本机配置真调一次法规检索，列出每条法规的名称、条号、时效、效力级别。`--raw` 另外打印原始返回，`--save` 把原始返回录进 `tools/fixtures/`（冒烟检查回放它）。会联网扣积分，结果记在 `docs/接口/通义法睿.md` |
@@ -52,7 +52,7 @@ copy config.example.json config.local.json
 - `src/llm/`：大模型后端的可替换接口（`backend.ts`）和 DeepSeek 实现。
 - `src/law/`：法律检索的可替换接口（`search.ts`）和通义法睿实现，接口细节见 `docs/接口/通义法睿.md`。
 - `src/gov/`：政府网站搜索的可替换接口（`search.ts`）和 DeepSeek 搜索实现，接口细节和真实调用的结果见 `docs/接口/DeepSeek搜索.md`。
-- `src/screen/`：副屏网页和本机服务，只负责把事件画出来，并把律师的两个动作（切到下一位、重新查）交给核心管线。两个动作的快捷键默认是 N 和 R，在配置页 `/settings`（回放时会打印地址）里改，存在配置文件旁边的 `keybindings.local.json`，不进仓库；副屏不用刷新就按新键生效（`keys.ts`）。网页的脚本是浏览器里的 ES 模块（`screen.js`、`settings.js`，按键写法规则在两边和 `keys.ts` 共用的 `key-rules.js`），开了 `// @ts-check`，tsc 和 eslint 都查；副屏收的事件按核心管线的 `ScreenEvent` 做类型检查。`test/screen.test.ts` 查网页用到的脚本本机服务都提供、除这两个按钮外没有别的可操作项，以及本机服务只收副屏网页自己发来的动作。
+- `src/screen/`：副屏网页和本机服务，只负责把事件画出来，并把律师的两个动作（切到下一位、重新查）交给核心管线。两个动作的快捷键默认是 N 和 R，在配置页 `/settings`（回放时会打印地址）里改，存在配置文件旁边的 `keybindings.local.json`，不进仓库；副屏不用刷新就按新键生效（`keys.ts`）。网页的脚本是浏览器里的 ES 模块（`screen.js`、`settings.js`，按键写法规则在两边和 `keys.ts` 共用的 `key-rules.js`），开了 `// @ts-check`，tsc 和 eslint 都查；副屏收的事件按核心管线的 `ScreenEvent` 做类型检查。结论和依据两块何时换版在 `analysis.js`：律师正照着念的一版留到新的一版写完才整版换上。版面的依据写在 `index.html` 的样式开头。`test/screen.test.ts` 查网页用到的脚本本机服务都提供、发给核心的动作只有这两个，以及本机服务只收副屏网页自己发来的动作。
 - `src/script/`：剧本解析。
 - `src/record/`：文字记录，把每一次连麦写成本机的一份 Markdown，一场直播一个文件夹。
 - `src/asr/`：本机语音识别（sherpa-onnx）。`recognizer.ts` 每路一个识别流，流式出临时片段、一句说完用非流式模型定稿；`hotwords.ts` 读热词表 `asr/热词-法律术语.txt` 并按模型词表分词；`score.ts` 打分。识别输出不确定，不进核心管线的测试，质量用录音打分，见 `docs/语音识别.md`、`docs/接口/sherpa-onnx.md`。

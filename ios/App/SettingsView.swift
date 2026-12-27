@@ -11,9 +11,9 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("用假后端", isOn: $draft.useFakeBackend)
+                Toggle("演示模式", isOn: $draft.useFakeBackend)
             } footer: {
-                Text("打开时不花钱：大模型、法规检索、政府网站搜索都指向连不上的地址，转写照常上屏，检索指示报错。关掉时用下面填的。")
+                Text("打开时不联网、不花钱：副屏只出对话，不出结论，检索指示会报错。正式直播前要关掉，并填好下面两个密钥。")
             }
             Section {
                 SecureField("DeepSeek 密钥", text: $draft.settings.deepseekKey)
@@ -21,21 +21,26 @@ struct SettingsView: View {
                 TextField("地址（空着用官方地址）", text: $draft.settings.deepseekURL)
                     .keyboardType(.URL)
             } header: {
-                Text("大模型和政府网站搜索（DeepSeek，按量计费）")
+                Text("分析（DeepSeek，按量计费）")
             }
             Section {
                 SecureField("法睿 API Key", text: $draft.settings.faruiKey)
                 TextField("地址（空着用官方地址）", text: $draft.settings.faruiURL)
                     .keyboardType(.URL)
             } header: {
-                Text("法规检索（法睿）")
+                Text("法规检索（法睿，按量计费）")
             } footer: {
-                Text("用开发机上的替身服务器回放（npm run stand-in，不花钱）：两个地址都填它打印的 http://<电脑 IP>:8787，密钥随便填。")
+                Text("工程师用替身服务器回放时（npm run stand-in，不花钱）：两个地址都填它打印的 http://<电脑 IP>:8787，密钥随便填。")
             }
             Section {
-                Button("保存", action: save).disabled(draft == saved)
-                if !notice.isEmpty { Text(notice).foregroundStyle(.secondary) }
+                NavigationLink("工程师工具") { ToolsView() }
             }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !notice.isEmpty { Text(notice).padding(.horizontal, 20).padding(.vertical, 12).background(.regularMaterial, in: Capsule()).padding(.bottom, 12) }
+        }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) { Button("保存", action: save).disabled(draft == saved) }
         }
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
@@ -57,7 +62,17 @@ struct StoredSettings: Equatable {
     var settings: CoreSettings
     var useFakeBackend: Bool
 
-    /// 首页上的一行：用的哪个后端、还缺什么。不写密钥本身。
+    /// 能出分析：没开演示模式，两个密钥都填了（对不对要连上才知道）。
+    var ready: Bool { !useFakeBackend && settings.missing.isEmpty }
+
+    /// 首页「分析」那一行，给律师看。
+    var readiness: String {
+        if useFakeBackend { return "演示模式：只出对话，不出结论。正式直播前在设置里关掉。" }
+        let missing = settings.missing
+        return missing.isEmpty ? "密钥已填好，直播时按量计费" : "还没填\(missing.joined(separator: "、"))，在设置里填"
+    }
+
+    /// 日志里的一行：用的哪个后端、还缺什么。不写密钥本身。
     static let fakeSummary = "后端：假后端（不花钱）"
 
     var summary: String {
