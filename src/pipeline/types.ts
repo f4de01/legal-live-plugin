@@ -34,7 +34,7 @@ export type ScreenEvent =
    * noLegalQuestion：连麦者还没说出法律问题（调试设备、问路、寒暄），这一轮没有追问，也不检索、不写结论。
    */
   | { type: 'summary'; at: number; summary: CaseSummary; regionLabel: string; followUps: string[]; noLegalQuestion?: true }
-  /** 法规原文：检索接口返回的原样，现行有效的在前。statutes 为空表示未查到权威依据。 */
+  /** 法规原文：检索接口返回的原样（过长的条文截短并写明），现行有效的在前。statutes 为空表示未查到权威依据。 */
   | { type: 'statutes'; at: number; statutes: Statute[] }
   /** 政府网站搜索的结果，副屏排在法规原文之后。pages 为空表示没搜到。 */
   | { type: 'gov'; at: number; pages: GovPage[] }

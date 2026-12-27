@@ -8,6 +8,7 @@
  * 文件名里的问题总结取这一位最后一版有法律问题的一句话概括，方便找到某一位连麦者的那一段。
  */
 import type { Host } from '../host.ts';
+import type { Statute } from '../law/search.ts';
 import type { CallRecord, CaseSummary, RecordEntry } from '../pipeline/types.ts';
 
 export interface RecordStore {
@@ -70,14 +71,28 @@ export function renderRecord(record: CallRecord, index: number): string {
     `${day(record.startedAt)} ${timeOfDay(record.startedAt)} 到 ${timeOfDay(record.endedAt)}`,
     '',
   ];
-  for (const entry of record.entries) lines.push(...renderEntry(entry), '');
+  /** 写过全文的法规，值是第一次写出的时刻。每轮检索常常返回同样的几条，正文只写一次。 */
+  const written = new Map<string, string>();
+  for (const entry of record.entries) lines.push(...renderEntry(entry, written), '');
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
 /** 多行的原文缩进成引用块，不让条文里的换行打乱列表。 */
 const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`);
 
-function renderEntry(entry: RecordEntry): string[] {
+/**
+ * 一条法规的正文：这份记录里头一次出现时写全文，之后名称、条号、时效、正文都一样的只写见哪个时刻。
+ * 哪一项不同都照写全文，免得把两个版本混成一个。
+ */
+function statuteBody(s: Statute, at: string, written: Map<string, string>): string[] {
+  const key = JSON.stringify([s.lawName, s.article, s.validity, s.text]);
+  const first = written.get(key);
+  if (first !== undefined) return [`  （正文同 ${first} 那次）`];
+  written.set(key, at);
+  return quote(s.text).map((line) => `  ${line}`);
+}
+
+function renderEntry(entry: RecordEntry, written: Map<string, string>): string[] {
   const at = `\`${timeOfDay(entry.at)}\``;
   /** 问题总结那一行：note 写在括号最前面，后接案由和地域。 */
   const summaryLine = ({ summary, regionLabel }: { summary: CaseSummary; regionLabel: string }, note: string) =>
@@ -102,7 +117,7 @@ function renderEntry(entry: RecordEntry): string[] {
           '',
           `- ${s.lawName} ${s.article}（${s.validity}${s.level ? `，${s.level}` : ''}）`,
           '',
-          ...quote(s.text).map((line) => `  ${line}`),
+          ...statuteBody(s, at, written),
         ]),
       ];
     case 'gov':
