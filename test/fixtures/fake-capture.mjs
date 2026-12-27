@@ -1,5 +1,5 @@
 /**
- * 采集小工具的替身：照 src/capture/capture.ts 写明的帧格式往标准输出写两路音频和状态。
+ * 采集工具的替身：照 src/capture/capture.ts 写明的帧格式往标准输出写两路音频和状态。
  *
  *   node fake-capture.mjs <剧本 JSON 文件>
  *

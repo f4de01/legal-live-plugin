@@ -1,0 +1,13 @@
+{
+  "note": "采集工具送出的一串样例帧（#88）。电脑（test/capture.test.ts）和 iPad（ios/Tests/ListenCoreTests/CaptureFramesTests.swift）的解析都拿它对。frames 里依次夹着心跳（类型 5）、认不出的类型 9、一帧坏 JSON 状态，都要跳过；最后一条状态没有 level，照 ok 理解。",
+  "base64": "A2wAAAB7ImNoYW5uZWwiOiJjYWxsZXIiLCJvayI6dHJ1ZSwibGV2ZWwiOiJvayIsIm1lc3NhZ2UiOiLlnKjph4cg55u05pKt5Ly05L6jLmV4Ze+8iFBJRCA0MzIx77yJ6L+e5a2Q6L+b56iL5qCRIn0DbAAAAHsiY2hhbm5lbCI6Imxhd3llciIsIm9rIjp0cnVlLCJsZXZlbCI6Im9rIiwibWVzc2FnZSI6IuWcqOmHh+m6puWFi+mjju+8mkRKSSBcIk1pY1wiIiwiZGV2aWNlIjoiREpJIFwiTWljXCIifQEGAAAAAAAAQACAAgQAAAAAIAD8BQAAAAAJAgAAAAcHAwcAAAB75Z2P55qEA2wAAAB7ImNoYW5uZWwiOiJjYWxsZXIiLCJvayI6ZmFsc2UsImxldmVsIjoid2FybmluZyIsIm1lc3NhZ2UiOiLov57nu60gNjAg56eS5rKh5aOw6Z+z77yM5rKh5Zyo6L+e6bqm5Y+v5LiN566hIn0DPgAAAHsiY2hhbm5lbCI6Imxhd3llciIsIm9rIjpmYWxzZSwibWVzc2FnZSI6Ium6puWFi+mjjuaWreW8gOS6hiJ9AQIAAAABAA==",
+  "expected": [
+    { "speaker": "连麦者", "level": "ok", "reason": "", "device": "" },
+    { "speaker": "律师", "level": "ok", "reason": "", "device": "DJI \"Mic\"" },
+    { "speaker": "连麦者", "samples": [0, 0.5, -1] },
+    { "speaker": "律师", "samples": [0.25, -0.03125] },
+    { "speaker": "连麦者", "level": "warning", "reason": "连续 60 秒没声音，没在连麦可不管", "device": "" },
+    { "speaker": "律师", "level": "error", "reason": "麦克风断开了", "device": "" },
+    { "speaker": "连麦者", "samples": [0.000030517578125] }
+  ]
+}

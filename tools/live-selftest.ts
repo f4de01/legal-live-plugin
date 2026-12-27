@@ -13,14 +13,15 @@
  * 踩过的坑（#26）：live 在没人打开副屏时要先等 10 秒才起采集，机器忙时加载模型还要几十秒，
  * 所以按输出里的那一行起假开播软件，不按固定的秒数。
  */
-import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fakeLiveSoftware } from './fake-live-software.ts';
 
 if (process.platform !== 'win32') {
-  console.log('实时采集自测只在 Windows 上跑（采集小工具是 Windows 版）。');
+  console.log('实时采集自测只在 Windows 上跑（采集工具是 Windows 版）。');
   process.exit(0);
 }
 
@@ -35,21 +36,8 @@ if (!existsSync(models.streamingModel) || !existsSync(models.offlineModel)) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'live-selftest-'));
-const processName = `live-selftest-${process.pid}.exe`;
-const fakeTool = join(dir, processName);
-copyFileSync(join(process.env.WINDIR ?? 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'), fakeTool);
-// Windows PowerShell 5.1 把不带 BOM 的脚本当 ANSI 读，中文会解析失败
-const speech = join(dir, 'speak.ps1');
-writeFileSync(speech, `\uFEFF${[
-  'Add-Type -AssemblyName System.Speech',
-  '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer',
-  "$v = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -eq 'zh-CN' } | Select-Object -First 1",
-  'if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }',
-  "$s.Speak('律师您好，我在苏州一家工厂上班，干了三年，上个月老板口头通知我明天不用来了，一分钱补偿都没给。')",
-  'Start-Sleep -Seconds 2',
-  "$s.Speak('这种情况我能要赔偿吗？')",
-  'Start-Sleep -Seconds 3',
-].join('\r\n')}\r\n`);
+const fake = fakeLiveSoftware(dir, 'live-selftest');
+const { processName } = fake;
 const nobody = 'http://127.0.0.1:9';
 const config = join(dir, 'config.json');
 writeFileSync(config, JSON.stringify({
@@ -98,8 +86,8 @@ try {
   results.push(['开播软件没开时，采集指示写「找不到开播软件」', true]);
   const startedAt = lines.length;
   console.log(`  起假开播软件 ${processName}，念两句连麦者的话 …`);
-  const speaker = spawnSync(fakeTool, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', speech], { stdio: 'ignore' });
-  if (speaker.status !== 0) throw new Error(`假开播软件念不出来（退出码 ${speaker.status}），看这台机器有没有中文语音`);
+  const status = fake.speakAndWait();
+  if (status !== 0) throw new Error(`假开播软件念不出来（退出码 ${status}），看这台机器有没有中文语音`);
   await until('采集指示报「开播软件退出了」', () => seen(/采集指示：.*开播软件退出了/, startedAt), 20);
   // 两句的定稿都给出来，再多等一会儿
   await new Promise((resolve) => setTimeout(resolve, 2000));

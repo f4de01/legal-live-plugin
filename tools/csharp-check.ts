@@ -1,5 +1,5 @@
 /**
- * C# 编译检查：把 Windows 采集小工具（capture/windows/）和检查点 1W 的验证工具编到临时目录，编不过就退出码 1。
+ * C# 编译检查：把 Windows 采集工具（capture/windows/）和检查点 1W 的验证工具编到临时目录，编不过就退出码 1。
  * 两个工具共用 capture/windows/WindowsAudio.cs，改一边容易把另一边改坏；npm run check 里跑。
  * 用 Windows 自带的 .NET Framework C# 编译器，和 build.cmd、verify-capture.cmd 的编法一致。不在 Windows 上时跳过。
  *
@@ -12,14 +12,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 if (process.platform !== 'win32') {
-  console.log('C# 编译检查：不在 Windows 上，跳过（采集小工具和检查点 1W 的验证工具只在 Windows 上编）。');
+  console.log('C# 编译检查：不在 Windows 上，跳过（采集工具和检查点 1W 的验证工具只在 Windows 上编）。');
   process.exit(0);
 }
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const shared = join(root, 'capture/windows/WindowsAudio.cs');
 const tools = [
-  { name: 'live-capture', sources: [join(root, 'capture/windows/LiveCapture.cs'), shared] },
+  { name: 'live-capture', sources: [join(root, 'capture/windows/LiveCapture.cs'), join(root, 'capture/windows/UsbLink.cs'), shared] },
   { name: 'verify-capture', sources: [join(root, 'checkpoints/01W-采集验证/VerifyCapture.cs'), shared] },
 ];
 

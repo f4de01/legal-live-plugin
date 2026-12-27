@@ -1,8 +1,8 @@
 /**
- * 实时采集：把采集小工具当子进程跑，从它的标准输出读两路声音（连麦者、律师）和它报的状态，交给语音识别和采集指示。
+ * 实时采集：把采集工具当子进程跑，从它的标准输出读两路声音（连麦者、律师）和它报的状态，交给语音识别和采集指示。
  * 小工具退出或起不来时，采集指示写明原因，过一会儿自己重启。
  *
- * 采集小工具在 Windows 上是 capture/windows/ 的 C# 程序，在 Mac 上是 Swift 程序（#60）；核心程序只认下面的输出格式，
+ * 采集工具在 Windows 上是 capture/windows/ 的 C# 程序，在 Mac 上是 Swift 程序（#60）；核心程序只认下面的输出格式，
  * 换平台只换子进程。标准输出是一串帧，每帧：1 字节类型、4 字节小端的长度、正文。
  *   - 类型 1：连麦者一路的音频；类型 2：律师一路的音频。正文是 16kHz、单声道、16 位小端的 PCM。
  *   - 类型 3：状态，正文是 UTF-8 的 JSON：{ "channel": "caller" | "lawyer", "ok": 布尔, "level": "ok" | "warning" | "error", "message": 字符串, "device": 字符串 }。
@@ -10,6 +10,8 @@
  *     level 是这一路的状态指示级别：warning 是提醒（不算故障，如连麦者一路长时间没声音），error 是出错；ok 为 level 是不是 "ok"。
  *     提醒和出错时 message 写明原因和处理办法，原样上副屏；正常时 message 说在采什么，只打印。
  *     没有 level 的（旧版小工具）照 ok 理解：false 是出错；ok 写成字符串 "true"/"false" 也认。
+ *   - 类型 4、5 只在送给 iPad 的连接上有（#88，正文都是空的）：4 是 iPad 告诉采集工具「被另一个采集工具顶替了」，
+ *     5 是采集工具每秒一次的心跳，iPad 5 秒什么都没收到就当断了。
  *   - 认不出的类型跳过这一帧；长度超过 1MB 的算输出乱了，重启小工具。
  * 标准错误是给人看的日志（含每次报的状态，提醒也在内），逐行交给 onLog；没给 onLog 时打到本程序的标准错误。
  * 参数：`--process <进程名>`，连麦者一路采哪个开播软件（配置 capture.processName）。
@@ -100,7 +102,7 @@ export function startCapture(options: CaptureOptions): Capture {
     // 重启时指示上留着上次的退出原因，等小工具报了状态再换；一直起不来、反复崩时原因不会被「正在启动」盖掉
     if (shown === undefined) reportChannels();
     let lastWords = '';
-    let pending = Buffer.alloc(0);
+    const readFrames = createFrameReader();
     let ended = false;
     const current = spawn(options.command, options.args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     child = current;
@@ -118,51 +120,40 @@ export function startCapture(options: CaptureOptions): Capture {
     };
 
     current.on('error', (error) => {
-      end(`起不了采集小工具 ${options.command}：${error.message}${options.buildHint ? `。${options.buildHint}` : ''}`);
+      end(`起不了采集工具 ${options.command}：${error.message}${options.buildHint ? `。${options.buildHint}` : ''}`);
     });
     // 用 close 不用 exit：等标准错误读完，最后那句话才拿得到
     current.on('close', (code, signal) => {
       const how = code === null ? `被信号 ${signal ?? ''} 终止` : `退出码 ${code}`;
-      end(`采集小工具退出了（${how}）${lastWords ? `：${lastWords}` : ''}`);
+      end(`采集工具退出了（${how}）${lastWords ? `：${lastWords}` : ''}`);
     });
     current.stderr?.setEncoding('utf8');
     current.stderr?.on('data', (text: string) => {
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue;
         lastWords = line.trim();
-        log(`采集小工具：${lastWords}`);
+        log(`采集工具：${lastWords}`);
       }
     });
     current.stdout?.on('data', (chunk: Buffer) => {
       if (ended) return;
-      pending = Buffer.concat([pending, chunk]);
-      while (pending.length >= HEADER) {
-        const kind = pending.readUInt8(0);
-        const length = pending.readUInt32LE(1);
-        if (length > MAX_FRAME) {
-          end(`采集小工具的输出格式不对（类型 ${kind}、长度 ${length}），小工具和核心程序的版本可能对不上`);
-          return;
-        }
-        if (pending.length < HEADER + length) break;
-        const body = pending.subarray(HEADER, HEADER + length);
-        pending = pending.subarray(HEADER + length);
-        // 认不出的类型（新版小工具多报的东西）跳过这一帧
-        if (kind !== KIND_CALLER && kind !== KIND_LAWYER && kind !== KIND_STATUS) continue;
-        if (kind === KIND_STATUS) {
-          const status = readStatus(body);
+      try {
+        readFrames(chunk, (frame) => {
+          if (frame.kind === 'audio') {
+            options.onAudio(frame.speaker, frame.samples, SAMPLE_RATE);
+            return;
+          }
           // 不打印：小工具在标准错误里已经说过一遍
-          if (!status) continue;
-          channels[status.channel] = status.indicator;
-          if (status.channel === 'lawyer') {
-            if (status.indicator.level === 'ok') lawyerQuiet.capturing(status.device);
+          channels[frame.channel] = frame.indicator;
+          if (frame.channel === 'lawyer') {
+            if (frame.indicator.level === 'ok') lawyerQuiet.capturing(frame.device);
             else lawyerQuiet.reset();
           }
           reportChannels();
-        } else {
-          const samples = new Float32Array(body.length >> 1);
-          for (let i = 0; i < samples.length; i++) samples[i] = body.readInt16LE(i * 2) / 32768;
-          options.onAudio(kind === KIND_CALLER ? CHANNELS.caller : CHANNELS.lawyer, samples, SAMPLE_RATE);
-        }
+        });
+      } catch (error) {
+        if (!(error instanceof BrokenFrames)) throw error;
+        end(`${error.message}，小工具和核心程序的版本可能对不上`);
       }
     });
   }
@@ -183,6 +174,41 @@ export function startCapture(options: CaptureOptions): Capture {
         running.kill();
       });
     },
+  };
+}
+
+/** 采集工具送来的一帧：一路的一段声音，或一路的状态。 */
+export type CaptureFrame =
+  | { kind: 'audio'; speaker: Speaker; samples: Float32Array }
+  | { kind: 'status'; channel: Channel; indicator: Indicator; device: string };
+
+/** 收到的不是采集工具写的帧（长度离谱），后面的都读不了了。 */
+export class BrokenFrames extends Error {}
+
+/**
+ * 从字节流里读帧：字节分几次到都行，读全一帧交一帧。认不出的类型（新版采集工具多报的东西）、认不出的状态跳过。
+ * iPad 上照同样的规矩读（ios/Listen/CaptureFrames.swift），两边都拿 test/fixtures/capture-frames.json 对。
+ */
+export function createFrameReader(): (chunk: Buffer, onFrame: (frame: CaptureFrame) => void) => void {
+  let pending = Buffer.alloc(0);
+  return (chunk, onFrame) => {
+    pending = Buffer.concat([pending, chunk]);
+    while (pending.length >= HEADER) {
+      const kind = pending.readUInt8(0);
+      const length = pending.readUInt32LE(1);
+      if (length > MAX_FRAME) throw new BrokenFrames(`采集工具的输出格式不对（类型 ${kind}、长度 ${length}）`);
+      if (pending.length < HEADER + length) break;
+      const body = pending.subarray(HEADER, HEADER + length);
+      pending = pending.subarray(HEADER + length);
+      if (kind === KIND_STATUS) {
+        const status = readStatus(body);
+        if (status) onFrame({ kind: 'status', ...status });
+      } else if (kind === KIND_CALLER || kind === KIND_LAWYER) {
+        const samples = new Float32Array(body.length >> 1);
+        for (let i = 0; i < samples.length; i++) samples[i] = body.readInt16LE(i * 2) / 32768;
+        onFrame({ kind: 'audio', speaker: kind === KIND_CALLER ? CHANNELS.caller : CHANNELS.lawyer, samples });
+      }
+    }
   };
 }
 

@@ -1,12 +1,17 @@
 // Windows 实时两路采集：连麦者一路是直播伴侣主程序连同子进程树播放的声音，律师一路是默认麦克风（#26）。
-// 只供工程师在 Windows 上开发测试；律师的 Mac 上换成 Swift 写的同形态小工具（#60）。
 //
-//   live-capture.exe [--process 直播伴侣.exe]
+//   live-capture.exe [--process 直播伴侣.exe] [--ipad]
 //
-// 标准输出是一串帧，格式见 src/capture/capture.ts：1 字节类型（1 连麦者音频、2 律师音频、3 状态 JSON）、4 字节小端长度、正文。
+// 两种用法：
+// - 直播间开播（#88）：双击打开，或带 --ipad。两路经数据线送给 iPad 上的「法律直播」（UsbLink.cs），断开后自己重连。
+//   双击时标准输出是控制台，不是管道，据此认出来。
+// - 电脑上的 npm run live：当子进程跑，帧写到标准输出。开发和退路用。
+//
+// 送出去的是一串帧，格式见 src/capture/capture.ts：1 字节类型（1 连麦者音频、2 律师音频、3 状态 JSON）、4 字节小端长度、正文。
 // 音频是 16kHz、单声道、16 位小端 PCM；状态是 {"channel":"caller"|"lawyer","ok":布尔,"level":"ok"|"warning"|"error","message":"…"}，
 // 提醒和出错时 message 写明原因和处理办法；律师一路正常时多带 "device":"<麦克风名>"（#48）。
-// 标准错误是给人看的日志。核心程序退出、管道断了，本工具跟着退出。
+// 送给 iPad 时另有两种：4 是 iPad 发来的「被另一个采集工具顶替了」（正文空），5 是本工具每秒一次的心跳（正文空）。
+// 标准错误是给人看的日志。核心程序退出、管道断了，本工具跟着退出；iPad 断开时不退，声音照采，接上前的丢掉。
 //
 // 按进程采集只读声音，不改变声音的去向，律师照样从耳机里听到连麦者。
 // 主程序：进程名是 --process 的、父进程不是同名进程的那个（直播伴侣 13.4.2 主程序下有十几个同名子进程，见检查点 1W）。
@@ -17,6 +22,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Management;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -30,6 +36,15 @@ namespace LiveCaptureW
         const byte KindCaller = 1;
         const byte KindLawyer = 2;
         const byte KindStatus = 3;
+        const byte KindReplaced = 4;
+        const byte KindHeartbeat = 5;
+        // iPad 上的 App 等着的端口，和 ios/Listen/CaptureReceiver.swift 的 port 是同一个数
+        const int IpadPort = 17655;
+        const int HeartbeatMs = 1000;
+        // 写不进去这么久就当断了，重连
+        const int SendTimeoutMs = 3000;
+        // 按进程采集从这一版 Windows 起能用。微软文档写的是 20348，OBS 的「应用程序音频采集」从 19041 起就开着它（win-wasapi 的 plugin-main.cpp）
+        const int ProcessLoopbackBuild = 19041;
         const int RetryMs = 2000;
         // 连麦者一路连着这么久一点声音都没有，提示检查出声进程
         const double QuietSeconds = 60;
@@ -41,18 +56,28 @@ namespace LiveCaptureW
         static readonly object OutGate = new object();
         // 每一路（按帧类型）上次写出音频的时刻（Stopwatch 时间戳），由 OutGate 保护
         static readonly long[] lastAudioAt = InitialAudioAt();
+        // 帧写到哪：标准输出，或接通 iPad 的那条连接；没接上 iPad 时为 null，帧丢掉。由 OutGate 保护
         static Stream output;
+        static bool toIpad;
+        // 每一路最近一次的状态帧正文，接上 iPad 时先补给它。由 OutGate 保护
+        static readonly Dictionary<string, byte[]> lastStatus = new Dictionary<string, byte[]>();
         static TextWriter log;
 
         [MTAThread]
         static int Main(string[] args)
         {
-            output = Console.OpenStandardOutput();
+            string processName = Option(args, "--process", "直播伴侣.exe");
+            toIpad = args.Contains("--ipad") || !Console.IsOutputRedirected;
+            if (toIpad) ReadyConsole();
+            else output = Console.OpenStandardOutput();
             log = TextWriter.Synchronized(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
-            string processName = "直播伴侣.exe";
-            for (int i = 0; i + 1 < args.Length; i++)
+            if (toIpad)
             {
-                if (args[i] == "--process" && args[i + 1].Trim().Length > 0) processName = args[i + 1].Trim();
+                // --usbmux 只给自测用（tools/ipad-link-selftest.ts），指向假的苹果设备服务
+                string[] mux = Option(args, "--usbmux", "127.0.0.1:27015").Split(':');
+                int muxPort = int.Parse(mux[1]);
+                log.WriteLine("采集工具：连麦者一路采 {0}，律师一路采默认麦克风，经数据线送给 iPad。直播时别关这个窗口。", processName);
+                new Thread(() => Guard("送给 iPad ", () => IpadLoop(mux[0], muxPort))).Start();
             }
 
             var caller = new Thread(() => Guard("连麦者", () => CallerLoop(processName)));
@@ -64,6 +89,116 @@ namespace LiveCaptureW
             return 0;
         }
 
+        static string Option(string[] args, string name, string fallback)
+        {
+            int at = Array.IndexOf(args, name);
+            return at >= 0 && at + 1 < args.Length && args[at + 1].Trim().Length > 0 ? args[at + 1].Trim() : fallback;
+        }
+
+        // ───────────────────────── 送给 iPad ─────────────────────────
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetStdHandle(int which);
+
+        [DllImport("kernel32.dll")]
+        static extern bool GetConsoleMode(IntPtr console, out uint mode);
+
+        [DllImport("kernel32.dll")]
+        static extern bool SetConsoleMode(IntPtr console, uint mode);
+
+        // 双击打开时有自己的窗口：中文按 UTF-8 显示；关掉「快速编辑」，不然在窗口里点一下就选中文字、
+        // 写日志的线程停住，声音跟着断。
+        static void ReadyConsole()
+        {
+            const int StdInput = -10;
+            const uint QuickEdit = 0x0040, ExtendedFlags = 0x0080;
+            try
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+                IntPtr input = GetStdHandle(StdInput);
+                uint mode;
+                if (GetConsoleMode(input, out mode)) SetConsoleMode(input, (mode & ~QuickEdit) | ExtendedFlags);
+            }
+            catch (Exception)
+            {
+                // 没有控制台（被别的程序带起来）时不用管
+            }
+        }
+
+        // 接上 iPad、断了重连，一直转。iPad 上的 App 没开、数据线没插时每秒试一次，原因变了才写日志。
+        static void IpadLoop(string muxHost, int muxPort)
+        {
+            string lastProblem = null;
+            while (true)
+            {
+                Socket socket;
+                try
+                {
+                    socket = UsbLink.Connect(muxHost, muxPort, IpadPort);
+                }
+                catch (UsbLinkException e)
+                {
+                    if (e.Message != lastProblem) log.WriteLine("iPad：{0}", e.Message);
+                    lastProblem = e.Message;
+                    Thread.Sleep(1000);
+                    continue;
+                }
+                lastProblem = null;
+                bool replaced;
+                using (socket)
+                {
+                    socket.SendTimeout = SendTimeoutMs;
+                    var stream = new NetworkStream(socket);
+                    lock (OutGate)
+                    {
+                        output = stream;
+                        foreach (byte[] status in lastStatus.Values) Frame(KindStatus, status, status.Length);
+                    }
+                    log.WriteLine("iPad：接上了，正在送两路声音");
+                    replaced = WatchIpad(socket, stream);
+                    lock (OutGate) output = null;
+                }
+                if (replaced)
+                {
+                    // 停在这里、不重连：两个工具都自动重连的话会来回互相顶替
+                    log.WriteLine("iPad：另一个采集工具接上了，这一个停下。要用回这一个：关掉另一个，再重新打开本工具。按回车关闭窗口。");
+                    Console.ReadLine();
+                    Environment.Exit(0);
+                }
+                log.WriteLine("iPad：断开了，正在重连");
+                Thread.Sleep(1000);
+            }
+        }
+
+        // 每秒发一次心跳，直到连接断了（返回 false）或 iPad 说被顶替了（返回 true）。
+        // iPad 只会发「被顶替」这一种帧，长 5 字节、正文空，发完就断开。
+        static bool WatchIpad(Socket socket, Stream stream)
+        {
+            var data = new byte[5];
+            while (true)
+            {
+                try
+                {
+                    if (socket.Poll(HeartbeatMs * 1000, SelectMode.SelectRead))
+                    {
+                        int n = socket.Receive(data);
+                        if (n == 0) return false;
+                        if (data[0] == KindReplaced) return true;
+                    }
+                }
+                catch (SocketException)
+                {
+                    return false;
+                }
+                lock (OutGate)
+                {
+                    // 写声音时已经发现断了
+                    if (output != stream) return false;
+                    Frame(KindHeartbeat, data, 0);
+                }
+            }
+        }
+
         // 一路的线程意外出错时整个工具退出，由核心程序重启并在采集指示上写明。
         static void Guard(string who, Action loop)
         {
@@ -73,7 +208,18 @@ namespace LiveCaptureW
             }
             catch (Exception e)
             {
-                log.WriteLine("{0}一路的采集线程出错退出：{1}", who, e);
+                log.WriteLine("{0}一路的线程出错退出：{1}", who, e);
+                if (toIpad)
+                {
+                    // 没有核心程序来重启，窗口留着让人看得到原因；先断开 iPad，采集指示才会变
+                    lock (OutGate)
+                    {
+                        if (output != null) output.Dispose();
+                        output = null;
+                    }
+                    log.WriteLine("按回车关闭窗口，再重新打开本工具。");
+                    Console.ReadLine();
+                }
                 Environment.Exit(1);
             }
         }
@@ -83,10 +229,10 @@ namespace LiveCaptureW
         static void CallerLoop(string processName)
         {
             int build = WindowsBuild();
-            if (build < 20348)
+            if (build < ProcessLoopbackBuild)
             {
-                Status("caller", Error, string.Format("Windows 版本太旧（build {0}），按进程采集要 Windows 10 build 20348 以上：升级 Windows", build));
-                Thread.Sleep(Timeout.Infinite);
+                Status("caller", Error, string.Format("Windows 版本太旧（build {0}），按进程采集要 Windows 10 build {1} 以上：升级 Windows", build, ProcessLoopbackBuild));
+                while (true) Idle(KindCaller, RetryMs);
             }
             string lastProblem = null;
             bool afterExit = false;
@@ -355,7 +501,11 @@ namespace LiveCaptureW
                 channel, level == Ok ? "true" : "false", level, Escape(message),
                 device == null ? "" : ",\"device\":\"" + Escape(device) + "\"");
             byte[] body = Encoding.UTF8.GetBytes(json);
-            Frame(KindStatus, body, body.Length);
+            lock (OutGate)
+            {
+                lastStatus[channel] = body;
+                Frame(KindStatus, body, body.Length);
+            }
         }
 
         static void Frame(byte kind, byte[] data, int bytes)
@@ -365,18 +515,21 @@ namespace LiveCaptureW
             BitConverter.GetBytes(bytes).CopyTo(header, 1);
             lock (OutGate)
             {
+                // 这一路的音频写到了这一刻，Idle 从这里补静音。没接上 iPad 时丢掉的也算写过，接上后不补旧的
+                if (kind == KindCaller || kind == KindLawyer) lastAudioAt[kind] = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (output == null) return;
                 try
                 {
                     output.Write(header, 0, 5);
                     output.Write(data, 0, bytes);
                     output.Flush();
-                    // 这一路的音频写到了这一刻，Idle 从这里补静音
-                    if (kind != KindStatus) lastAudioAt[kind] = System.Diagnostics.Stopwatch.GetTimestamp();
                 }
                 catch (IOException)
                 {
                     // 核心程序退出了，管道断了
-                    Environment.Exit(0);
+                    if (!toIpad) Environment.Exit(0);
+                    // iPad 断开了或收不动了：IpadLoop 看到 output 空了就重连
+                    output = null;
                 }
             }
         }
