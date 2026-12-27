@@ -24,7 +24,7 @@
 
 **核心在 iPadOS 16 的 WebView 里跑**，那里的浏览器接口跟 Safari 16 一样，比电脑上的 Node 少。例如 `AbortSignal.any` 要到 Safari 17.4 才有：#80 第一次装上时，每次请求都报 `AbortSignal.any is not a function`，而电脑上的测试全过。现在核心改用 `src/abort.ts` 的 `anySignal`，lint 不许再用 `AbortSignal.any`。`test/ipad-app.test.ts` 的 `NEWER_THAN_SAFARI_16` 列着 Safari 16.0 以后才有的接口，测试拿掉它们再跑整段剧本；核心里用新的浏览器接口之前，先查它从 Safari 哪一版开始有，16.0 以后的加进这张表。不光是新函数，新的用法也算：#97 里 `for await (const bytes of response.body)` 在 iPad 上报 `undefined is not a function`（`ReadableStream` 的异步遍历 Safari 27 才有），流式返回改用 `getReader()` 逐块读。现成的兼容检查（eslint-plugin-compat 7.0.2）试过，这些接口它一个都不报，所以没用。
 
-**改了 App 自己的页面（SwiftUI），用模拟器截图看**：`gh workflow run ios.yml --ref <分支> -f screenshots=true`，跑完在这次运行的 Artifacts 里下载 `screenshots-<构建号>`，有首页、设置、工程师工具、直播副屏、练习各一张，浅色深色各一套，iPad 横放。
+**改了 App 自己的页面（SwiftUI），用模拟器截图看**：`gh workflow run ios.yml --ref <分支> -f screenshots=true`，跑完在这次运行的 Artifacts 里下载 `screenshots-<构建号>`（云端的代理下不了时，用 `gh api` 取草稿 Release `ios-screenshots` 的附件），有首页、设置、工程师工具、直播副屏、练习各一张，浅色深色各一套，iPad 横放。
 
 **要看副屏在一次连麦里怎么变**：`npm run demo:screen` 照真实节奏演一遍「劳动-口头辞退」，写进 `dist/demo-screen/`，浏览器打开就放，不联网不花钱。
 

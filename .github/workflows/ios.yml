@@ -218,6 +218,15 @@ jobs:
           path: ios/shots
           if-no-files-found: error
 
+      # 云端的代理下不了构建产物（存放的域名不在它的联网名单里），Release 的附件可以：另放一份草稿 Release，只有仓库成员看得到
+      - name: 截图另放进草稿 Release（ios-screenshots）
+        if: ${{ inputs.screenshots }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-screenshots --yes || true
+          gh release create ios-screenshots ios/shots/*.png --draft --target "$GITHUB_SHA" --title "模拟器截图（构建 ${BUILD_NUMBER}）" --notes "看界面用，可以删。"
+
       - name: 发布到 Release（覆盖 ios-latest）
         if: ${{ inputs.release }}
         env:
