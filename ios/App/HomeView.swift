@@ -13,8 +13,7 @@ struct HomeView: View {
                     LiveCard(settings: settings)
                     practice
                 }
-                .frame(maxWidth: 960)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 16)
                 .frame(maxWidth: .infinity)
             }
@@ -53,32 +52,43 @@ private struct LiveCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 16) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 28, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("直播副屏").font(.title2.bold())
-                    Text("听连麦对话，给出结论、追问和法条依据").foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
+            // 够宽时按钮在标题右边，窄条里放到下面
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) { heading.fixedSize(); Spacer(minLength: 24); startButton }
+                VStack(alignment: .leading, spacing: 20) { heading; startButton }
             }
+            Divider()
             VStack(alignment: .leading, spacing: 14) {
                 CheckRow(state: .todo, title: "声音", detail: "用数据线接到开播的电脑，在电脑上打开采集工具。先后不限，声音不上传。")
                 CheckRow(state: settings.ready ? .ok : .attention, title: "分析", detail: settings.readiness)
-                CheckRow(state: Signing.current.needsRenewal() ? .attention : .ok, title: "安装", detail: Signing.current.daysLeftText())
+                CheckRow(state: Signing.current.expiresAt == nil || Signing.current.needsRenewal() ? .attention : .ok, title: "安装", detail: Signing.current.daysLeftText())
             }
-            NavigationLink { LiveScreenView() } label: {
-                Text("开始直播").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
         }
         .padding(24)
         .card()
+    }
+
+    private var heading: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "waveform")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 60, height: 60)
+                .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("直播副屏").font(.title2.bold())
+                Text("听连麦对话，给出结论、追问和法条依据").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var startButton: some View {
+        NavigationLink { LiveScreenView() } label: {
+            Text("开始直播").font(.title3.weight(.semibold)).padding(.horizontal, 24).frame(minHeight: 40)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
     }
 }
 

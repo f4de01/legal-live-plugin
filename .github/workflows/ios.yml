@@ -207,6 +207,8 @@ jobs:
               xcrun simctl launch --terminate-running-process "$device" app.legallive.ipad -page "$page" -AppleLanguages '(zh-Hans)'
               sleep 12
               xcrun simctl io "$device" screenshot "shots/$page-$look.png"
+              # 截下来的是竖着的画面，转成横的
+              sips --rotate 270 "shots/$page-$look.png" >/dev/null
             done
           done
 
