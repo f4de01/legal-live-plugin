@@ -4,10 +4,11 @@
  *
  *   npm run demo:screen            写进 dist/demo-screen/
  *
- * 产出 light.html、dark.html（副屏本身，外观各固定一种）。网页收 postMessage：{ seek: 毫秒 } 跳到那一刻，
+ * 产出 index.html（装在 iPad 外框里，能跳到关键时刻、换外观和方向）和它嵌着的 light.html、dark.html（副屏本身，外观各固定一种）。
+ * 后两个网页收 postMessage：{ seek: 毫秒 } 跳到那一刻，
  * { speed: 倍速 } 改快慢（0 是暂停）；放到哪儿了用 postMessage({ at }) 告诉外面。单独打开时从头放。
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Statute } from '../src/law/search.ts';
@@ -194,4 +195,5 @@ const DARK = /\(prefers-color-scheme: dark\)/g;
 for (const [name, media] of [['light', 'not all'], ['dark', 'all']] as const) {
   writeFileSync(join(outDir, `${name}.html`), page.replace(DARK, media).replace('color-scheme: light dark', `color-scheme: ${name}`).replace('content="light dark"', `content="${name}"`));
 }
-console.log(`副屏演示：${outDir}（light.html、dark.html）`);
+copyFileSync(new URL('./demo-screen.html', import.meta.url), join(outDir, 'index.html'));
+console.log(`副屏演示：打开 ${join(outDir, 'index.html')}`);

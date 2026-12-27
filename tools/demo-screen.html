@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>直播副屏演示</title>
+<meta name="claude:search" content="律师直播副屏的界面演示：一台 iPad 里按真实节奏播放一次连麦，从接通、听对话到给出结论、追问和法条依据。可以跳到关键时刻、暂停、加速、切换浅色深色和横放竖放。样式接近苹果系统界面。">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#e3e5ea, #0b0c0e); --ink: light-dark(#1d1d1f, #f5f5f7); --soft: light-dark(#55565c, #a6a7ad); --field: light-dark(#fff, #232427); --on: light-dark(#1d1d1f, #f5f5f7); --on-ink: light-dark(#fff, #1d1d1f); }
+  :root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif; overflow-x: clip; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 24px 16px 40px; }
+  h1 { font-size: clamp(24px, 3.4vw, 34px); line-height: 1.15; margin: 0; }
+  .intro { margin: 6px 0 18px; color: var(--soft); }
+  /* iPad Air：黑边框，屏幕按真实点数排版，再整体缩到放得下 */
+  #stage { position: relative; margin: 0 auto; }
+  #ipad { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #0a0a0b; border-radius: 52px; padding: 32px; box-shadow: 0 0 0 3px #8c8e94, 0 24px 60px rgba(0, 0, 0, .28); }
+  #screen { width: 100%; height: 100%; border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; background: #f2f2f7; color: #000; }
+  #screen.dark { background: #000; color: #fff; }
+  #sysbar { flex: none; height: 74px; display: grid; align-content: end; justify-items: center; padding-bottom: 12px; font-size: 17px; font-weight: 600; position: relative; }
+  #sysbar i { position: absolute; left: 20px; bottom: 12px; font-style: normal; font-weight: 400; color: #007aff; }
+  iframe { flex: 1; border: 0; width: 100%; display: block; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
+  .bar + .bar { margin-top: 10px; }
+  .moments { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+  button { font: inherit; font-size: 16px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--field); color: var(--ink); cursor: pointer; white-space: nowrap; flex: none; }
+  button[aria-pressed=true] { background: var(--on); color: var(--on-ink); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #0a84ff; outline-offset: 2px; }
+  #time { flex: 1 1 200px; accent-color: #0a84ff; height: 44px; margin: 0; }
+  #clock { font-variant-numeric: tabular-nums; color: var(--soft); }
+  #note { margin: 14px 0 0; font-size: 18px; max-width: 46em; min-height: 3em; }
+  small { display: block; margin-top: 18px; font-size: 14px; color: var(--soft); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>直播副屏演示</h1>
+  <p class="intro">一次口头辞退的连麦，按真实节奏播放。屏幕里的按钮都能点。</p>
+  <div id="stage"><div id="ipad"><div id="screen"><div id="sysbar"><i>‹ 法律直播</i>直播副屏</div><iframe id="view" title="副屏"></iframe></div></div></div>
+  <div class="bar moments" id="moments"></div>
+  <div class="bar">
+    <button id="play" aria-pressed="false">暂停</button>
+    <button id="fast" aria-pressed="false">4 倍速</button>
+    <input id="time" type="range" min="0" max="296000" step="1000" value="0" aria-label="播放位置">
+    <span id="clock">0:00</span>
+    <button id="look" aria-pressed="false">浅色</button>
+    <button id="turn" aria-pressed="false">竖放</button>
+  </div>
+  <p id="note"></p>
+  <small>对话取自项目里的练习剧本，结论和法条选取是照剧本写的样例，不是法律意见。</small>
+</div>
+<script>
+{
+  const MOMENTS = [
+    ['等人', 0, '还没人说话时只有一句话，状态灯在右上角。'],
+    ['刚接通', 14000, '还没有法律问题可分析，中间用大字显示对话，听不清时看一眼就行。'],
+    ['第一版结论', 32500, '最左边的大字是能直接说的结果，理由小一号。右边第一条追问最大。'],
+    ['算出金额', 96000, '问题、结论、追问、依据各有固定位置，结论再长也不会把追问挤走。'],
+    ['有一条未核实', 126000, '检索里找不到的法条标红，依据那一栏也排在最前，提醒不能照念。'],
+    ['正在更新', 195300, '新情况来了，上一版先留着让律师念完，写好才整版换上。'],
+    ['检索出错', 212000, '出错时右上角变红，写明原因。屏上的内容不动。'],
+    ['问去哪告', 252000, '换了问题，结论、追问和依据一起换。'],
+  ];
+  const $ = (id) => document.getElementById(id);
+  const view = $('view');
+  let at = 32500, dark = true, tall = false, paused = false, fast = false, loaded = false;
+  const send = (message) => view.contentWindow.postMessage(message, '*');
+  const speed = () => send({ speed: paused ? 0 : fast ? 4 : 1 });
+  function load() { loaded = false; view.src = dark ? 'dark.html' : 'light.html'; $('screen').className = dark ? 'dark' : ''; }
+  view.addEventListener('load', () => { send({ seek: at }); speed(); loaded = true; });
+  function fit() {
+    const [w, h] = tall ? [820 + 64, 1180 + 64] : [1180 + 64, 820 + 64];
+    const room = $('stage').parentElement.clientWidth - 32;
+    const scale = Math.min(1, room / w, tall ? Math.max(.5, (innerHeight - 120) / h) : 1);
+    $('ipad').style.cssText = `width:${w}px;height:${h}px;transform:scale(${scale})`;
+    $('stage').style.cssText = `width:${w * scale}px;height:${h * scale}px`;
+  }
+  function show() {
+    let now = 0;
+    MOMENTS.forEach(([, t], i) => { if (at >= t - 200) now = i; });
+    [...$('moments').children].forEach((b, i) => b.setAttribute('aria-pressed', i === now));
+    if ($('note').textContent !== MOMENTS[now][2]) $('note').textContent = MOMENTS[now][2];
+    $('time').value = at;
+    const s = Math.floor(at / 1000);
+    $('clock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+  function jump(to) { at = to; send({ seek: to }); show(); }
+  MOMENTS.forEach(([name, t]) => {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.addEventListener('click', () => jump(t));
+    $('moments').append(b);
+  });
+  addEventListener('message', (e) => {
+    if (e.source === view.contentWindow && loaded && typeof e.data?.at === 'number') { at = e.data.at; show(); }
+  });
+  const toggle = (id, change) => $(id).addEventListener('click', () => { $(id).setAttribute('aria-pressed', change()); });
+  toggle('play', () => { paused = !paused; $('play').textContent = paused ? '播放' : '暂停'; speed(); return paused; });
+  toggle('fast', () => { fast = !fast; speed(); return fast; });
+  toggle('look', () => { dark = !dark; load(); return !dark; });
+  toggle('turn', () => { tall = !tall; fit(); return tall; });
+  $('time').addEventListener('input', () => jump(Number($('time').value)));
+  const box = new ResizeObserver(fit);
+  box.observe(document.body);
+  fit(); load(); show();
+}
+</script>
+</body>
+</html>
